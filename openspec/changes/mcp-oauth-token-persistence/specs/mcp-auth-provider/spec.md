@@ -56,9 +56,9 @@ The system SHALL use a persisted `refresh_token` to obtain a new access token wh
 
 ### Requirement: Token store is treated as a secret
 
-The system SHALL write the token store file with restricted permissions so the stored credentials are not world-readable, and SHALL never log or expose the stored tokens.
+The system SHALL never log or expose the stored tokens, and SHALL rely on the token store directory being gitignored so credentials are not committed.
 
-#### Scenario: Token store has restricted permissions
+#### Scenario: Token store is not committed
 
 - **WHEN** the provider writes the token store file
-- **THEN** the file is created with restricted permissions (mode `0o600`)
+- **THEN** the file is written to the token store directory, which is gitignored so the credentials are never committed

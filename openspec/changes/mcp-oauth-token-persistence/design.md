@@ -21,7 +21,7 @@ A private `_loadTokens()` method reads the token file and hydrates `this._tokens
 
 ### Persist on save via `saveTokens()`
 
-`saveTokens(tokens)` sets `this._tokens` and writes the tokens to disk. The file is written with mode `0o600` so credentials are not world-readable. The direct `this._tokens = {...}` assignments in `redirectToAuthorization()` are routed through `saveTokens()` so both the browser and non-interactive flows persist.
+`saveTokens(tokens)` sets `this._tokens` and writes the tokens to disk. The direct `this._tokens = {...}` assignments in `redirectToAuthorization()` are routed through `saveTokens()` so both the browser and non-interactive flows persist.
 
 ### Refresh-token rotation
 
@@ -35,7 +35,7 @@ A refresh path uses the persisted `refresh_token` to obtain a new access token w
 ## Risks / Trade-offs
 
 - [Disk write failure] → `saveTokens()` catches write errors and logs them without crashing the auth flow; the in-memory token is still set.
-- [Token file permissions] → Written with mode `0o600`; the `memory/` directory is gitignored so tokens are never committed.
+- [Token file permissions] → The `memory/` directory is gitignored so tokens are never committed.
 - [Corrupt token file] → `_loadTokens()` catches parse errors and leaves tokens `undefined`, so startup never throws.
 
 ## Migration Plan

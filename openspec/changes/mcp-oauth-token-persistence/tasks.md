@@ -8,7 +8,7 @@
 
 ## 2. Persist on save
 
-- [ ] 2.1 Update `saveTokens()` to write tokens to disk (mode `0o600`) after setting `this._tokens`, and verify the token file is written
+- [ ] 2.1 Update `saveTokens()` to write tokens to disk after setting `this._tokens`, and verify the token file is written
 - [ ] 2.2 Route the direct `this._tokens = {...}` assignments in `redirectToAuthorization()` through `saveTokens()` so both the browser and non-interactive flows persist, and verify tokens are written to disk after authorization
 - [ ] 2.3 Add unit tests verifying `saveTokens()` writes to disk and that `redirectToAuthorization()` persists tokens through `saveTokens()`
 

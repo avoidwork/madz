@@ -8,7 +8,7 @@ The MCP OAuth client provider (`src/mcp/authProvider.js`, class `LangChainOAuthC
 
 - Add a persistent token store at `memory/mcp_auth.json` for the MCP OAuth client provider.
 - Add a `_loadTokens()` method called from the constructor to hydrate `this._tokens` on startup, so previously acquired tokens are reused across restarts.
-- Update `saveTokens()` to write tokens to disk (with restricted file permissions, mode `0o600`) after setting `this._tokens`.
+- Update `saveTokens()` to write tokens to disk after setting `this._tokens`.
 - Route the direct `this._tokens = {...}` assignments in `redirectToAuthorization()` through `saveTokens()` so both the browser and non-interactive flows persist.
 - Add a refresh path that uses the persisted `refresh_token` to obtain a new access token when the current one expires, and persists the rotated tokens.
 - Handle a missing or corrupt token file gracefully (no crash; tokens remain `undefined`).

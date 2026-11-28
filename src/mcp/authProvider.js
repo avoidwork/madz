@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { writeFile, mkdir } from "node:fs/promises";
-import { join, dirname } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
 import { logger } from "../shared/logger.js";
@@ -194,17 +194,14 @@ export class LangChainOAuthClientProvider {
 	/**
 	 * Persists the current OAuth tokens to the token store on disk.
 	 *
-	 * The file is written with restricted permissions (mode `0o600`) so the
-	 * stored credentials are not world-readable. A write failure is logged and
-	 * does not crash the auth flow.
+	 * The token store directory already exists (created at bootstrap), so this
+	 * only writes the file. A write failure is logged and does not crash the
+	 * auth flow.
 	 * @returns {Promise<void>} Resolves once the tokens are persisted.
 	 */
 	async _persistTokens() {
 		try {
-			await mkdir(dirname(this._tokenStorePath), { recursive: true });
-			await writeFile(this._tokenStorePath, JSON.stringify(this._tokens, null, 2), {
-				mode: 0o600,
-			});
+			await writeFile(this._tokenStorePath, JSON.stringify(this._tokens, null, 2));
 		} catch (err) {
 			logger.debug(`Failed to persist OAuth tokens to ${this._tokenStorePath}: ${err.message}`);
 		}
