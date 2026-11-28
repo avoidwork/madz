@@ -5,7 +5,7 @@ import { writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
-import { logger } from "../../shared/logger.js";
+import { logger } from "../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
@@ -25,7 +25,7 @@ const DEFAULT_CALLBACK_TIMEOUT = 300000;
  * Default path for the OAuth token store.
  * @type {string}
  */
-const DEFAULT_TOKEN_STORE = join(__dirname, "../../../memory/mcp_auth.json");
+const DEFAULT_TOKEN_STORE = join(__dirname, "../../memory/mcp_auth.json");
 
 /**
  * A module-level response store shared between the callback server and the

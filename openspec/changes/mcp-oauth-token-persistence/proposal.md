@@ -2,7 +2,7 @@
 
 ## Why
 
-The MCP OAuth client provider (`src/tools/mcp/authProvider.js`, class `LangChainOAuthClientProvider`) does not persist auth tokens to disk. Tokens are held in memory only and are lost on every restart, forcing a re-run of the browser OAuth flow each time the harness starts. This defeats the purpose of OAuth refresh tokens and adds friction to every session.
+The MCP OAuth client provider (`src/mcp/authProvider.js`, class `LangChainOAuthClientProvider`) does not persist auth tokens to disk. Tokens are held in memory only and are lost on every restart, forcing a re-run of the browser OAuth flow each time the harness starts. This defeats the purpose of OAuth refresh tokens and adds friction to every session.
 
 ## What Changes
 
@@ -12,7 +12,7 @@ The MCP OAuth client provider (`src/tools/mcp/authProvider.js`, class `LangChain
 - Route the direct `this._tokens = {...}` assignments in `redirectToAuthorization()` through `saveTokens()` so both the browser and non-interactive flows persist.
 - Add a refresh path that uses the persisted `refresh_token` to obtain a new access token when the current one expires, and persists the rotated tokens.
 - Handle a missing or corrupt token file gracefully (no crash; tokens remain `undefined`).
-- Extend `tests/unit/tools/mcp/authProvider.test.js` to verify disk write on save, load-on-startup, redirect persistence, refresh rotation, and missing-file handling.
+- Extend `tests/unit/mcp/authProvider.test.js` to verify disk write on save, load-on-startup, redirect persistence, refresh rotation, and missing-file handling.
 
 ## Capabilities
 
@@ -26,8 +26,8 @@ None.
 
 ## Impact
 
-- `src/tools/mcp/authProvider.js` — the `LangChainOAuthClientProvider` class; add `_loadTokens()`, update `saveTokens()`, route `redirectToAuthorization()` writes through `saveTokens()`, add refresh handling.
-- `tests/unit/tools/mcp/authProvider.test.js` — extend with persistence tests.
+- `src/mcp/authProvider.js` — the `LangChainOAuthClientProvider` class; add `_loadTokens()`, update `saveTokens()`, route `redirectToAuthorization()` writes through `saveTokens()`, add refresh handling.
+- `tests/unit/mcp/authProvider.test.js` — extend with persistence tests.
 - No changes to the `@langchain/auth` SDK or the OAuth flow itself beyond persistence.
 
 ## Non-goals

@@ -14,7 +14,7 @@ import { sanitizeLine } from "./sanitize.js";
 import { isCancelledToolEvent } from "../shared/cancelledToolMessage.js";
 import { ConversationPanel } from "./conversationPanel.js";
 import { CommandParser } from "./commandParser.js";
-import { readResponseStore } from "../tools/mcp/authProvider.js";
+import { readResponseStore } from "../mcp/authProvider.js";
 import { createSession } from "../session/factory.js";
 import { setConfigValue } from "../config/loader.js";
 import { isAvailable, getGcCalls } from "../memory/gc.js";

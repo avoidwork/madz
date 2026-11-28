@@ -43,7 +43,7 @@ import { decision } from "./decision/index.js";
 import { poppy, poppyImpl } from "./poppy/index.js";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
-import { createAuthProvider } from "./mcp/authProvider.js";
+import { createAuthProvider } from "../mcp/authProvider.js";
 import { logger } from "../shared/logger.js";
 
 /**

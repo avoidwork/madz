@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md - Why. The `LangChainOAuthClientProvider` class in `src/tools/mcp/authProvider.js` keeps tokens only in an in-memory field (`this._tokens`). `saveTokens()` (line 163) merely assigns `this._tokens = tokens` with no disk write. `tokens()` (line 155) reads from memory only. The constructor (line 66) initializes `this._tokens = undefined` and performs no load-on-startup. Additionally, `redirectToAuthorization()` (lines 286, 293) assigns `this._tokens` directly, bypassing `saveTokens()`.
+See proposal.md - Why. The `LangChainOAuthClientProvider` class in `src/mcp/authProvider.js` keeps tokens only in an in-memory field (`this._tokens`). `saveTokens()` (line 163) merely assigns `this._tokens = tokens` with no disk write. `tokens()` (line 155) reads from memory only. The constructor (line 66) initializes `this._tokens = undefined` and performs no load-on-startup. Additionally, `redirectToAuthorization()` (lines 286, 293) assigns `this._tokens` directly, bypassing `saveTokens()`.
 
 ## Goals / Non-Goals
 
