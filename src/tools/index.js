@@ -269,6 +269,17 @@ export const TOOL_CLASSIFICATIONS = {
 		"performance",
 	],
 	poppy: ["orchestrator", "research", "coding", "security-audit"],
+	mcp: [
+		"orchestrator",
+		"coding",
+		"debug",
+		"code-review",
+		"research",
+		"search",
+		"testing",
+		"security-audit",
+		"performance",
+	],
 };
 
 /**
@@ -336,6 +347,7 @@ export const ORCHESTRATOR_TOOLS = [
 	"git",
 	"jira",
 	"memory",
+	"mcp",
 	"process",
 	"poppy",
 	"image",
