@@ -38,7 +38,7 @@ export async function mcpImpl(input, options = {}) {
 		} else {
 			try {
 				const discovered = await adapter.listTools();
-				summary.tools = discovered.filter((t) => t.name.startsWith(`${name}_`)).map((t) => t.name);
+				summary.tools = discovered.map((t) => t.name);
 			} catch (err) {
 				summary.error = err.message;
 			}

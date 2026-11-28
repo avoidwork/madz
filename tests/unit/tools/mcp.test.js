@@ -54,7 +54,7 @@ describe("tools - mcp", () => {
 		assert.deepStrictEqual(result, {});
 	});
 
-	it("lists discovered tools matching the server name prefix", async () => {
+	it("lists all discovered tools regardless of server name prefix", async () => {
 		const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
 		const adapter = {
 			listTools: async () => [
@@ -64,14 +64,14 @@ describe("tools - mcp", () => {
 			],
 		};
 		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapter: adapter });
-		assert.deepStrictEqual(result.docs.tools, ["docs_search", "docs_read"]);
+		assert.deepStrictEqual(result.docs.tools, ["docs_search", "docs_read", "other_tool"]);
 	});
 
-	it("returns an empty tools list for a server exposing zero tools", async () => {
+	it("lists tools that are not prefixed with the server name", async () => {
 		const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
 		const adapter = { listTools: async () => [{ name: "other_tool" }] };
 		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapter: adapter });
-		assert.deepStrictEqual(result.docs.tools, []);
+		assert.deepStrictEqual(result.docs.tools, ["other_tool"]);
 	});
 
 	it("returns an error field when no adapter is attached", async () => {
