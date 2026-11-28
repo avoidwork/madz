@@ -642,7 +642,7 @@ export async function buildToolConfig(options) {
 				// MCP server URL is passed through so the provider can discover
 				// metadata from it.
 				if (connection.authProvider) {
-					connection.authProvider = createAuthProvider(connection.authProvider, {
+					connection.authProvider = await createAuthProvider(connection.authProvider, {
 						serverUrl: connection.url,
 					});
 				}

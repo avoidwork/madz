@@ -1,7 +1,6 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
@@ -89,7 +88,6 @@ export class LangChainOAuthClientProvider {
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
 		this._responseKey = undefined;
 		this._tokenStorePath = options.tokenStorePath ?? DEFAULT_TOKEN_STORE;
-		this._loadTokens();
 	}
 
 	/**
@@ -176,12 +174,13 @@ export class LangChainOAuthClientProvider {
 	 * Loads persisted OAuth tokens from the token store on startup.
 	 *
 	 * A missing or corrupt token file is handled gracefully: the provider
-	 * starts with no tokens rather than throwing.
-	 * @returns {void}
+	 * starts with no tokens rather than throwing. The load is async and
+	 * kicked off from the constructor without blocking it.
+	 * @returns {Promise<void>} Resolves once the tokens are loaded.
 	 */
-	_loadTokens() {
+	async _loadTokens() {
 		try {
-			const data = readFileSync(this._tokenStorePath, "utf-8");
+			const data = await readFile(this._tokenStorePath, "utf-8");
 			this._tokens = JSON.parse(data);
 		} catch (err) {
 			// Missing file or malformed JSON — treat as no tokens, but log so the
@@ -462,10 +461,12 @@ export class LangChainOAuthClientProvider {
  * @param {object} config - The `authProvider` config object from an MCP server.
  * @param {object} [context] - Additional runtime context.
  * @param {string} [context.serverUrl] - The MCP server URL.
- * @returns {LangChainOAuthClientProvider} A configured provider instance.
+ * @returns {Promise<LangChainOAuthClientProvider>} A configured provider instance, with persisted tokens loaded.
  */
-export function createAuthProvider(config, context = {}) {
-	return new LangChainOAuthClientProvider({ ...config, serverUrl: context.serverUrl });
+export async function createAuthProvider(config, context = {}) {
+	const provider = new LangChainOAuthClientProvider({ ...config, serverUrl: context.serverUrl });
+	await provider._loadTokens();
+	return provider;
 }
 
 /**

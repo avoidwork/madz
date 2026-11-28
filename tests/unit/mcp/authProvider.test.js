@@ -12,26 +12,26 @@ import {
 
 describe("LangChainOAuthClientProvider", () => {
 	describe("construction", () => {
-		test("creates a provider from config", () => {
-			const provider = createAuthProvider({
+		test("creates a provider from config", async () => {
+			const provider = await createAuthProvider({
 				clientId: "my-client",
 				scopes: ["app:mcp", "offline"],
 			});
 			assert.ok(provider instanceof LangChainOAuthClientProvider);
 		});
 
-		test("exposes a non-interactive redirectUrl by default", () => {
-			const provider = createAuthProvider({});
+		test("exposes a non-interactive redirectUrl by default", async () => {
+			const provider = await createAuthProvider({});
 			assert.strictEqual(provider.redirectUrl, undefined);
 		});
 
-		test("exposes a callback redirectUrl for the browser flow", () => {
-			const provider = createAuthProvider({ flow: "browser", callbackPort: 4567 });
+		test("exposes a callback redirectUrl for the browser flow", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
 			assert.strictEqual(provider.redirectUrl, "http://localhost:4567/callback");
 		});
 
-		test("exposes client metadata with scopes", () => {
-			const provider = createAuthProvider({
+		test("exposes client metadata with scopes", async () => {
+			const provider = await createAuthProvider({
 				clientId: "my-client",
 				scopes: ["app:mcp", "offline"],
 			});
@@ -42,8 +42,8 @@ describe("LangChainOAuthClientProvider", () => {
 			});
 		});
 
-		test("includes the callback URI in client metadata for the browser flow", () => {
-			const provider = createAuthProvider({
+		test("includes the callback URI in client metadata for the browser flow", async () => {
+			const provider = await createAuthProvider({
 				flow: "browser",
 				callbackPort: 4567,
 				clientId: "my-client",
@@ -54,8 +54,8 @@ describe("LangChainOAuthClientProvider", () => {
 			});
 		});
 
-		test("omits scope from client metadata when no scopes are set", () => {
-			const provider = createAuthProvider({ clientId: "my-client" });
+		test("omits scope from client metadata when no scopes are set", async () => {
+			const provider = await createAuthProvider({ clientId: "my-client" });
 			assert.deepStrictEqual(provider.clientMetadata, {
 				redirect_uris: [],
 				client_name: "my-client",
@@ -64,23 +64,23 @@ describe("LangChainOAuthClientProvider", () => {
 	});
 
 	describe("client information", () => {
-		test("returns undefined before registration", () => {
-			const provider = createAuthProvider({});
+		test("returns undefined before registration", async () => {
+			const provider = await createAuthProvider({});
 			assert.strictEqual(provider.clientInformation(), undefined);
 		});
 
-		test("stores and returns client information", () => {
-			const provider = createAuthProvider({});
+		test("stores and returns client information", async () => {
+			const provider = await createAuthProvider({});
 			provider.saveClientInformation({ client_id: "registered" });
 			assert.deepStrictEqual(provider.clientInformation(), { client_id: "registered" });
 		});
 	});
 
 	describe("tokens", () => {
-		test("returns undefined before authorization", () => {
+		test("returns undefined before authorization", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({ tokenStorePath: store });
+			const provider = await createAuthProvider({ tokenStorePath: store });
 			assert.strictEqual(provider.tokens(), undefined);
 			rmSync(dir, { recursive: true, force: true });
 		});
@@ -88,7 +88,7 @@ describe("LangChainOAuthClientProvider", () => {
 		test("stores and returns tokens", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({ tokenStorePath: store });
+			const provider = await createAuthProvider({ tokenStorePath: store });
 			await provider.saveTokens({ access_token: "abc", token_type: "Bearer" });
 			assert.deepStrictEqual(provider.tokens(), {
 				access_token: "abc",
@@ -102,7 +102,7 @@ describe("LangChainOAuthClientProvider", () => {
 		test("writes tokens to disk on save", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({ tokenStorePath: store });
+			const provider = await createAuthProvider({ tokenStorePath: store });
 			await provider.saveTokens({ access_token: "abc", token_type: "Bearer" });
 			const data = JSON.parse(await readFile(store, "utf-8"));
 			assert.deepStrictEqual(data, { access_token: "abc", token_type: "Bearer" });
@@ -112,39 +112,39 @@ describe("LangChainOAuthClientProvider", () => {
 		test("loads persisted tokens on a new provider instance", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const first = createAuthProvider({ tokenStorePath: store });
+			const first = await createAuthProvider({ tokenStorePath: store });
 			await first.saveTokens({ access_token: "abc", token_type: "Bearer" });
-			const second = createAuthProvider({ tokenStorePath: store });
+			const second = await createAuthProvider({ tokenStorePath: store });
 			assert.deepStrictEqual(second.tokens(), { access_token: "abc", token_type: "Bearer" });
 			await rm(dir, { recursive: true, force: true });
 		});
 
-		test("handles a missing token file gracefully", () => {
+		test("handles a missing token file gracefully", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({ tokenStorePath: store });
+			const provider = await createAuthProvider({ tokenStorePath: store });
 			assert.strictEqual(provider.tokens(), undefined);
 			rmSync(dir, { recursive: true, force: true });
 		});
 
-		test("handles a corrupt token file gracefully", () => {
+		test("handles a corrupt token file gracefully", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
 			writeFileSync(store, "{not valid json");
-			const provider = createAuthProvider({ tokenStorePath: store });
+			const provider = await createAuthProvider({ tokenStorePath: store });
 			assert.strictEqual(provider.tokens(), undefined);
 			rmSync(dir, { recursive: true, force: true });
 		});
 	});
 
 	describe("PKCE code verifier", () => {
-		test("returns empty string before a verifier is saved", () => {
-			const provider = createAuthProvider({});
+		test("returns empty string before a verifier is saved", async () => {
+			const provider = await createAuthProvider({});
 			assert.strictEqual(provider.codeVerifier(), "");
 		});
 
-		test("stores and returns the code verifier", () => {
-			const provider = createAuthProvider({});
+		test("stores and returns the code verifier", async () => {
+			const provider = await createAuthProvider({});
 			provider.saveCodeVerifier("verifier");
 			assert.strictEqual(provider.codeVerifier(), "verifier");
 		});
@@ -154,7 +154,7 @@ describe("LangChainOAuthClientProvider", () => {
 		test("stores a token when authenticate completes immediately", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({
+			const provider = await createAuthProvider({
 				provider: "mcp",
 				scopes: ["app:mcp"],
 				userId: "user-1",
@@ -178,7 +178,7 @@ describe("LangChainOAuthClientProvider", () => {
 		test("polls for a token when authenticate returns a pending authId", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({
+			const provider = await createAuthProvider({
 				provider: "mcp",
 				scopes: ["app:mcp"],
 				userId: "user-1",
@@ -204,7 +204,7 @@ describe("LangChainOAuthClientProvider", () => {
 		test("refreshes an expired access token and persists the rotated tokens", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({
+			const provider = await createAuthProvider({
 				tokenEndpoint: "https://app.base44.com/token",
 				clientId: "my-client",
 				tokenStorePath: store,
@@ -243,7 +243,7 @@ describe("LangChainOAuthClientProvider", () => {
 		test("does not refresh when no refresh_token is present", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const provider = createAuthProvider({
+			const provider = await createAuthProvider({
 				tokenEndpoint: "https://app.base44.com/token",
 				tokenStorePath: store,
 			});
@@ -260,7 +260,7 @@ describe("LangChainOAuthClientProvider", () => {
 
 	describe("browser flow callback server", () => {
 		test("starts a callback server and captures a code with matching state", async () => {
-			const provider = createAuthProvider({ flow: "browser", callbackPort: 0 });
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
@@ -273,7 +273,7 @@ describe("LangChainOAuthClientProvider", () => {
 		});
 
 		test("rejects a redirect with a state mismatch", async () => {
-			const provider = createAuthProvider({ flow: "browser", callbackPort: 0 });
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const res = await fetch(`http://localhost:${port}/callback?code=abc123&state=wrong`);
@@ -284,7 +284,7 @@ describe("LangChainOAuthClientProvider", () => {
 		});
 
 		test("rejects a redirect with a missing code", async () => {
-			const provider = createAuthProvider({ flow: "browser", callbackPort: 0 });
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
@@ -296,7 +296,7 @@ describe("LangChainOAuthClientProvider", () => {
 		});
 
 		test("clears the response store entry when stopped", async () => {
-			const provider = createAuthProvider({ flow: "browser", callbackPort: 0 });
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
@@ -308,7 +308,7 @@ describe("LangChainOAuthClientProvider", () => {
 
 	describe("prepareTokenRequest", () => {
 		test("returns authorization_code params for the browser flow", async () => {
-			const provider = createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
 			provider.saveCodeVerifier("verifier");
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
@@ -322,8 +322,8 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._stopCallbackServer();
 		});
 
-		test("returns undefined for the non-interactive flow", () => {
-			const provider = createAuthProvider({});
+		test("returns undefined for the non-interactive flow", async () => {
+			const provider = await createAuthProvider({});
 			assert.strictEqual(provider.prepareTokenRequest("app:mcp"), undefined);
 		});
 	});
