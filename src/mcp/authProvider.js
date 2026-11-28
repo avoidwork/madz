@@ -1,6 +1,12 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
+import { logger } from "../shared/logger.js";
+
+const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 /**
  * Default port for the OAuth callback server when none is configured.
@@ -13,6 +19,12 @@ const DEFAULT_CALLBACK_PORT = 3000;
  * @type {number}
  */
 const DEFAULT_CALLBACK_TIMEOUT = 300000;
+
+/**
+ * Default path for the OAuth token store.
+ * @type {string}
+ */
+const DEFAULT_TOKEN_STORE = join(__dirname, "../../memory/mcp_auth.json");
 
 /**
  * A module-level response store shared between the callback server and the
@@ -62,6 +74,7 @@ export class LangChainOAuthClientProvider {
 	 * @param {number} [options.callbackPort] - Port for the callback server.
 	 * @param {string} [options.flow] - OAuth flow to use (`"browser"` or `"device"`).
 	 * @param {string} [options.serverUrl] - The MCP server URL (for metadata discovery).
+	 * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`).
 	 */
 	constructor(options = {}) {
 		this.options = options;
@@ -74,6 +87,7 @@ export class LangChainOAuthClientProvider {
 		this._callbackPort = options.callbackPort ?? DEFAULT_CALLBACK_PORT;
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
 		this._responseKey = undefined;
+		this._tokenStorePath = options.tokenStorePath ?? DEFAULT_TOKEN_STORE;
 	}
 
 	/**
@@ -157,11 +171,113 @@ export class LangChainOAuthClientProvider {
 	}
 
 	/**
+	 * Loads persisted OAuth tokens from the token store on startup.
+	 *
+	 * A missing or corrupt token file is handled gracefully: the provider
+	 * starts with no tokens rather than throwing. The load is async and
+	 * kicked off from the constructor without blocking it.
+	 * @returns {Promise<void>} Resolves once the tokens are loaded.
+	 */
+	async _loadTokens() {
+		try {
+			const data = await readFile(this._tokenStorePath, "utf-8");
+			this._tokens = JSON.parse(data);
+		} catch (err) {
+			// Missing file or malformed JSON — treat as no tokens, but log so the
+			// failure is not silent.
+			logger.debug(`Failed to load OAuth tokens from ${this._tokenStorePath}: ${err.message}`);
+			this._tokens = undefined;
+		}
+	}
+
+	/**
+	 * Persists the current OAuth tokens to the token store on disk.
+	 *
+	 * The token store directory already exists (created at bootstrap), so this
+	 * only writes the file. A write failure is logged and does not crash the
+	 * auth flow.
+	 * @returns {Promise<void>} Resolves once the tokens are persisted.
+	 */
+	async _persistTokens() {
+		try {
+			await writeFile(this._tokenStorePath, JSON.stringify(this._tokens, null, 2));
+		} catch (err) {
+			logger.debug(`Failed to persist OAuth tokens to ${this._tokenStorePath}: ${err.message}`);
+		}
+	}
+
+	/**
 	 * Stores new OAuth tokens after a successful authorization.
 	 * @param {object} tokens - Tokens to store.
+	 * @returns {Promise<void>} Resolves once the tokens are persisted.
 	 */
-	saveTokens(tokens) {
+	async saveTokens(tokens) {
 		this._tokens = tokens;
+		await this._persistTokens();
+	}
+
+	/**
+	 * Whether the current access token has expired.
+	 *
+	 * Uses the persisted `expires_at` (epoch seconds) or `expires_in` (seconds
+	 * from issuance) if present. When neither is available the token is treated
+	 * as not expired so a refresh is not attempted unnecessarily.
+	 * @returns {boolean} True when the access token has expired.
+	 */
+	_isExpired() {
+		const tokens = this._tokens;
+		if (!tokens?.access_token) return false;
+		if (tokens.expires_at) return Date.now() / 1000 >= tokens.expires_at;
+		if (tokens.expires_in) return Date.now() / 1000 >= tokens.issued_at + tokens.expires_in;
+		return false;
+	}
+
+	/**
+	 * Refreshes an expired access token using the persisted `refresh_token`.
+	 *
+	 * When the access token has expired and a `refresh_token` is present, a new
+	 * access token is requested from the token endpoint and the rotated tokens
+	 * are persisted. When no `refresh_token` is present, no refresh is attempted
+	 * and the provider reports that authorization is required.
+	 * @returns {Promise<boolean>} True when a refresh was performed and tokens were rotated.
+	 */
+	async refreshTokens() {
+		const tokens = this._tokens;
+		if (!tokens?.refresh_token) return false;
+		if (!this._isExpired()) return false;
+
+		const tokenEndpoint = this.options.tokenEndpoint;
+		if (!tokenEndpoint) {
+			logger.debug("No tokenEndpoint configured; cannot refresh OAuth tokens.");
+			return false;
+		}
+
+		const body = new URLSearchParams({
+			grant_type: "refresh_token",
+			refresh_token: tokens.refresh_token,
+			client_id: this.options.clientId || "",
+		});
+		if (this.options.clientSecret) body.set("client_secret", this.options.clientSecret);
+
+		const response = await fetch(tokenEndpoint, {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			body,
+		});
+		if (!response.ok) {
+			logger.debug(`OAuth token refresh failed: ${response.status} ${response.statusText}`);
+			return false;
+		}
+
+		const data = await response.json();
+		const rotated = {
+			access_token: data.access_token,
+			token_type: data.token_type || "Bearer",
+			...(data.refresh_token ? { refresh_token: data.refresh_token } : {}),
+			...(data.expires_in ? { expires_in: data.expires_in, issued_at: Date.now() / 1000 } : {}),
+		};
+		await this.saveTokens(rotated);
+		return true;
 	}
 
 	/**
@@ -283,17 +399,17 @@ export class LangChainOAuthClientProvider {
 			userId: this.options.userId || "madz",
 		});
 		if (result.status === "completed" && result.token) {
-			this._tokens = {
+			await this.saveTokens({
 				access_token: result.token,
 				token_type: "Bearer",
-			};
+			});
 		} else if (result.authId) {
 			const completion = await client.waitForCompletion(result.authId);
 			if (completion.status === "completed" && completion.token) {
-				this._tokens = {
+				await this.saveTokens({
 					access_token: completion.token,
 					token_type: "Bearer",
-				};
+				});
 			}
 		}
 	}
@@ -345,10 +461,12 @@ export class LangChainOAuthClientProvider {
  * @param {object} config - The `authProvider` config object from an MCP server.
  * @param {object} [context] - Additional runtime context.
  * @param {string} [context.serverUrl] - The MCP server URL.
- * @returns {LangChainOAuthClientProvider} A configured provider instance.
+ * @returns {Promise<LangChainOAuthClientProvider>} A configured provider instance, with persisted tokens loaded.
  */
-export function createAuthProvider(config, context = {}) {
-	return new LangChainOAuthClientProvider({ ...config, serverUrl: context.serverUrl });
+export async function createAuthProvider(config, context = {}) {
+	const provider = new LangChainOAuthClientProvider({ ...config, serverUrl: context.serverUrl });
+	await provider._loadTokens();
+	return provider;
 }
 
 /**

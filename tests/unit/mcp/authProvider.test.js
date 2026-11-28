@@ -1,0 +1,330 @@
+import { test, describe } from "node:test";
+import assert from "node:assert";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	LangChainOAuthClientProvider,
+	createAuthProvider,
+	readResponseStore,
+} from "../../../src/mcp/authProvider.js";
+
+describe("LangChainOAuthClientProvider", () => {
+	describe("construction", () => {
+		test("creates a provider from config", async () => {
+			const provider = await createAuthProvider({
+				clientId: "my-client",
+				scopes: ["app:mcp", "offline"],
+			});
+			assert.ok(provider instanceof LangChainOAuthClientProvider);
+		});
+
+		test("exposes a non-interactive redirectUrl by default", async () => {
+			const provider = await createAuthProvider({});
+			assert.strictEqual(provider.redirectUrl, undefined);
+		});
+
+		test("exposes a callback redirectUrl for the browser flow", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			assert.strictEqual(provider.redirectUrl, "http://localhost:4567/callback");
+		});
+
+		test("exposes client metadata with scopes", async () => {
+			const provider = await createAuthProvider({
+				clientId: "my-client",
+				scopes: ["app:mcp", "offline"],
+			});
+			assert.deepStrictEqual(provider.clientMetadata, {
+				redirect_uris: [],
+				client_name: "my-client",
+				scope: "app:mcp offline",
+			});
+		});
+
+		test("includes the callback URI in client metadata for the browser flow", async () => {
+			const provider = await createAuthProvider({
+				flow: "browser",
+				callbackPort: 4567,
+				clientId: "my-client",
+			});
+			assert.deepStrictEqual(provider.clientMetadata, {
+				redirect_uris: ["http://localhost:4567/callback"],
+				client_name: "my-client",
+			});
+		});
+
+		test("omits scope from client metadata when no scopes are set", async () => {
+			const provider = await createAuthProvider({ clientId: "my-client" });
+			assert.deepStrictEqual(provider.clientMetadata, {
+				redirect_uris: [],
+				client_name: "my-client",
+			});
+		});
+	});
+
+	describe("client information", () => {
+		test("returns undefined before registration", async () => {
+			const provider = await createAuthProvider({});
+			assert.strictEqual(provider.clientInformation(), undefined);
+		});
+
+		test("stores and returns client information", async () => {
+			const provider = await createAuthProvider({});
+			provider.saveClientInformation({ client_id: "registered" });
+			assert.deepStrictEqual(provider.clientInformation(), { client_id: "registered" });
+		});
+	});
+
+	describe("tokens", () => {
+		test("returns undefined before authorization", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({ tokenStorePath: store });
+			assert.strictEqual(provider.tokens(), undefined);
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		test("stores and returns tokens", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({ tokenStorePath: store });
+			await provider.saveTokens({ access_token: "abc", token_type: "Bearer" });
+			assert.deepStrictEqual(provider.tokens(), {
+				access_token: "abc",
+				token_type: "Bearer",
+			});
+			await rm(dir, { recursive: true, force: true });
+		});
+	});
+
+	describe("token persistence", () => {
+		test("writes tokens to disk on save", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({ tokenStorePath: store });
+			await provider.saveTokens({ access_token: "abc", token_type: "Bearer" });
+			const data = JSON.parse(await readFile(store, "utf-8"));
+			assert.deepStrictEqual(data, { access_token: "abc", token_type: "Bearer" });
+			await rm(dir, { recursive: true, force: true });
+		});
+
+		test("loads persisted tokens on a new provider instance", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const first = await createAuthProvider({ tokenStorePath: store });
+			await first.saveTokens({ access_token: "abc", token_type: "Bearer" });
+			const second = await createAuthProvider({ tokenStorePath: store });
+			assert.deepStrictEqual(second.tokens(), { access_token: "abc", token_type: "Bearer" });
+			await rm(dir, { recursive: true, force: true });
+		});
+
+		test("handles a missing token file gracefully", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({ tokenStorePath: store });
+			assert.strictEqual(provider.tokens(), undefined);
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		test("handles a corrupt token file gracefully", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(store, "{not valid json");
+			const provider = await createAuthProvider({ tokenStorePath: store });
+			assert.strictEqual(provider.tokens(), undefined);
+			rmSync(dir, { recursive: true, force: true });
+		});
+	});
+
+	describe("PKCE code verifier", () => {
+		test("returns empty string before a verifier is saved", async () => {
+			const provider = await createAuthProvider({});
+			assert.strictEqual(provider.codeVerifier(), "");
+		});
+
+		test("stores and returns the code verifier", async () => {
+			const provider = await createAuthProvider({});
+			provider.saveCodeVerifier("verifier");
+			assert.strictEqual(provider.codeVerifier(), "verifier");
+		});
+	});
+
+	describe("redirectToAuthorization", () => {
+		test("stores a token when authenticate completes immediately", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({
+				provider: "mcp",
+				scopes: ["app:mcp"],
+				userId: "user-1",
+				tokenStorePath: store,
+			});
+			// Stub the LangChain Auth client to avoid network calls.
+			provider._client = {
+				authenticate: async () => ({ status: "completed", token: "tok-123" }),
+			};
+			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			assert.deepStrictEqual(provider.tokens(), {
+				access_token: "tok-123",
+				token_type: "Bearer",
+			});
+			// Tokens are persisted to disk through saveTokens().
+			const data = JSON.parse(await readFile(store, "utf-8"));
+			assert.deepStrictEqual(data, { access_token: "tok-123", token_type: "Bearer" });
+			await rm(dir, { recursive: true, force: true });
+		});
+
+		test("polls for a token when authenticate returns a pending authId", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({
+				provider: "mcp",
+				scopes: ["app:mcp"],
+				userId: "user-1",
+				tokenStorePath: store,
+			});
+			provider._client = {
+				authenticate: async () => ({ status: "pending", authId: "auth-1" }),
+				waitForCompletion: async () => ({ status: "completed", token: "tok-456" }),
+			};
+			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			assert.deepStrictEqual(provider.tokens(), {
+				access_token: "tok-456",
+				token_type: "Bearer",
+			});
+			// Tokens are persisted to disk through saveTokens().
+			const data = JSON.parse(await readFile(store, "utf-8"));
+			assert.deepStrictEqual(data, { access_token: "tok-456", token_type: "Bearer" });
+			await rm(dir, { recursive: true, force: true });
+		});
+	});
+
+	describe("refreshTokens", () => {
+		test("refreshes an expired access token and persists the rotated tokens", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({
+				tokenEndpoint: "https://app.base44.com/token",
+				clientId: "my-client",
+				tokenStorePath: store,
+			});
+			await provider.saveTokens({
+				access_token: "expired",
+				token_type: "Bearer",
+				refresh_token: "refresh-1",
+				expires_at: Math.floor(Date.now() / 1000) - 10,
+			});
+			// Stub fetch to avoid a real network call.
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = async () => ({
+				ok: true,
+				json: async () => ({
+					access_token: "new-token",
+					token_type: "Bearer",
+					refresh_token: "refresh-2",
+					expires_in: 3600,
+				}),
+			});
+			try {
+				const refreshed = await provider.refreshTokens();
+				assert.strictEqual(refreshed, true);
+				assert.strictEqual(provider.tokens().access_token, "new-token");
+				assert.strictEqual(provider.tokens().refresh_token, "refresh-2");
+				const data = JSON.parse(await readFile(store, "utf-8"));
+				assert.strictEqual(data.access_token, "new-token");
+				assert.strictEqual(data.refresh_token, "refresh-2");
+			} finally {
+				globalThis.fetch = originalFetch;
+				await rm(dir, { recursive: true, force: true });
+			}
+		});
+
+		test("does not refresh when no refresh_token is present", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({
+				tokenEndpoint: "https://app.base44.com/token",
+				tokenStorePath: store,
+			});
+			await provider.saveTokens({
+				access_token: "expired",
+				token_type: "Bearer",
+				expires_at: Math.floor(Date.now() / 1000) - 10,
+			});
+			const refreshed = await provider.refreshTokens();
+			assert.strictEqual(refreshed, false);
+			await rm(dir, { recursive: true, force: true });
+		});
+	});
+
+	describe("browser flow callback server", () => {
+		test("starts a callback server and captures a code with matching state", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const state = provider.state();
+			const res = await fetch(`http://localhost:${port}/callback?code=abc123&state=${state}`);
+			assert.strictEqual(res.status, 200);
+			const entry = readResponseStore();
+			assert.strictEqual(entry.code, "abc123");
+			assert.strictEqual(entry.state, state);
+			await provider._stopCallbackServer();
+		});
+
+		test("rejects a redirect with a state mismatch", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const res = await fetch(`http://localhost:${port}/callback?code=abc123&state=wrong`);
+			assert.strictEqual(res.status, 400);
+			const entry = readResponseStore();
+			assert.strictEqual(entry.error, "state_mismatch");
+			await provider._stopCallbackServer();
+		});
+
+		test("rejects a redirect with a missing code", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const state = provider.state();
+			const res = await fetch(`http://localhost:${port}/callback?state=${state}`);
+			assert.strictEqual(res.status, 400);
+			const entry = readResponseStore();
+			assert.strictEqual(entry.error, "missing_code");
+			await provider._stopCallbackServer();
+		});
+
+		test("clears the response store entry when stopped", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const state = provider.state();
+			await fetch(`http://localhost:${port}/callback?code=abc123&state=${state}`);
+			await provider._stopCallbackServer();
+			assert.strictEqual(readResponseStore(), undefined);
+		});
+	});
+
+	describe("prepareTokenRequest", () => {
+		test("returns authorization_code params for the browser flow", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			provider.saveCodeVerifier("verifier");
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			await fetch(`http://localhost:${port}/callback?code=code123&state=${provider.state()}`);
+			const params = provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(params.get("grant_type"), "authorization_code");
+			assert.strictEqual(params.get("code"), "code123");
+			assert.strictEqual(params.get("code_verifier"), "verifier");
+			assert.strictEqual(params.get("redirect_uri"), "http://localhost:4567/callback");
+			assert.strictEqual(params.get("scope"), "app:mcp");
+			await provider._stopCallbackServer();
+		});
+
+		test("returns undefined for the non-interactive flow", async () => {
+			const provider = await createAuthProvider({});
+			assert.strictEqual(provider.prepareTokenRequest("app:mcp"), undefined);
+		});
+	});
+});

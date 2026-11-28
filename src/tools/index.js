@@ -43,7 +43,7 @@ import { decision } from "./decision/index.js";
 import { poppy, poppyImpl } from "./poppy/index.js";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
-import { createAuthProvider } from "./mcp/authProvider.js";
+import { createAuthProvider } from "../mcp/authProvider.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -642,7 +642,7 @@ export async function buildToolConfig(options) {
 				// MCP server URL is passed through so the provider can discover
 				// metadata from it.
 				if (connection.authProvider) {
-					connection.authProvider = createAuthProvider(connection.authProvider, {
+					connection.authProvider = await createAuthProvider(connection.authProvider, {
 						serverUrl: connection.url,
 					});
 				}

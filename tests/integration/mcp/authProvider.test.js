@@ -5,7 +5,7 @@ import {
 	LangChainOAuthClientProvider,
 	createAuthProvider,
 	readResponseStore,
-} from "../../../../src/tools/mcp/authProvider.js";
+} from "../../../src/mcp/authProvider.js";
 
 /**
  * Integration tests for the browser-based OAuth2 flow with a container/host
@@ -32,7 +32,7 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 		await new Promise((resolve) => authServer.listen(0, "127.0.0.1", resolve));
 		const authPort = authServer.address().port;
 
-		const provider = createAuthProvider({ flow: "browser", callbackPort: 0 });
+		const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 		await provider._startCallbackServer();
 		const callbackPort = provider._callbackServer.address().port;
 		const state = provider.state();
@@ -63,7 +63,7 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 	});
 
 	it("rejects a state mismatch from the mock authorization server", async () => {
-		const provider = createAuthProvider({ flow: "browser", callbackPort: 0 });
+		const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 		await provider._startCallbackServer();
 		const callbackPort = provider._callbackServer.address().port;
 
@@ -78,8 +78,8 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 		await provider._stopCallbackServer();
 	});
 
-	it("exposes a callback redirect URL and client metadata for the browser flow", () => {
-		const provider = createAuthProvider({
+	it("exposes a callback redirect URL and client metadata for the browser flow", async () => {
+		const provider = await createAuthProvider({
 			flow: "browser",
 			callbackPort: 4567,
 			clientId: "my-client",
