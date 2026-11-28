@@ -8,6 +8,7 @@ import { sampling } from "./sampling/index.js";
 import { searchSession } from "./session/index.js";
 import { processTool } from "./process/index.js";
 import { createSkill, skill, skillImpl } from "./skills/index.js";
+import { mcp, mcpImpl } from "./mcp/index.js";
 import { textToSpeech } from "./tts/index.js";
 import { transcribeAudio } from "./audio/index.js";
 import { searchWeb } from "./web/index.js";
@@ -99,6 +100,7 @@ export const TOOL_PERMISSIONS = {
 	config: ["filesystem:read"],
 	decision: ["network:outbound"],
 	poppy: ["network:outbound"],
+	mcp: ["network:outbound"],
 };
 
 /**
@@ -267,6 +269,17 @@ export const TOOL_CLASSIFICATIONS = {
 		"performance",
 	],
 	poppy: ["orchestrator", "research", "coding", "security-audit"],
+	mcp: [
+		"orchestrator",
+		"coding",
+		"debug",
+		"code-review",
+		"research",
+		"search",
+		"testing",
+		"security-audit",
+		"performance",
+	],
 };
 
 /**
@@ -334,6 +347,7 @@ export const ORCHESTRATOR_TOOLS = [
 	"git",
 	"jira",
 	"memory",
+	"mcp",
 	"process",
 	"poppy",
 	"image",
@@ -396,6 +410,7 @@ export const TOOLS = {
 	code,
 	config,
 	decision,
+	mcp,
 };
 
 /**
@@ -469,6 +484,8 @@ export async function buildToolConfig(options) {
 		// Resolved Poppy CIMD config (from config.poppy) for the identity action
 		poppyConfig: config?.poppy,
 	};
+
+	let mcpAdapter = null;
 
 	for (const [toolName, requiredPerms] of Object.entries(TOOL_PERMISSIONS)) {
 		const hasAllPerms = requiredPerms.every((perm) => enabledSet.has(perm));
@@ -616,6 +633,20 @@ export async function buildToolConfig(options) {
 				continue;
 			}
 
+			case "mcp": {
+				if (!hasAllPerms) continue;
+				// Inject the mcp config and adapter into the tool's runtime options
+				// so the impl can enumerate configured servers and their tools on
+				// demand, mirroring the `skill` case.
+				const mcpTool = tool(
+					(input, options = {}) =>
+						mcpImpl(input, { ...options, mcpConfig: config?.mcp, mcpAdapter }),
+					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
+				);
+				tools.push(mcpTool);
+				continue;
+			}
+
 			default: {
 				if (requiredPerms.length > 0 && !hasAllPerms) continue;
 				tools.push(TOOLS[toolName]);
@@ -653,6 +684,7 @@ export async function buildToolConfig(options) {
 				servers: adapterServers,
 				onConnectionError: "ignore",
 			});
+			mcpAdapter = adapter;
 			const mcpTools = await adapter.listTools();
 			for (const mcpTool of mcpTools) {
 				tools.push(mcpTool);
