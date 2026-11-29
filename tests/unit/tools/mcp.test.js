@@ -374,6 +374,8 @@ describe("tools - mcp", () => {
 			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
 			assert.strictEqual(redirected, true);
 			assert.strictEqual(result.status, "authorization-required");
+			assert.ok(result.authorizationUrl);
+			assert.ok(result.authorizationUrl.startsWith("https://example.com"));
 		});
 
 		it("reports authenticated when the flow persists tokens", async () => {
