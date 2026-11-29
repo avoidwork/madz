@@ -112,9 +112,13 @@ describe("LangChainOAuthClientProvider", () => {
 		test("loads persisted tokens on a new provider instance", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const first = await createAuthProvider({ tokenStorePath: store });
-			await first.saveTokens({ access_token: "abc", token_type: "Bearer" });
-			const second = await createAuthProvider({ tokenStorePath: store });
+			writeFileSync(
+				store,
+				JSON.stringify({
+					base44: { access_token: "abc", token_type: "Bearer" },
+				}),
+			);
+			const second = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
 			assert.deepStrictEqual(second.tokens(), { access_token: "abc", token_type: "Bearer" });
 			await rm(dir, { recursive: true, force: true });
 		});
