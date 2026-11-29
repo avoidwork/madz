@@ -352,10 +352,15 @@ export async function mcpAuthImpl(input, options = {}) {
 		};
 	}
 
+	// Authorization is still required (e.g. the browser flow is waiting for the
+	// user to visit the URL). Surface the authorization URL so the agent can
+	// echo it to the user to complete the flow in their browser.
 	return {
 		server,
 		status: "authorization-required",
-		message: "Authorization is required to complete the flow.",
+		message:
+			"Authorization is required to complete the flow. Open the authorizationUrl in your browser.",
+		authorizationUrl: authorizationUrl.href,
 	};
 }
 
@@ -449,6 +454,6 @@ export async function mcpImpl(input, options = {}) {
 export const mcp = tool(mcpImpl, {
 	name: "mcp",
 	description:
-		"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). Use action 'status' to derive the auth state for a server (server is required).",
+		"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). When auth returns status 'authorization-required', it includes an authorizationUrl that must be echoed to the user so they can complete the flow in their browser. Use action 'status' to derive the auth state for a server (server is required).",
 	schema: McpToolSchema,
 });
