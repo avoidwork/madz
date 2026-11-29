@@ -99,6 +99,36 @@ describe("Agent Definitions", () => {
 			}
 		});
 
+		it("should include the silent-mode directive for all agents", () => {
+			const directive =
+				"Remain silent while working. Tool calls are not speech — invoke tools without any accompanying text or preamble. Do not emit commentary, progress updates, narration, or reasoning aloud between tool calls or after tool results. Your reasoning is internal; the user sees only your final response. Speak once, at the end, when delivering the answer to the user's request.";
+			for (const agent of ALL_AGENTS) {
+				ok(
+					agent.systemPrompt.includes("### SILENT MODE"),
+					`${agent.name} should have SILENT MODE section`,
+				);
+				ok(
+					agent.systemPrompt.includes(directive),
+					`${agent.name} should include the silent-mode directive text`,
+				);
+			}
+		});
+
+		it("should place the silent-mode directive between PERSONALITY and RULES for all agents", () => {
+			for (const agent of ALL_AGENTS) {
+				const personalityIdx = agent.systemPrompt.indexOf("### PERSONALITY");
+				const silentIdx = agent.systemPrompt.indexOf("### SILENT MODE");
+				const rulesIdx = agent.systemPrompt.indexOf("### RULES");
+				ok(personalityIdx !== -1, `${agent.name} should have PERSONALITY section`);
+				ok(silentIdx !== -1, `${agent.name} should have SILENT MODE section`);
+				ok(rulesIdx !== -1, `${agent.name} should have RULES section`);
+				ok(
+					personalityIdx < silentIdx && silentIdx < rulesIdx,
+					`${agent.name} should place SILENT MODE between PERSONALITY and RULES`,
+				);
+			}
+		});
+
 		it("should have SAFETY section for all agents", () => {
 			for (const agent of ALL_AGENTS) {
 				ok(agent.systemPrompt.includes("### SAFETY"), `${agent.name} should have SAFETY section`);
