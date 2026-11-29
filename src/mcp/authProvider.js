@@ -386,6 +386,18 @@ export class LangChainOAuthClientProvider {
 			// not start the callback server, which nothing would ever stop.
 			if (!getConfig()?.configurable) return;
 			await this._startCallbackServer();
+			// Log that the server requires authorization before surfacing the
+			// URL to the user, so the auth trigger is diagnosable. The status
+			// code and error message that caused the 401 live in the SDK
+			// transport and are not passed to the provider, so log the server
+			// URL and the authorization URL we are presenting.
+			logger.info(
+				{
+					serverUrl: this.options.serverUrl,
+					authorizationUrl: authorizationUrl.href,
+				},
+				`[mcp] MCP server requires authorization; initiating browser flow for ${this.options.serverUrl}`,
+			);
 			// Surface the authorization URL via the clarify/interrupt bridge.
 			// The agent pauses at the interrupt until the browser flow completes.
 			// The code travels through the response store, not the interrupt value.
