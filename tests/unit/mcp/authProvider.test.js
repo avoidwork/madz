@@ -135,6 +135,40 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(provider.tokens(), undefined);
 			rmSync(dir, { recursive: true, force: true });
 		});
+
+		test("extracts the per-service token entry when a server name is set", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(
+				store,
+				JSON.stringify({
+					base44: { access_token: "tok-abc", token_type: "Bearer" },
+					issuer: "https://app.base44.com",
+				}),
+			);
+			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
+			assert.deepStrictEqual(provider.tokens(), {
+				access_token: "tok-abc",
+				token_type: "Bearer",
+			});
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		test("falls back to the whole store when no server name matches", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(
+				store,
+				JSON.stringify({
+					base44: { access_token: "tok-abc", token_type: "Bearer" },
+				}),
+			);
+			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "other" });
+			assert.deepStrictEqual(provider.tokens(), {
+				base44: { access_token: "tok-abc", token_type: "Bearer" },
+			});
+			rmSync(dir, { recursive: true, force: true });
+		});
 	});
 
 	describe("PKCE code verifier", () => {
