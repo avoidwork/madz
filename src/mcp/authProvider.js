@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
+import { getConfig } from "@langchain/langgraph";
 import { logger } from "../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -380,6 +381,10 @@ export class LangChainOAuthClientProvider {
 	 */
 	async redirectToAuthorization(authorizationUrl) {
 		if (this._isBrowserFlow) {
+			// `clarify()` pauses via LangGraph's `interrupt()`, which throws outside a
+			// graph. With no graph there is no one to prompt, so do nothing — and do
+			// not start the callback server, which nothing would ever stop.
+			if (!getConfig()?.configurable) return;
 			await this._startCallbackServer();
 			// Surface the authorization URL via the clarify/interrupt bridge.
 			// The agent pauses at the interrupt until the browser flow completes.

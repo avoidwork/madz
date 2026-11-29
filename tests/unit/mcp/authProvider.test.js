@@ -151,6 +151,12 @@ describe("LangChainOAuthClientProvider", () => {
 	});
 
 	describe("redirectToAuthorization", () => {
+		test("does nothing in the browser flow when called outside a graph", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			assert.strictEqual(provider._callbackServer, undefined);
+			assert.strictEqual(provider.tokens(), undefined);
+		});
 		test("stores a token when authenticate completes immediately", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
