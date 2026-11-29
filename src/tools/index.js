@@ -677,6 +677,7 @@ export async function buildToolConfig(options) {
 				if (connection.authProvider) {
 					connection.authProvider = await createAuthProvider(connection.authProvider, {
 						serverUrl: connection.url,
+						serverName,
 					});
 				}
 

@@ -75,6 +75,8 @@ export class LangChainOAuthClientProvider {
 	 * @param {number} [options.callbackPort] - Port for the callback server.
 	 * @param {string} [options.flow] - OAuth flow to use (`"browser"` or `"device"`).
 	 * @param {string} [options.serverUrl] - The MCP server URL (for metadata discovery).
+	 * @param {string} [options.serverName] - The MCP server name, used to look up the
+	 *   per-service token entry in the token store (which is keyed by server name).
 	 * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`).
 	 */
 	constructor(options = {}) {
@@ -88,6 +90,7 @@ export class LangChainOAuthClientProvider {
 		this._callbackPort = options.callbackPort ?? DEFAULT_CALLBACK_PORT;
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
 		this._responseKey = undefined;
+		this._serverName = options.serverName;
 		this._tokenStorePath = options.tokenStorePath ?? DEFAULT_TOKEN_STORE;
 	}
 
@@ -182,7 +185,13 @@ export class LangChainOAuthClientProvider {
 	async _loadTokens() {
 		try {
 			const data = await readFile(this._tokenStorePath, "utf-8");
-			this._tokens = JSON.parse(data);
+			const parsed = JSON.parse(data);
+			// The token store is keyed by server name (e.g. `{ base44: {...} }`).
+			// When a server name is known, extract that service's token entry so
+			// `tokens()` returns the token object the SDK expects (with
+			// `access_token`), not the whole store. When no server name is set,
+			// or no matching entry exists, assign null (no tokens).
+			this._tokens = this._serverName ? (parsed?.[this._serverName] ?? null) : null;
 		} catch (err) {
 			// Missing file or malformed JSON — treat as no tokens, but log so the
 			// failure is not silent.
@@ -478,10 +487,16 @@ export class LangChainOAuthClientProvider {
  * @param {object} config - The `authProvider` config object from an MCP server.
  * @param {object} [context] - Additional runtime context.
  * @param {string} [context.serverUrl] - The MCP server URL.
+ * @param {string} [context.serverName] - The MCP server name, used to look up the
+ *   per-service token entry in the token store.
  * @returns {Promise<LangChainOAuthClientProvider>} A configured provider instance, with persisted tokens loaded.
  */
 export async function createAuthProvider(config, context = {}) {
-	const provider = new LangChainOAuthClientProvider({ ...config, serverUrl: context.serverUrl });
+	const provider = new LangChainOAuthClientProvider({
+		...config,
+		serverUrl: context.serverUrl,
+		serverName: context.serverName ?? config.serverName,
+	});
 	await provider._loadTokens();
 	return provider;
 }

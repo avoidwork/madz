@@ -112,9 +112,13 @@ describe("LangChainOAuthClientProvider", () => {
 		test("loads persisted tokens on a new provider instance", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
-			const first = await createAuthProvider({ tokenStorePath: store });
-			await first.saveTokens({ access_token: "abc", token_type: "Bearer" });
-			const second = await createAuthProvider({ tokenStorePath: store });
+			writeFileSync(
+				store,
+				JSON.stringify({
+					base44: { access_token: "abc", token_type: "Bearer" },
+				}),
+			);
+			const second = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
 			assert.deepStrictEqual(second.tokens(), { access_token: "abc", token_type: "Bearer" });
 			await rm(dir, { recursive: true, force: true });
 		});
@@ -133,6 +137,38 @@ describe("LangChainOAuthClientProvider", () => {
 			writeFileSync(store, "{not valid json");
 			const provider = await createAuthProvider({ tokenStorePath: store });
 			assert.strictEqual(provider.tokens(), undefined);
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		test("extracts the per-service token entry when a server name is set", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(
+				store,
+				JSON.stringify({
+					base44: { access_token: "tok-abc", token_type: "Bearer" },
+					issuer: "https://app.base44.com",
+				}),
+			);
+			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
+			assert.deepStrictEqual(provider.tokens(), {
+				access_token: "tok-abc",
+				token_type: "Bearer",
+			});
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		test("assigns null when a server name is set but has no matching entry", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(
+				store,
+				JSON.stringify({
+					base44: { access_token: "tok-abc", token_type: "Bearer" },
+				}),
+			);
+			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "other" });
+			assert.strictEqual(provider.tokens(), null);
 			rmSync(dir, { recursive: true, force: true });
 		});
 	});
