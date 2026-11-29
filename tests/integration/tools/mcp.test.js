@@ -19,6 +19,7 @@ describe("mcp tool (integration)", () => {
 
 	before(async () => {
 		const config = {
+			appPath: process.cwd(),
 			mcp: {
 				"madz-test": {
 					transport: "stdio",
