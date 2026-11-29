@@ -682,7 +682,17 @@ export async function buildToolConfig(options) {
 
 			const adapter = new MCPAdapter({
 				servers: adapterServers,
-				onConnectionError: "ignore",
+				// Surface connection/auth failures instead of silently skipping the
+				// server. The SDK's transport already refreshes an expired token on
+				// a 401 (via the OAuth provider) before this fires; this only runs
+				// when that refresh ultimately fails, so log it rather than swallow
+				// it and report zero tools with no diagnostic.
+				onConnectionError: ({ serverName, error }) => {
+					logger.warn(
+						{ server: serverName, error: error.message },
+						`[mcp] Failed to connect to MCP server "${serverName}": ${error.message}`,
+					);
+				},
 			});
 			mcpAdapter = adapter;
 			const mcpTools = await adapter.listTools();
