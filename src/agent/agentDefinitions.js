@@ -6,10 +6,20 @@
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadConfig } from "../config/loader.js";
 import { logger } from "../shared/logger.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROMPTS_DIR = join(__dirname, "..", "..", "prompts");
+
+// Token replaced in each subagent prompt when agent.silent is enabled. Mirrors
+// the orchestrator's RULE_31_INSTRUCTION token in src/memory/prompts.js.
+const SILENT_MODE_TOKEN = "<!-- SILENT_MODE_INSTRUCTION -->";
+
+// Silent-mode directive injected when agent.silent is enabled. Matches the
+// orchestrator's RULE_31_SILENT text so subagents behave the same way.
+const SILENT_MODE_INSTRUCTION =
+	"### SILENT MODE\nRemain silent while working. Tool calls are not speech — invoke tools without any accompanying text or preamble. Do not emit commentary, progress updates, narration, or reasoning aloud between tool calls or after tool results. Your reasoning is internal; the user sees only your final response. Speak once, at the end, when delivering the answer to the user's request.";
 
 /**
  * Agent configuration entries.
@@ -103,7 +113,14 @@ async function createAgentDefinition(name, promptFile, description) {
 	};
 
 	try {
-		agent.systemPrompt = await readFile(join(PROMPTS_DIR, promptFile), "utf-8");
+		let prompt = await readFile(join(PROMPTS_DIR, promptFile), "utf-8");
+		// Inject the silent-mode directive when agent.silent is enabled, or
+		// remove the token entirely when it is disabled. Mirrors the
+		// orchestrator's token replacement in src/memory/prompts.js.
+		const silentEnabled = loadConfig()?.agent?.silent === true;
+		const silentReplacement = silentEnabled ? SILENT_MODE_INSTRUCTION : "";
+		prompt = prompt.replaceAll(SILENT_MODE_TOKEN, silentReplacement);
+		agent.systemPrompt = prompt;
 		logger.debug(`[${name}] Prompt loaded (${agent.systemPrompt.length} chars)`);
 	} catch (err) {
 		logger.warn(`[${name}] Failed to load prompt: ${err.message}`);

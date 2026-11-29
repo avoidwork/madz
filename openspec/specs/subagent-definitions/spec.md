@@ -21,7 +21,7 @@ The system SHALL provide a framework for defining specialized subagents with foc
 - **THEN** each definition's `middleware` array includes an entry named `"FilesystemMiddleware"` built with the config-derived eviction ceiling, so the subagent does not fall back to the library default
 
 ### Requirement: Subagent System Prompt
-Each subagent SHALL have a system prompt that defines its role, capabilities, and output format. Each subagent system prompt SHALL include an explicit target audience, a success definition (what "done" looks like), a knowledge cutoff with graceful-degradation rules, and proactive clarification/error-fallback behavior. Each subagent system prompt SHALL include a silent-mode directive instructing the agent to remain silent during tool execution, matching the orchestrator's silent-mode behavior. When a subagent's prompt file fails to load, the system SHALL surface the failure at `warn` level (or fail fast) so the operator is aware the agent is running without its system prompt.
+Each subagent SHALL have a system prompt that defines its role, capabilities, and output format. Each subagent system prompt SHALL include an explicit target audience, a success definition (what "done" looks like), a knowledge cutoff with graceful-degradation rules, and proactive clarification/error-fallback behavior. Each subagent system prompt SHALL include a silent-mode directive instructing the agent to remain silent during tool execution, matching the orchestrator's silent-mode behavior. The directive SHALL be injected conditionally via a `<!-- SILENT_MODE_INSTRUCTION -->` token in each prompt file, replaced by the loader with the directive when `agent.silent` is enabled and stripped entirely when it is disabled, mirroring the orchestrator's `<!-- RULE_31_INSTRUCTION -->` token replacement in `src/memory/prompts.js`. When a subagent's prompt file fails to load, the system SHALL surface the failure at `warn` level (or fail fast) so the operator is aware the agent is running without its system prompt.
 
 #### Scenario: System prompt is loaded
 - **WHEN** a subagent is created
@@ -44,8 +44,12 @@ Each subagent SHALL have a system prompt that defines its role, capabilities, an
 - **THEN** it includes a proactive clarification rule (ask when input is ambiguous) and an error-fallback behavior (report rather than loop on tool failures)
 
 #### Scenario: System prompt includes silent-mode directive
-- **WHEN** a subagent system prompt is evaluated
-- **THEN** it includes a silent-mode directive instructing the agent to remain silent while working, invoke tools without accompanying text, and speak only in its final response
+- **WHEN** `agent.silent` is enabled and a subagent system prompt is evaluated
+- **THEN** the `<!-- SILENT_MODE_INSTRUCTION -->` token is replaced with the silent-mode directive instructing the agent to remain silent while working, invoke tools without accompanying text, and speak only in its final response
+
+#### Scenario: Silent-mode directive is omitted when silent is disabled
+- **WHEN** `agent.silent` is disabled and a subagent system prompt is evaluated
+- **THEN** the `<!-- SILENT_MODE_INSTRUCTION -->` token is stripped entirely, leaving no directive and no token in the returned prompt
 
 #### Scenario: Prompt file load failure is surfaced
 - **WHEN** a subagent's prompt file is missing or unreadable

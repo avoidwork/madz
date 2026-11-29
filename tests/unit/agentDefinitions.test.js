@@ -99,26 +99,54 @@ describe("Agent Definitions", () => {
 			}
 		});
 
-		it("should include the silent-mode directive for all agents", () => {
+		it("should remove the silent-mode token when silent is off (default)", async () => {
+			// Force a fresh module load with agent.silent disabled so the token
+			// is stripped and the directive is NOT injected.
+			process.env.AGENT_SILENT = "false";
+			const configLoader = await import("../../src/config/loader.js");
+			configLoader._resetConfigCache();
+			const mod = await import(`../../src/agent/agentDefinitions.js?x=${Date.now()}`);
+			const agents = await mod.getAllAgents();
+			for (const agent of agents) {
+				ok(
+					!agent.systemPrompt.includes("<!-- SILENT_MODE_INSTRUCTION -->"),
+					`${agent.name} should strip the SILENT_MODE_INSTRUCTION token when silent is off`,
+				);
+				ok(
+					!agent.systemPrompt.includes("### SILENT MODE"),
+					`${agent.name} should not have SILENT MODE section when silent is off`,
+				);
+			}
+			delete process.env.AGENT_SILENT;
+			configLoader._resetConfigCache();
+		});
+
+		it("should inject the silent-mode directive between PERSONALITY and RULES when silent is on", async () => {
+			// Force a fresh module load so createAgentDefinition re-reads the
+			// prompts with agent.silent enabled.
+			process.env.AGENT_SILENT = "true";
+			const configLoader = await import("../../src/config/loader.js");
+			configLoader._resetConfigCache();
+			const mod = await import(`../../src/agent/agentDefinitions.js?x=${Date.now()}`);
+			const agents = await mod.getAllAgents();
 			const directive =
 				"Remain silent while working. Tool calls are not speech — invoke tools without any accompanying text or preamble. Do not emit commentary, progress updates, narration, or reasoning aloud between tool calls or after tool results. Your reasoning is internal; the user sees only your final response. Speak once, at the end, when delivering the answer to the user's request.";
-			for (const agent of ALL_AGENTS) {
+			for (const agent of agents) {
+				const personalityIdx = agent.systemPrompt.indexOf("### PERSONALITY");
+				const silentIdx = agent.systemPrompt.indexOf("### SILENT MODE");
+				const rulesIdx = agent.systemPrompt.indexOf("### RULES");
 				ok(
 					agent.systemPrompt.includes("### SILENT MODE"),
-					`${agent.name} should have SILENT MODE section`,
+					`${agent.name} should have SILENT MODE section when silent is on`,
 				);
 				ok(
 					agent.systemPrompt.includes(directive),
 					`${agent.name} should include the silent-mode directive text`,
 				);
-			}
-		});
-
-		it("should place the silent-mode directive between PERSONALITY and RULES for all agents", () => {
-			for (const agent of ALL_AGENTS) {
-				const personalityIdx = agent.systemPrompt.indexOf("### PERSONALITY");
-				const silentIdx = agent.systemPrompt.indexOf("### SILENT MODE");
-				const rulesIdx = agent.systemPrompt.indexOf("### RULES");
+				ok(
+					!agent.systemPrompt.includes("<!-- SILENT_MODE_INSTRUCTION -->"),
+					`${agent.name} should not keep the token when silent is on`,
+				);
 				ok(personalityIdx !== -1, `${agent.name} should have PERSONALITY section`);
 				ok(silentIdx !== -1, `${agent.name} should have SILENT MODE section`);
 				ok(rulesIdx !== -1, `${agent.name} should have RULES section`);
@@ -127,6 +155,8 @@ describe("Agent Definitions", () => {
 					`${agent.name} should place SILENT MODE between PERSONALITY and RULES`,
 				);
 			}
+			delete process.env.AGENT_SILENT;
+			configLoader._resetConfigCache();
 		});
 
 		it("should have SAFETY section for all agents", () => {
