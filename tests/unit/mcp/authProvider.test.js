@@ -197,6 +197,14 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(provider.tokens(), undefined);
 			await provider._stopCallbackServer();
 		});
+
+		test("captures the authorization URL so the caller can surface it", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			assert.strictEqual(provider.authorizationUrl(), undefined);
+			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			assert.strictEqual(provider.authorizationUrl(), "https://app.base44.com/authorize");
+			await provider._stopCallbackServer();
+		});
 		test("stores a token when authenticate completes immediately", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");

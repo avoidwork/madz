@@ -102,6 +102,7 @@ export class LangChainOAuthClientProvider {
 		this._responseKey = undefined;
 		this._serverName = options.serverName;
 		this._tokenStorePath = options.tokenStorePath ?? DEFAULT_TOKEN_STORE;
+		this._authorizationUrl = undefined;
 	}
 
 	/**
@@ -311,6 +312,15 @@ export class LangChainOAuthClientProvider {
 	}
 
 	/**
+	 * The authorization URL captured by the most recent `redirectToAuthorization`
+	 * call, so the caller can surface it to the user to complete the flow.
+	 * @returns {string|undefined} The authorization URL, or `undefined`.
+	 */
+	authorizationUrl() {
+		return this._authorizationUrl;
+	}
+
+	/**
 	 * Start the ephemeral callback server bound to localhost.
 	 *
 	 * The server captures `code` + `state` from the redirect query string,
@@ -427,6 +437,9 @@ export class LangChainOAuthClientProvider {
 	async redirectToAuthorization(authorizationUrl) {
 		if (this._isBrowserFlow) {
 			await this._startCallbackServer();
+			// Capture the authorization URL so the caller can surface it to the
+			// user to complete the flow in their browser.
+			this._authorizationUrl = authorizationUrl.href;
 			// Print the authorization URL directly to the user so they can visit
 			// it in their browser. The flow no longer pauses the agent graph via
 			// the clarify/interrupt bridge; the callback server captures the
