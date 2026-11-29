@@ -384,7 +384,7 @@ export class LangChainOAuthClientProvider {
 			// Surface the authorization URL via the clarify/interrupt bridge.
 			// The agent pauses at the interrupt until the browser flow completes.
 			// The code travels through the response store, not the interrupt value.
-			const { clarify } = await import("../clarify/index.js");
+			const { clarify } = await import("../tools/clarify/index.js");
 			await clarify({
 				question: `Open this URL to authorize the MCP server, then complete the flow in your browser:\n\n[${authorizationUrl.href}](${authorizationUrl.href})`,
 				choices: ["I completed the flow in the browser", "Cancel"],
