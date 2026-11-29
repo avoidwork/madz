@@ -38,13 +38,13 @@ describe("MCP OAuth2 auth fields (integration)", () => {
 				config,
 			});
 
-			const servers = tools.mcpAdapter.config.servers;
+			const servers = tools.mcpAdapters[0].config.servers;
 			assert.deepStrictEqual(servers.docs.headers, {
 				Authorization: "Bearer token",
 			});
 			assert.ok(servers.docs.authProvider instanceof LangChainOAuthClientProvider);
 
-			await tools.mcpAdapter.close();
+			await tools.mcpAdapters[0].close();
 		} finally {
 			listToolsMock.mock.restore();
 		}
@@ -74,13 +74,13 @@ describe("MCP OAuth2 auth fields (integration)", () => {
 				config,
 			});
 
-			const servers = tools.mcpAdapter.config.servers;
+			const servers = tools.mcpAdapters[0].config.servers;
 			assert.deepStrictEqual(servers.docs.headers, {
 				Authorization: "Bearer token",
 			});
 			assert.ok(servers.docs.authProvider instanceof LangChainOAuthClientProvider);
 
-			await tools.mcpAdapter.close();
+			await tools.mcpAdapters[0].close();
 		} finally {
 			listToolsMock.mock.restore();
 		}

@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
+import { getConfig } from "@langchain/langgraph";
 import { logger } from "../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -380,11 +381,27 @@ export class LangChainOAuthClientProvider {
 	 */
 	async redirectToAuthorization(authorizationUrl) {
 		if (this._isBrowserFlow) {
+			// `clarify()` pauses via LangGraph's `interrupt()`, which throws outside a
+			// graph. With no graph there is no one to prompt, so do nothing — and do
+			// not start the callback server, which nothing would ever stop.
+			if (!getConfig()?.configurable) return;
 			await this._startCallbackServer();
+			// Log that the server requires authorization before surfacing the
+			// URL to the user, so the auth trigger is diagnosable. The status
+			// code and error message that caused the 401 live in the SDK
+			// transport and are not passed to the provider, so log the server
+			// URL and the authorization URL we are presenting.
+			logger.info(
+				{
+					serverUrl: this.options.serverUrl,
+					authorizationUrl: authorizationUrl.href,
+				},
+				`[mcp] MCP server requires authorization; initiating browser flow for ${this.options.serverUrl}`,
+			);
 			// Surface the authorization URL via the clarify/interrupt bridge.
 			// The agent pauses at the interrupt until the browser flow completes.
 			// The code travels through the response store, not the interrupt value.
-			const { clarify } = await import("../clarify/index.js");
+			const { clarify } = await import("../tools/clarify/index.js");
 			await clarify({
 				question: `Open this URL to authorize the MCP server, then complete the flow in your browser:\n\n[${authorizationUrl.href}](${authorizationUrl.href})`,
 				choices: ["I completed the flow in the browser", "Cancel"],

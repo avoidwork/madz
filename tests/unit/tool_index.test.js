@@ -300,7 +300,10 @@ describe("tools - buildToolConfig MCP", () => {
 			maxReadSize: 1024 * 1024,
 			config: {},
 		});
-		assert.ok(!("mcpAdapter" in tools), "should not attach mcpAdapter when no servers configured");
+		assert.ok(
+			!("mcpAdapters" in tools),
+			"should not attach mcpAdapters when no servers configured",
+		);
 	});
 
 	it("does not crash when mcp config is absent", async () => {

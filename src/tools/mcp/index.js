@@ -9,13 +9,13 @@ import { z } from "zod";
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @param {object} [options] - Runtime options
  * @param {object} [options.mcpConfig] - The `mcp` config record of named servers
- * @param {object} [options.mcpAdapter] - The MCPAdapter instance
+ * @param {object[]} [options.mcpAdapters] - The MCPAdapter instances, one per server
  * @returns {Promise<Record<string, object>>} A map of server name to its summary
  */
 export async function mcpImpl(input, options = {}) {
 	const { server } = input;
 	const mcpConfig = options.mcpConfig || {};
-	const adapter = options.mcpAdapter;
+	const adapters = options.mcpAdapters || [];
 
 	const entries = Object.entries(mcpConfig);
 	const filtered = server ? entries.filter(([name]) => name === server) : entries;
@@ -33,6 +33,9 @@ export async function mcpImpl(input, options = {}) {
 		if (agents) summary.agents = agents;
 
 		summary.tools = [];
+		// Each configured server has its own adapter, so find the one that
+		// serves this server name.
+		const adapter = adapters.find((a) => a.config?.servers?.[name]);
 		if (!adapter) {
 			summary.error = "MCP adapter is unavailable.";
 		} else {

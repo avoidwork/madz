@@ -39,8 +39,10 @@ describe("mcp tool (integration)", () => {
 	});
 
 	after(async () => {
-		if (tools?.mcpAdapter) {
-			await tools.mcpAdapter.close();
+		if (tools?.mcpAdapters) {
+			for (const adapter of tools.mcpAdapters) {
+				await adapter.close();
+			}
 		}
 	});
 

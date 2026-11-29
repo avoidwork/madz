@@ -41,9 +41,11 @@ describe("MCP server tool registration (integration)", () => {
 	});
 
 	after(async () => {
-		// Close the MCP adapter so the spawned stdio server process is cleaned up.
-		if (tools?.mcpAdapter) {
-			await tools.mcpAdapter.close();
+		// Close the MCP adapters so the spawned stdio server process is cleaned up.
+		if (tools?.mcpAdapters) {
+			for (const adapter of tools.mcpAdapters) {
+				await adapter.close();
+			}
 		}
 	});
 
@@ -74,9 +76,10 @@ describe("MCP server tool registration (integration)", () => {
 		);
 	});
 
-	it("attaches the MCP adapter for shutdown", () => {
-		assert.ok("mcpAdapter" in tools, "should attach the adapter to the tools array");
-		assert.ok(tools.mcpAdapter, "adapter should be a truthy object");
+	it("attaches the MCP adapters for shutdown", () => {
+		assert.ok("mcpAdapters" in tools, "should attach the adapters to the tools array");
+		assert.ok(Array.isArray(tools.mcpAdapters), "adapters should be an array");
+		assert.ok(tools.mcpAdapters.length >= 1, "should have at least one adapter");
 	});
 
 	it("returns executable LangChain tools", async () => {
@@ -114,7 +117,9 @@ describe("MCP server tool registration (integration)", () => {
 			);
 		}
 
-		await defaultTools.mcpAdapter.close();
+		for (const adapter of defaultTools.mcpAdapters) {
+			await adapter.close();
+		}
 	});
 
 	it("warns and skips a server that fails to connect", async () => {

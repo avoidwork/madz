@@ -600,14 +600,14 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			threadId: request?.runtime?.configurable?.thread_id,
 		});
 
-	// Expose the MCP adapter (if any) so the caller can close it on shutdown.
-	// `allTools` is an array with the adapter attached as a property when MCP
+	// Expose the MCP adapters (if any) so the caller can close them on shutdown.
+	// `allTools` is an array with the adapters attached as a property when MCP
 	// servers are configured.
-	const mcpAdapter = allTools.mcpAdapter;
+	const mcpAdapters = allTools.mcpAdapters;
 
 	// Expose the resolved model context length so the caller can propagate it to
 	// the TUI explicitly (e.g. the status-bar context window) instead of the
 	// orchestrator mutating the shared config singleton. `undefined` when the
 	// context length could not be resolved.
-	return { agent, model, systemPrompt, mcpAdapter, contextLength };
+	return { agent, model, systemPrompt, mcpAdapters, contextLength };
 }
