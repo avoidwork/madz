@@ -27,7 +27,7 @@ describe("LangChainOAuthClientProvider", () => {
 
 		test("exposes a callback redirectUrl for the browser flow", async () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
-			assert.strictEqual(provider.redirectUrl, "http://localhost:4567/callback");
+			assert.strictEqual(provider.redirectUrl, "http://127.0.0.1:4567/callback");
 		});
 
 		test("exposes client metadata with scopes", async () => {
@@ -49,7 +49,7 @@ describe("LangChainOAuthClientProvider", () => {
 				clientId: "my-client",
 			});
 			assert.deepStrictEqual(provider.clientMetadata, {
-				redirect_uris: ["http://localhost:4567/callback"],
+				redirect_uris: ["http://127.0.0.1:4567/callback"],
 				client_name: "my-client",
 			});
 		});
@@ -359,7 +359,7 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(params.get("grant_type"), "authorization_code");
 			assert.strictEqual(params.get("code"), "code123");
 			assert.strictEqual(params.get("code_verifier"), "verifier");
-			assert.strictEqual(params.get("redirect_uri"), "http://localhost:4567/callback");
+			assert.strictEqual(params.get("redirect_uri"), "http://127.0.0.1:4567/callback");
 			assert.strictEqual(params.get("scope"), "app:mcp");
 			await provider._stopCallbackServer();
 		});
@@ -367,6 +367,60 @@ describe("LangChainOAuthClientProvider", () => {
 		test("returns undefined for the non-interactive flow", async () => {
 			const provider = await createAuthProvider({});
 			assert.strictEqual(provider.prepareTokenRequest("app:mcp"), undefined);
+		});
+
+		test("omits code_verifier when PKCE is not in use", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			await fetch(`http://localhost:${port}/callback?code=code123&state=${provider.state()}`);
+			const params = provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(params.get("code_verifier"), null);
+			await provider._stopCallbackServer();
+		});
+	});
+
+	describe("callback server lifecycle", () => {
+		test("stops the server and clears the store after the flow completes", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const state = provider.state();
+			await fetch(`http://localhost:${port}/callback?code=abc123&state=${state}`);
+			await provider._stopCallbackServer();
+			assert.strictEqual(provider._callbackServer, undefined);
+			assert.strictEqual(readResponseStore(), undefined);
+		});
+
+		test("enforces the callback timeout and stops the server", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			provider._callbackTimeout = 50;
+			await provider._startCallbackServer();
+			await new Promise((resolve) => setTimeout(resolve, 120));
+			assert.strictEqual(provider._callbackServer, undefined);
+			assert.strictEqual(readResponseStore(), undefined);
+		});
+
+		test("does not resume a new flow with a stale entry from a prior flow", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const state = provider.state();
+			await fetch(`http://localhost:${port}/callback?code=stale&state=${state}`);
+			await provider._stopCallbackServer();
+			// Start a new flow; the stale entry must not be returned.
+			await provider._startCallbackServer();
+			assert.strictEqual(readResponseStore(), undefined);
+			await provider._stopCallbackServer();
+		});
+
+		test("binds to loopback by default and aligns the redirect URL", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const address = provider._callbackServer.address();
+			assert.strictEqual(address.address, "127.0.0.1");
+			assert.strictEqual(provider.redirectUrl, `http://127.0.0.1:${address.port}/callback`);
+			await provider._stopCallbackServer();
 		});
 	});
 });

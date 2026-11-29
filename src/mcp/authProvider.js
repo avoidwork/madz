@@ -36,6 +36,14 @@ const DEFAULT_TOKEN_STORE = join(__dirname, "../../memory/mcp_auth.json");
 const responseStore = new Map();
 
 /**
+ * The response key of the currently-active browser flow. The callback server
+ * sets this when it starts a flow so the silent poller can read the current
+ * flow's entry rather than the globally-latest one.
+ * @type {string|undefined}
+ */
+let activeResponseKey = undefined;
+
+/**
  * Generate a cryptographically random `state` value for CSRF protection.
  * @returns {string} A hex-encoded random state value.
  */
@@ -73,6 +81,7 @@ export class LangChainOAuthClientProvider {
 	 * @param {boolean} [options.usesPkce] - Whether to use PKCE.
 	 * @param {string} [options.codeChallengeMethod] - PKCE code challenge method.
 	 * @param {number} [options.callbackPort] - Port for the callback server.
+	 * @param {string} [options.callbackHost] - Host to bind the callback server to (default `"127.0.0.1"`).
 	 * @param {string} [options.flow] - OAuth flow to use (`"browser"` or `"device"`).
 	 * @param {string} [options.serverUrl] - The MCP server URL (for metadata discovery).
 	 * @param {string} [options.serverName] - The MCP server name, used to look up the
@@ -88,7 +97,9 @@ export class LangChainOAuthClientProvider {
 		this._state = undefined;
 		this._callbackServer = undefined;
 		this._callbackPort = options.callbackPort ?? DEFAULT_CALLBACK_PORT;
+		this._callbackHost = options.callbackHost ?? "127.0.0.1";
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
+		this._callbackTimer = undefined;
 		this._responseKey = undefined;
 		this._serverName = options.serverName;
 		this._tokenStorePath = options.tokenStorePath ?? DEFAULT_TOKEN_STORE;
@@ -131,9 +142,11 @@ export class LangChainOAuthClientProvider {
 	get redirectUrl() {
 		if (!this._isBrowserFlow) return undefined;
 		// When `callbackPort` is 0 the OS assigns a free port; report the actual
-		// bound port so the redirect URI matches the listening server.
+		// bound port so the redirect URI matches the listening server. The host
+		// is the loopback bind address so the redirect reaches the server.
 		const port = this._callbackServer?.address()?.port ?? this._callbackPort;
-		return `http://localhost:${port}/callback`;
+		const host = this._callbackHost === "0.0.0.0" ? "localhost" : this._callbackHost;
+		return `http://${host}:${port}/callback`;
 	}
 
 	/**
@@ -303,15 +316,19 @@ export class LangChainOAuthClientProvider {
 	 *
 	 * The server captures `code` + `state` from the redirect query string,
 	 * validates `state` against the provider-generated value, and writes the
-	 * result to the response store. It enforces a timeout on the callback port.
-	 * It binds to `0.0.0.0` so the host browser's redirect can reach the
-	 * container through the published port mapping.
+	 * result to the response store. It enforces a timeout on the callback port
+	 * that stops the server and clears the store entry when no redirect arrives.
+	 * It binds to the loopback interface by default so the unauthenticated
+	 * callback endpoint is not exposed to the network; a configured
+	 * `callbackHost` of `0.0.0.0` opts into all-interface binding for a
+	 * container scenario.
 	 * @returns {Promise<void>} Resolves once the server is listening.
 	 */
 	async _startCallbackServer() {
 		if (this._callbackServer) return;
 		const key = generateState();
 		this._responseKey = key;
+		activeResponseKey = key;
 		this._state = key;
 
 		const server = createServer((req, res) => {
@@ -354,13 +371,29 @@ export class LangChainOAuthClientProvider {
 
 		await new Promise((resolve, reject) => {
 			server.once("error", reject);
-			// Bind to all interfaces so the host browser's redirect can reach the
-			// container through the published port mapping. Binding to loopback
-			// would make the callback unreachable from the host.
-			server.listen(this._callbackPort, "0.0.0.0", resolve);
+			// Bind to the loopback interface by default so the unauthenticated
+			// callback endpoint is not exposed to the network. A configured
+			// `callbackHost` of `0.0.0.0` opts into all-interface binding for a
+			// container scenario where the host browser must reach the server.
+			server.listen(this._callbackPort, this._callbackHost, resolve);
+		});
+
+		// Handle request-time errors after listen without crashing the process.
+		server.on("error", (err) => {
+			logger.debug(`[mcp] OAuth callback server error: ${err.message}`);
 		});
 
 		this._callbackServer = server;
+
+		// Enforce the documented callback timeout: if no redirect arrives within
+		// `_callbackTimeout`, stop the server and clear the store entry so the
+		// flow does not hang indefinitely. The timer is unref'd so it does not
+		// keep the process alive.
+		this._callbackTimer = setTimeout(() => {
+			logger.debug("[mcp] OAuth callback server timed out; stopping.");
+			this._stopCallbackServer();
+		}, this._callbackTimeout);
+		this._callbackTimer.unref?.();
 	}
 
 	/**
@@ -368,6 +401,10 @@ export class LangChainOAuthClientProvider {
 	 * @returns {Promise<void>} Resolves once the server is closed.
 	 */
 	async _stopCallbackServer() {
+		if (this._callbackTimer) {
+			clearTimeout(this._callbackTimer);
+			this._callbackTimer = undefined;
+		}
 		if (this._callbackServer) {
 			await new Promise((resolve) => this._callbackServer.close(resolve));
 			this._callbackServer = undefined;
@@ -376,6 +413,7 @@ export class LangChainOAuthClientProvider {
 			responseStore.delete(this._responseKey);
 			this._responseKey = undefined;
 		}
+		activeResponseKey = undefined;
 	}
 
 	/**
@@ -410,11 +448,17 @@ export class LangChainOAuthClientProvider {
 			// Surface the authorization URL via the clarify/interrupt bridge.
 			// The agent pauses at the interrupt until the browser flow completes.
 			// The code travels through the response store, not the interrupt value.
+			// The callback server is stopped on every exit path (success, cancel,
+			// or error) so it does not leak the port or leave a stale store entry.
 			const { clarify } = await import("../tools/clarify/index.js");
-			await clarify({
-				question: `Open this URL to authorize the MCP server, then complete the flow in your browser:\n\n[${authorizationUrl.href}](${authorizationUrl.href})`,
-				choices: ["I completed the flow in the browser", "Cancel"],
-			});
+			try {
+				await clarify({
+					question: `Open this URL to authorize the MCP server, then complete the flow in your browser:\n\n[${authorizationUrl.href}](${authorizationUrl.href})`,
+					choices: ["I completed the flow in the browser", "Cancel"],
+				});
+			} finally {
+				await this._stopCallbackServer();
+			}
 			return;
 		}
 
@@ -473,7 +517,8 @@ export class LangChainOAuthClientProvider {
 		const params = new URLSearchParams();
 		params.set("grant_type", "authorization_code");
 		params.set("code", code);
-		params.set("code_verifier", this._codeVerifier || "");
+		// Only send the code verifier when PKCE is actually in use.
+		if (this._codeVerifier) params.set("code_verifier", this._codeVerifier);
 		params.set("redirect_uri", this.redirectUrl);
 		if (scope) params.set("scope", scope);
 		return params;
@@ -502,16 +547,16 @@ export async function createAuthProvider(config, context = {}) {
 }
 
 /**
- * Read the most recent entry from the OAuth response store.
+ * Read the entry for the currently-active browser flow from the OAuth response
+ * store.
  *
  * The silent poller in the TUI layer uses this to detect when the callback
- * server has captured an authorization code, so it can resume the graph.
- * @returns {{code: string, state: string, error?: string, receivedAt: number}|undefined} The latest entry.
+ * server has captured an authorization code for the current flow, so it can
+ * resume the graph. It returns the entry keyed by the active flow's response
+ * key rather than the globally-latest entry, so stale entries from prior flows
+ * are never resumed by a new clarify flow.
+ * @returns {{code: string, state: string, error?: string, receivedAt: number}|undefined} The current flow's entry.
  */
 export function readResponseStore() {
-	let latest;
-	for (const entry of responseStore.values()) {
-		if (!latest || entry.receivedAt > latest.receivedAt) latest = entry;
-	}
-	return latest;
+	return activeResponseKey ? responseStore.get(activeResponseKey) : undefined;
 }
