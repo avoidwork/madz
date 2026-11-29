@@ -187,11 +187,15 @@ describe("LangChainOAuthClientProvider", () => {
 	});
 
 	describe("redirectToAuthorization", () => {
-		test("does nothing in the browser flow when called outside a graph", async () => {
+		test("prints the authorization URL directly in the browser flow without pausing the graph", async () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			// The flow no longer routes through the clarify/interrupt bridge, so
+			// it must not depend on graph config and must start the callback
+			// server to capture the code for the token exchange.
 			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
-			assert.strictEqual(provider._callbackServer, undefined);
+			assert.ok(provider._callbackServer, "callback server is started to capture the code");
 			assert.strictEqual(provider.tokens(), undefined);
+			await provider._stopCallbackServer();
 		});
 		test("stores a token when authenticate completes immediately", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
