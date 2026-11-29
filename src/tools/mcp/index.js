@@ -4,6 +4,7 @@ import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { loadConfig } from "../../config/loader.js";
 import { logger } from "../../shared/logger.js";
+import { auth as sdkAuth } from "@modelcontextprotocol/client";
 
 /**
  * Well-known path for RFC 8414 OAuth authorization server metadata.
@@ -306,13 +307,16 @@ function isHttpUrl(value) {
  * Orchestrate the OAuth lifecycle for a single named MCP server.
  *
  * Checks the token store, refreshes an expired token via the provider's
- * `refreshTokens`, runs the browser/device flow via the provider's
- * `redirectToAuthorization` only when no valid token remains, and persists the
- * resulting tokens via the provider's `saveTokens`. Reuses the provider's
- * existing primitives rather than reimplementing the OAuth lifecycle.
+ * `refreshTokens`, and runs the SDK's OAuth lifecycle only when no valid token
+ * remains. The SDK performs discovery, dynamic client registration, and PKCE,
+ * then hands the fully-built authorization URL to the provider's
+ * `redirectToAuthorization`, which captures it so it can be surfaced to the
+ * user. Reuses the SDK's `auth` primitive rather than reimplementing the
+ * OAuth lifecycle.
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @param {object} [options] - Runtime options
  * @param {object} [options.mcpProviders] - Map of server name to provider instance
+ * @param {Function} [options.authFn] - The SDK `auth` function (defaults to `@modelcontextprotocol/client`'s `auth`)
  * @returns {Promise<object>} A structured report of the auth outcome
  */
 export async function mcpAuthImpl(input, options = {}) {
@@ -338,13 +342,28 @@ export async function mcpAuthImpl(input, options = {}) {
 		}
 	}
 
-	// No valid token remains — run the browser/device flow only when needed.
-	// The provider's `redirectToAuthorization` prints the authorization URL
-	// directly to the user and persists the resulting tokens.
-	const authorizationUrl = buildAuthorizationUrl(provider);
-	await provider.redirectToAuthorization?.(authorizationUrl);
-	const saved = provider.tokens?.();
-	if (saved?.access_token) {
+	// A flow may already be pending from a prior `auth` call. Re-running the
+	// SDK's `auth` lifecycle would regenerate the PKCE challenge and invalidate
+	// the code the user is about to paste, so reuse the existing authorization
+	// URL instead of re-issuing it.
+	if (provider.isAuthorizationPending?.()) {
+		const pendingUrl = provider.authorizationUrl?.();
+		return {
+			server,
+			status: "authorization-required",
+			message:
+				"An authorization flow is already pending. Open the authorizationUrl in your browser and paste the callback URL back.",
+			...(pendingUrl ? { authorizationUrl: pendingUrl } : {}),
+		};
+	}
+
+	// No valid token remains — run the SDK's OAuth lifecycle. This performs
+	// discovery, dynamic client registration, and PKCE, then hands the fully
+	// built authorization URL to the provider's `redirectToAuthorization`,
+	// which captures it so it can be surfaced to the user.
+	const authFn = options.authFn || sdkAuth;
+	const result = await authFn(provider, { serverUrl: provider.options?.serverUrl });
+	if (result === "AUTHORIZED") {
 		return {
 			server,
 			status: "authenticated",
@@ -352,32 +371,14 @@ export async function mcpAuthImpl(input, options = {}) {
 		};
 	}
 
+	const authorizationUrl = provider.authorizationUrl?.();
 	return {
 		server,
 		status: "authorization-required",
-		message: "Authorization is required to complete the flow.",
+		message:
+			"Authorization is required to complete the flow. Open the authorizationUrl in your browser.",
+		...(authorizationUrl ? { authorizationUrl } : {}),
 	};
-}
-
-/**
- * Build the OAuth authorization URL for a provider from its configured
- * authorization server and client metadata.
- * @param {object} provider - The OAuth provider instance.
- * @returns {URL} The authorization URL.
- */
-function buildAuthorizationUrl(provider) {
-	const base =
-		provider.options?.authorizationServer || provider.options?.serverUrl || "https://example.com";
-	const url = new URL(base);
-	url.searchParams.set("response_type", "code");
-	if (provider.options?.clientId) url.searchParams.set("client_id", provider.options.clientId);
-	const redirectUrl = provider.redirectUrl;
-	if (redirectUrl) url.searchParams.set("redirect_uri", redirectUrl);
-	const scopes = provider.options?.scopes;
-	if (scopes?.length) url.searchParams.set("scope", scopes.join(" "));
-	const state = provider.state?.();
-	if (state) url.searchParams.set("state", state);
-	return url;
 }
 
 /**
@@ -449,6 +450,6 @@ export async function mcpImpl(input, options = {}) {
 export const mcp = tool(mcpImpl, {
 	name: "mcp",
 	description:
-		"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). Use action 'status' to derive the auth state for a server (server is required).",
+		"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). When auth returns status 'authorization-required', it includes an authorizationUrl that must be echoed to the user so they can complete the flow in their browser. Use action 'status' to derive the auth state for a server (server is required).",
 	schema: McpToolSchema,
 });

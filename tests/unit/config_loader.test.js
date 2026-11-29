@@ -573,6 +573,17 @@ describe("syncEnv", () => {
 		assert.deepStrictEqual(raw.mcp.docs.authProvider.scopes, ["app:mcp", "offline"]);
 	});
 
+	it("materializes authProvider callbackHost and callbackPort from env vars", () => {
+		process.env.MCP_DOCS_TRANSPORT = "http";
+		process.env.MCP_DOCS_URL = "https://example.com/mcp";
+		process.env.MCP_DOCS_AUTH_PROVIDER_CALLBACK_HOST = "0.0.0.0";
+		process.env.MCP_DOCS_AUTH_PROVIDER_CALLBACK_PORT = "2243";
+		const raw = {};
+		syncEnv(raw, ["mcp"]);
+		assert.strictEqual(raw.mcp.docs.authProvider.callbackHost, "0.0.0.0");
+		assert.strictEqual(raw.mcp.docs.authProvider.callbackPort, 2243);
+	});
+
 	it("materialized authProvider config passes ConfigSchema validation", () => {
 		process.env.MCP_DOCS_TRANSPORT = "http";
 		process.env.MCP_DOCS_URL = "https://example.com/mcp";

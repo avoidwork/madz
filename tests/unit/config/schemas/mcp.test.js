@@ -144,6 +144,26 @@ describe("McpSchema", () => {
 			assert.deepStrictEqual(result.data.docs.authProvider, { clientId: "client" });
 		});
 
+		test("should accept authProvider with callbackHost and callbackPort", () => {
+			const result = McpSchema.safeParse({
+				docs: {
+					transport: "http",
+					url: "https://base44.com/mcp",
+					authProvider: {
+						clientId: "client",
+						callbackHost: "0.0.0.0",
+						callbackPort: 2243,
+					},
+				},
+			});
+			assert.strictEqual(result.success, true);
+			assert.deepStrictEqual(result.data.docs.authProvider, {
+				clientId: "client",
+				callbackHost: "0.0.0.0",
+				callbackPort: 2243,
+			});
+		});
+
 		test("should reject http with non-string header value", () => {
 			const result = McpSchema.safeParse({
 				docs: {

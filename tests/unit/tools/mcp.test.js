@@ -361,34 +361,68 @@ describe("tools - mcp", () => {
 
 		it("runs the flow when no valid token exists", async () => {
 			let redirected = false;
-			let saved = false;
 			const provider = {
 				options: { authorizationServer: "https://example.com", clientId: "client" },
-				tokens: () => (saved ? { access_token: "new-token" } : undefined),
+				tokens: () => undefined,
 				_isExpired: () => true,
 				refreshTokens: async () => false,
-				redirectToAuthorization: async () => {
-					redirected = true;
-				},
+				authorizationUrl: () => "https://example.com/authorize?client_id=client&code_challenge=abc",
 			};
-			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
+			const authFn = async () => {
+				redirected = true;
+				return "REDIRECT";
+			};
+			const result = await mcpAuthImpl(
+				{ server: "docs" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
 			assert.strictEqual(redirected, true);
 			assert.strictEqual(result.status, "authorization-required");
+			assert.strictEqual(
+				result.authorizationUrl,
+				"https://example.com/authorize?client_id=client&code_challenge=abc",
+			);
 		});
 
 		it("reports authenticated when the flow persists tokens", async () => {
-			let saved = false;
 			const provider = {
 				options: { authorizationServer: "https://example.com", clientId: "client" },
-				tokens: () => (saved ? { access_token: "new-token" } : undefined),
+				tokens: () => undefined,
 				_isExpired: () => true,
 				refreshTokens: async () => false,
-				redirectToAuthorization: async () => {
-					saved = true;
-				},
 			};
-			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
+			const authFn = async () => "AUTHORIZED";
+			const result = await mcpAuthImpl(
+				{ server: "docs" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
 			assert.strictEqual(result.status, "authenticated");
+		});
+
+		it("reuses the pending authorization URL without re-running the flow", async () => {
+			let authCalls = 0;
+			const provider = {
+				options: { authorizationServer: "https://example.com", clientId: "client" },
+				tokens: () => undefined,
+				_isExpired: () => true,
+				refreshTokens: async () => false,
+				isAuthorizationPending: () => true,
+				authorizationUrl: () => "https://example.com/authorize?client_id=client&code_challenge=abc",
+			};
+			const authFn = async () => {
+				authCalls += 1;
+				return "REDIRECT";
+			};
+			const result = await mcpAuthImpl(
+				{ server: "docs" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
+			assert.strictEqual(authCalls, 0);
+			assert.strictEqual(result.status, "authorization-required");
+			assert.strictEqual(
+				result.authorizationUrl,
+				"https://example.com/authorize?client_id=client&code_challenge=abc",
+			);
 		});
 
 		it("returns an error when no provider is available", async () => {
