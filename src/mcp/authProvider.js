@@ -4,7 +4,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
-import { getConfig } from "@langchain/langgraph";
 import { logger } from "../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -29,15 +28,15 @@ const DEFAULT_TOKEN_STORE = join(__dirname, "../../memory/mcp_auth.json");
 
 /**
  * A module-level response store shared between the callback server and the
- * silent poller. The callback server writes the captured authorization code
- * here; the poller reads it and resumes the graph.
+ * token exchange. The callback server writes the captured authorization code
+ * here; `prepareTokenRequest` reads it to build the token request.
  * @type {Map<string, {code: string, state: string, error?: string, receivedAt: number}>}
  */
 const responseStore = new Map();
 
 /**
  * The response key of the currently-active browser flow. The callback server
- * sets this when it starts a flow so the silent poller can read the current
+ * sets this when it starts a flow so `readResponseStore` can read the current
  * flow's entry rather than the globally-latest one.
  * @type {string|undefined}
  */
@@ -62,9 +61,9 @@ function generateState() {
  *
  * When configured for the browser flow (`flow: "browser"`), the provider runs
  * an ephemeral HTTP callback server bound to localhost, exposes a `redirectUrl`
- * pointing at the callback URI, surfaces the authorization URL via the
- * `clarify`/interrupt bridge, and exchanges the captured authorization code for
- * tokens via `prepareTokenRequest`.
+ * pointing at the callback URI, prints the authorization URL directly to the
+ * user, and exchanges the captured authorization code for tokens via
+ * `prepareTokenRequest`.
  */
 export class LangChainOAuthClientProvider {
 	/**
@@ -420,45 +419,25 @@ export class LangChainOAuthClientProvider {
 	 * Invoked to redirect the user agent to the given URL to begin the
 	 * authorization flow.
 	 *
-	 * For the browser flow this starts the callback server, surfaces the
-	 * authorization URL via the `clarify`/interrupt bridge, and waits for the
-	 * captured code. For the non-interactive flow it delegates to the
-	 * `@langchain/auth` client as before.
+	 * For the browser flow this starts the callback server and prints the
+	 * authorization URL directly to the user. For the non-interactive flow it
+	 * delegates to the `@langchain/auth` client as before.
 	 * @param {URL} authorizationUrl - The authorization URL.
 	 */
 	async redirectToAuthorization(authorizationUrl) {
 		if (this._isBrowserFlow) {
-			// `clarify()` pauses via LangGraph's `interrupt()`, which throws outside a
-			// graph. With no graph there is no one to prompt, so do nothing — and do
-			// not start the callback server, which nothing would ever stop.
-			if (!getConfig()?.configurable) return;
 			await this._startCallbackServer();
-			// Log that the server requires authorization before surfacing the
-			// URL to the user, so the auth trigger is diagnosable. The status
-			// code and error message that caused the 401 live in the SDK
-			// transport and are not passed to the provider, so log the server
-			// URL and the authorization URL we are presenting.
+			// Print the authorization URL directly to the user so they can visit
+			// it in their browser. The flow no longer pauses the agent graph via
+			// the clarify/interrupt bridge; the callback server captures the
+			// authorization code for the token exchange and stops on timeout.
 			logger.info(
 				{
 					serverUrl: this.options.serverUrl,
 					authorizationUrl: authorizationUrl.href,
 				},
-				`[mcp] MCP server requires authorization; initiating browser flow for ${this.options.serverUrl}`,
+				`[mcp] MCP server requires authorization; open this URL in your browser: ${authorizationUrl.href}`,
 			);
-			// Surface the authorization URL via the clarify/interrupt bridge.
-			// The agent pauses at the interrupt until the browser flow completes.
-			// The code travels through the response store, not the interrupt value.
-			// The callback server is stopped on every exit path (success, cancel,
-			// or error) so it does not leak the port or leave a stale store entry.
-			const { clarify } = await import("../tools/clarify/index.js");
-			try {
-				await clarify({
-					question: `Open this URL to authorize the MCP server, then complete the flow in your browser:\n\n[${authorizationUrl.href}](${authorizationUrl.href})`,
-					choices: ["I completed the flow in the browser", "Cancel"],
-				});
-			} finally {
-				await this._stopCallbackServer();
-			}
 			return;
 		}
 
@@ -550,11 +529,9 @@ export async function createAuthProvider(config, context = {}) {
  * Read the entry for the currently-active browser flow from the OAuth response
  * store.
  *
- * The silent poller in the TUI layer uses this to detect when the callback
- * server has captured an authorization code for the current flow, so it can
- * resume the graph. It returns the entry keyed by the active flow's response
- * key rather than the globally-latest entry, so stale entries from prior flows
- * are never resumed by a new clarify flow.
+ * It returns the entry keyed by the active flow's response key rather than the
+ * globally-latest entry, so stale entries from prior flows are never read by a
+ * new flow.
  * @returns {{code: string, state: string, error?: string, receivedAt: number}|undefined} The current flow's entry.
  */
 export function readResponseStore() {

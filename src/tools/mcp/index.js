@@ -339,8 +339,8 @@ export async function mcpAuthImpl(input, options = {}) {
 	}
 
 	// No valid token remains — run the browser/device flow only when needed.
-	// The provider's `redirectToAuthorization` surfaces the authorization URL
-	// via the clarify/interrupt bridge and persists the resulting tokens.
+	// The provider's `redirectToAuthorization` prints the authorization URL
+	// directly to the user and persists the resulting tokens.
 	const authorizationUrl = buildAuthorizationUrl(provider);
 	await provider.redirectToAuthorization?.(authorizationUrl);
 	const saved = provider.tokens?.();

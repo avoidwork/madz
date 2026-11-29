@@ -28,6 +28,20 @@ describe("ConversationArea module", () => {
 		const { getContextInputTokens } = await import("../../../src/provider/contextCalibration.js");
 		assert.strictEqual(getContextInputTokens(), null);
 	});
+
+	it("should no longer register the silent OAuth poller", async () => {
+		// The MCP OAuth browser flow no longer pauses the agent graph via the
+		// clarify/interrupt bridge, so the silent poller that watched the
+		// response store and resumed the paused agent is dead code. The module
+		// must no longer reference the poller or the response-store accessor.
+		const { readFile } = await import("node:fs/promises");
+		const source = await readFile(
+			new URL("../../../src/tui/conversationArea.js", import.meta.url),
+			"utf-8",
+		);
+		assert.ok(!source.includes("oauthPollRef"), "oauthPollRef must be removed");
+		assert.ok(!source.includes("readResponseStore"), "readResponseStore import must be removed");
+	});
 });
 
 describe("countToolMessageTokens", () => {

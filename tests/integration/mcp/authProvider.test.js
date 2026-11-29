@@ -78,6 +78,17 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 		await provider._stopCallbackServer();
 	});
 
+	it("prints the authorization URL directly and does not pause the graph", async () => {
+		const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+		// `redirectToAuthorization` must start the callback server and return
+		// without pausing the agent graph via the clarify/interrupt bridge.
+		await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+		assert.ok(provider._callbackServer, "callback server is started to capture the code");
+		// The flow returns immediately (no graph pause); the callback server is
+		// still running so the code can be captured for the token exchange.
+		await provider._stopCallbackServer();
+	});
+
 	it("exposes a callback redirect URL and client metadata for the browser flow", async () => {
 		const provider = await createAuthProvider({
 			flow: "browser",
