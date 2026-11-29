@@ -342,6 +342,21 @@ export async function mcpAuthImpl(input, options = {}) {
 		}
 	}
 
+	// A flow may already be pending from a prior `auth` call. Re-running the
+	// SDK's `auth` lifecycle would regenerate the PKCE challenge and invalidate
+	// the code the user is about to paste, so reuse the existing authorization
+	// URL instead of re-issuing it.
+	if (provider.isAuthorizationPending?.()) {
+		const pendingUrl = provider.authorizationUrl?.();
+		return {
+			server,
+			status: "authorization-required",
+			message:
+				"An authorization flow is already pending. Open the authorizationUrl in your browser and paste the callback URL back.",
+			...(pendingUrl ? { authorizationUrl: pendingUrl } : {}),
+		};
+	}
+
 	// No valid token remains — run the SDK's OAuth lifecycle. This performs
 	// discovery, dynamic client registration, and PKCE, then hands the fully
 	// built authorization URL to the provider's `redirectToAuthorization`,

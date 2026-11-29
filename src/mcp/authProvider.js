@@ -321,6 +321,20 @@ export class LangChainOAuthClientProvider {
 	}
 
 	/**
+	 * Whether an authorization flow is already in progress.
+	 *
+	 * A flow is pending when the callback server is listening (so a redirect can
+	 * be captured) and a PKCE code verifier has been generated for the current
+	 * request. Re-issuing the SDK `auth` lifecycle while a flow is pending would
+	 * regenerate the PKCE challenge and invalidate the code the user is about to
+	 * paste, so callers should reuse the existing authorization URL instead.
+	 * @returns {boolean} True when a flow is pending.
+	 */
+	isAuthorizationPending() {
+		return Boolean(this._callbackServer && this._codeVerifier);
+	}
+
+	/**
 	 * Start the ephemeral callback server bound to localhost.
 	 *
 	 * The server captures `code` + `state` from the redirect query string,

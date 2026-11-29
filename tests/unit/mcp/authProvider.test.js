@@ -205,6 +205,18 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(provider.authorizationUrl(), "https://app.base44.com/authorize");
 			await provider._stopCallbackServer();
 		});
+
+		test("reports a pending flow only while the callback server is listening and a verifier exists", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			assert.strictEqual(provider.isAuthorizationPending(), false);
+			provider.saveCodeVerifier("verifier");
+			// A verifier alone is not enough — the callback server must be up.
+			assert.strictEqual(provider.isAuthorizationPending(), false);
+			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			assert.strictEqual(provider.isAuthorizationPending(), true);
+			await provider._stopCallbackServer();
+			assert.strictEqual(provider.isAuthorizationPending(), false);
+		});
 		test("stores a token when authenticate completes immediately", async () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
