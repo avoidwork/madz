@@ -485,7 +485,7 @@ export async function buildToolConfig(options) {
 		poppyConfig: config?.poppy,
 	};
 
-	let mcpAdapter = null;
+	let mcpAdapters = [];
 
 	for (const [toolName, requiredPerms] of Object.entries(TOOL_PERMISSIONS)) {
 		const hasAllPerms = requiredPerms.every((perm) => enabledSet.has(perm));
@@ -635,12 +635,12 @@ export async function buildToolConfig(options) {
 
 			case "mcp": {
 				if (!hasAllPerms) continue;
-				// Inject the mcp config and adapter into the tool's runtime options
+				// Inject the mcp config and adapters into the tool's runtime options
 				// so the impl can enumerate configured servers and their tools on
 				// demand, mirroring the `skill` case.
 				const mcpTool = tool(
 					(input, options = {}) =>
-						mcpImpl(input, { ...options, mcpConfig: config?.mcp, mcpAdapter }),
+						mcpImpl(input, { ...options, mcpConfig: config?.mcp, mcpAdapters }),
 					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
 				);
 				tools.push(mcpTool);
@@ -656,16 +656,18 @@ export async function buildToolConfig(options) {
 
 	// Discover and register MCP server tools. MCP tools are dynamic (discovered
 	// at runtime), so they are appended to the tool list rather than added to
-	// the static TOOLS map. The adapter stays open for the agent's lifetime and
-	// is attached to the returned array so the caller can close it on shutdown.
+	// the static TOOLS map. One MCPAdapter is created per configured server so
+	// each server authenticates and discovers independently — a failure on one
+	// server does not block the others. The adapters stay open for the agent's
+	// lifetime and are attached to the returned array so the caller can close
+	// them on shutdown.
 	const mcpServers = config?.mcp || {};
 	if (Object.keys(mcpServers).length > 0) {
-		try {
-			// The adapter's config schema is strict and rejects madz-specific
-			// fields (e.g. `agents`). Strip those before constructing the
-			// adapter, keeping only the transport connection params.
-			const adapterServers = {};
-			for (const [serverName, serverConfig] of Object.entries(mcpServers)) {
+		for (const [serverName, serverConfig] of Object.entries(mcpServers)) {
+			try {
+				// The adapter's config schema is strict and rejects madz-specific
+				// fields (e.g. `agents`). Strip those before constructing the
+				// adapter, keeping only the transport connection params.
 				const { agents: _agents, ...connection } = serverConfig;
 				// Construct the built-in OAuth client provider from the typed
 				// `authProvider` config so an OAuth2-protected remote MCP server
@@ -677,51 +679,54 @@ export async function buildToolConfig(options) {
 						serverUrl: connection.url,
 					});
 				}
-				adapterServers[serverName] = connection;
-			}
 
-			const adapter = new MCPAdapter({
-				servers: adapterServers,
-				// Surface connection/auth failures instead of silently skipping the
-				// server. The SDK's transport already refreshes an expired token on
-				// a 401 (via the OAuth provider) before this fires; this only runs
-				// when that refresh ultimately fails, so log it rather than swallow
-				// it and report zero tools with no diagnostic.
-				onConnectionError: ({ serverName, error }) => {
-					logger.warn(
-						{ server: serverName, error: error.message },
-						`[mcp] Failed to connect to MCP server "${serverName}": ${error.message}`,
-					);
-				},
-			});
-			mcpAdapter = adapter;
-			const mcpTools = await adapter.listTools();
-			for (const mcpTool of mcpTools) {
-				tools.push(mcpTool);
-			}
+				const adapter = new MCPAdapter({
+					servers: { [serverName]: connection },
+					// Surface connection/auth failures instead of silently skipping the
+					// server. The SDK's transport already refreshes an expired token on
+					// a 401 (via the OAuth provider) before this fires; this only runs
+					// when that refresh ultimately fails, so log it rather than swallow
+					// it and report zero tools with no diagnostic.
+					onConnectionError: ({ serverName: name, error }) => {
+						logger.warn(
+							{ server: name, error: error.message },
+							`[mcp] Failed to connect to MCP server "${name}": ${error.message}`,
+						);
+					},
+				});
+				mcpAdapters.push(adapter);
 
-			// Classify each server's tools by its `agents` list (default:
-			// orchestrator only). The adapter prefixes tool names with the
-			// server name, so we derive the server from the tool name prefix.
-			for (const [serverName, serverConfig] of Object.entries(mcpServers)) {
+				const mcpTools = await adapter.listTools();
+				for (const mcpTool of mcpTools) {
+					tools.push(mcpTool);
+				}
+
+				// Classify each server's tools by its `agents` list (default:
+				// orchestrator only). The adapter prefixes tool names with the
+				// server name, so we derive the server from the tool name prefix.
 				const agentTypes = serverConfig.agents?.length > 0 ? serverConfig.agents : ["orchestrator"];
-				const serverTools = mcpTools.filter((t) => t.name.startsWith(`${serverName}_`));
 				registerMcpToolClassifications(
-					serverTools.map((t) => t.name),
+					mcpTools.map((t) => t.name),
 					agentTypes,
 				);
-			}
 
-			// Attach the adapter to the returned array so the caller can close
-			// it on shutdown. The array remains iterable for existing callers.
-			tools.mcpAdapter = adapter;
-			logger.info(
-				{ servers: Object.keys(mcpServers), tools: mcpTools.length },
-				`[mcp] Registered ${mcpTools.length} MCP tools from ${Object.keys(mcpServers).length} server(s)`,
-			);
-		} catch (err) {
-			logger.warn({ error: err.message }, `[mcp] MCP tool discovery failed: ${err.message}`);
+				logger.info(
+					{ server: serverName, tools: mcpTools.length },
+					`[mcp] Registered ${mcpTools.length} MCP tools from server "${serverName}"`,
+				);
+			} catch (err) {
+				logger.warn(
+					{ server: serverName, error: err.message },
+					`[mcp] MCP tool discovery failed for server "${serverName}": ${err.message}`,
+				);
+			}
 		}
+	}
+
+	// Attach the MCP adapters to the returned array so the caller can close
+	// them on shutdown. The array remains iterable for existing callers.
+	if (mcpAdapters.length > 0) {
+		tools.mcpAdapters = mcpAdapters;
 	}
 
 	// Expose the runtimeOptions keys so the guard test can assert every key is

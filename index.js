@@ -95,7 +95,7 @@ let readMemoryFile;
 let agent;
 let model;
 let systemPrompt;
-let mcpAdapter;
+let mcpAdapters;
 let contextLength;
 let checkpointer;
 let providerName;
@@ -273,7 +273,7 @@ async function doBootstrap() {
 	await ensureCheckpointsDir(config.memory?.checkpointsDir || "memory/checkpoints/");
 	checkpointer = createCheckpointer(config);
 
-	({ agent, model, systemPrompt, mcpAdapter, contextLength } =
+	({ agent, model, systemPrompt, mcpAdapters, contextLength } =
 		await createDeepAgentsOrchestrator(checkpointer));
 
 	// `/new` replaces the session ID, so always resolve the thread at call time.
@@ -449,7 +449,11 @@ async function runShutdown() {
 				onShutdown: async () => {
 					if (gcManager) gcManager.stop();
 					await destroyLoopPool();
-					if (mcpAdapter) await mcpAdapter.close();
+					if (mcpAdapters) {
+						for (const adapter of mcpAdapters) {
+							await adapter.close();
+						}
+					}
 					if (shutdownFn) await shutdownFn();
 				},
 			});

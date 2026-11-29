@@ -57,20 +57,24 @@ describe("tools - mcp", () => {
 	it("lists all discovered tools regardless of server name prefix", async () => {
 		const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
 		const adapter = {
+			config: { servers: { docs: {} } },
 			listTools: async () => [
 				{ name: "docs_search" },
 				{ name: "docs_read" },
 				{ name: "other_tool" },
 			],
 		};
-		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapter: adapter });
+		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapters: [adapter] });
 		assert.deepStrictEqual(result.docs.tools, ["docs_search", "docs_read", "other_tool"]);
 	});
 
 	it("lists tools that are not prefixed with the server name", async () => {
 		const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
-		const adapter = { listTools: async () => [{ name: "other_tool" }] };
-		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapter: adapter });
+		const adapter = {
+			config: { servers: { docs: {} } },
+			listTools: async () => [{ name: "other_tool" }],
+		};
+		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapters: [adapter] });
 		assert.deepStrictEqual(result.docs.tools, ["other_tool"]);
 	});
 
@@ -83,11 +87,12 @@ describe("tools - mcp", () => {
 	it("returns a graceful error field when the adapter throws", async () => {
 		const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
 		const adapter = {
+			config: { servers: { docs: {} } },
 			listTools: async () => {
 				throw new Error("connection failed");
 			},
 		};
-		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapter: adapter });
+		const result = await mcpImpl({}, { mcpConfig: config, mcpAdapters: [adapter] });
 		assert.deepStrictEqual(result.docs.error, "connection failed");
 	});
 });
