@@ -1,9 +1,16 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mcpImpl, McpToolSchema, mcpTokensImpl } from "../../../src/tools/mcp/index.js";
+import {
+	mcpImpl,
+	McpToolSchema,
+	mcpTokensImpl,
+	mcpEndpointsImpl,
+	mcpAuthImpl,
+	mcpStatusImpl,
+} from "../../../src/tools/mcp/index.js";
 
 describe("tools - mcp", () => {
 	describe("McpToolSchema", () => {
@@ -24,6 +31,36 @@ describe("tools - mcp", () => {
 
 		it("accepts action tokens with server", () => {
 			const result = McpToolSchema.safeParse({ action: "tokens", server: "docs" });
+			assert.strictEqual(result.success, true);
+		});
+
+		it("rejects action endpoints without server", () => {
+			const result = McpToolSchema.safeParse({ action: "endpoints" });
+			assert.strictEqual(result.success, false);
+		});
+
+		it("accepts action endpoints with server", () => {
+			const result = McpToolSchema.safeParse({ action: "endpoints", server: "docs" });
+			assert.strictEqual(result.success, true);
+		});
+
+		it("rejects action auth without server", () => {
+			const result = McpToolSchema.safeParse({ action: "auth" });
+			assert.strictEqual(result.success, false);
+		});
+
+		it("accepts action auth with server", () => {
+			const result = McpToolSchema.safeParse({ action: "auth", server: "docs" });
+			assert.strictEqual(result.success, true);
+		});
+
+		it("rejects action status without server", () => {
+			const result = McpToolSchema.safeParse({ action: "status" });
+			assert.strictEqual(result.success, false);
+		});
+
+		it("accepts action status with server", () => {
+			const result = McpToolSchema.safeParse({ action: "status", server: "docs" });
 			assert.strictEqual(result.success, true);
 		});
 	});
@@ -220,6 +257,194 @@ describe("tools - mcp", () => {
 				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
 				assert.strictEqual(result.present, false);
 				assert.strictEqual(result.valid, false);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+	});
+
+	describe("mcpEndpointsImpl", () => {
+		it("resolves endpoints from RFC 8414 discovery", async () => {
+			const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
+			const fetchMock = mock.method(globalThis, "fetch", async () => ({
+				ok: true,
+				json: async () => ({
+					authorization_endpoint: "https://example.com/authorize",
+					token_endpoint: "https://example.com/token",
+				}),
+			}));
+			try {
+				const result = await mcpEndpointsImpl({ server: "docs" }, { mcpConfig: config });
+				assert.strictEqual(result.authorizationEndpoint, "https://example.com/authorize");
+				assert.strictEqual(result.tokenEndpoint, "https://example.com/token");
+			} finally {
+				fetchMock.mock.restore();
+			}
+		});
+
+		it("falls back to OIDC discovery when RFC 8414 is absent", async () => {
+			const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
+			let calls = 0;
+			const fetchMock = mock.method(globalThis, "fetch", async () => {
+				calls += 1;
+				if (calls === 1) {
+					return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
+				}
+				return {
+					ok: true,
+					json: async () => ({
+						authorization_endpoint: "https://example.com/oidc/authorize",
+						token_endpoint: "https://example.com/oidc/token",
+					}),
+				};
+			});
+			try {
+				const result = await mcpEndpointsImpl({ server: "docs" }, { mcpConfig: config });
+				assert.strictEqual(result.authorizationEndpoint, "https://example.com/oidc/authorize");
+				assert.strictEqual(result.tokenEndpoint, "https://example.com/oidc/token");
+			} finally {
+				fetchMock.mock.restore();
+			}
+		});
+
+		it("returns an error for an unknown server", async () => {
+			const result = await mcpEndpointsImpl({ server: "nope" }, { mcpConfig: {} });
+			assert.ok(result.error);
+		});
+
+		it("returns an error when the server has no URL", async () => {
+			const config = { local: { transport: "stdio", command: "npx" } };
+			const result = await mcpEndpointsImpl({ server: "local" }, { mcpConfig: config });
+			assert.ok(result.error);
+		});
+
+		it("returns a graceful error when the discovery response is malformed", async () => {
+			const config = { docs: { transport: "http", url: "https://example.com/mcp" } };
+			const fetchMock = mock.method(globalThis, "fetch", async () => ({
+				ok: true,
+				json: async () => ({ authorization_endpoint: "not-a-url" }),
+			}));
+			try {
+				const result = await mcpEndpointsImpl({ server: "docs" }, { mcpConfig: config });
+				assert.ok(result.error);
+			} finally {
+				fetchMock.mock.restore();
+			}
+		});
+	});
+
+	describe("mcpAuthImpl", () => {
+		it("reports authenticated when a valid token already exists", async () => {
+			const provider = {
+				options: { authorizationServer: "https://example.com" },
+				tokens: () => ({ access_token: "tok", expires_at: Date.now() / 1000 + 3600 }),
+				_isExpired: () => false,
+			};
+			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
+			assert.strictEqual(result.status, "authenticated");
+		});
+
+		it("refreshes an expired token when a refresh token is present", async () => {
+			const provider = {
+				options: { authorizationServer: "https://example.com" },
+				tokens: () => ({
+					access_token: "expired",
+					refresh_token: "refresh",
+					expires_at: Date.now() / 1000 - 10,
+				}),
+				_isExpired: () => true,
+				refreshTokens: async () => true,
+			};
+			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
+			assert.strictEqual(result.status, "authenticated");
+		});
+
+		it("runs the flow when no valid token exists", async () => {
+			let redirected = false;
+			let saved = false;
+			const provider = {
+				options: { authorizationServer: "https://example.com", clientId: "client" },
+				tokens: () => (saved ? { access_token: "new-token" } : undefined),
+				_isExpired: () => true,
+				refreshTokens: async () => false,
+				redirectToAuthorization: async () => {
+					redirected = true;
+				},
+			};
+			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
+			assert.strictEqual(redirected, true);
+			assert.strictEqual(result.status, "authorization-required");
+		});
+
+		it("reports authenticated when the flow persists tokens", async () => {
+			let saved = false;
+			const provider = {
+				options: { authorizationServer: "https://example.com", clientId: "client" },
+				tokens: () => (saved ? { access_token: "new-token" } : undefined),
+				_isExpired: () => true,
+				refreshTokens: async () => false,
+				redirectToAuthorization: async () => {
+					saved = true;
+				},
+			};
+			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
+			assert.strictEqual(result.status, "authenticated");
+		});
+
+		it("returns an error when no provider is available", async () => {
+			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: {} });
+			assert.ok(result.error);
+		});
+	});
+
+	describe("mcpStatusImpl", () => {
+		it("reports authenticated state for a valid token", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(
+				store,
+				JSON.stringify({
+					docs: { access_token: "tok", expires_at: Math.floor(Date.now() / 1000) + 3600 },
+				}),
+			);
+			try {
+				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
+				assert.strictEqual(result.present, true);
+				assert.strictEqual(result.valid, true);
+				assert.strictEqual(result.flowState, "authenticated");
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+
+		it("reports expired state for an expired token", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(
+				store,
+				JSON.stringify({
+					docs: { access_token: "expired", expires_at: Math.floor(Date.now() / 1000) - 10 },
+				}),
+			);
+			try {
+				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
+				assert.strictEqual(result.present, true);
+				assert.strictEqual(result.valid, false);
+				assert.strictEqual(result.flowState, "expired");
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+
+		it("reports no-token state when no token exists", async () => {
+			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
+			const store = join(dir, "mcp_auth.json");
+			writeFileSync(store, JSON.stringify({ other: { access_token: "x" } }));
+			try {
+				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
+				assert.strictEqual(result.present, false);
+				assert.strictEqual(result.valid, false);
+				assert.strictEqual(result.flowState, "no-token");
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
