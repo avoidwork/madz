@@ -646,7 +646,7 @@ export async function buildToolConfig(options) {
 							...options,
 							mcpConfig: config?.mcp,
 							mcpAdapters,
-							tokenStorePath: join(process.cwd(), "memory", "mcp_auth.json"),
+							tokenStorePath: join(config?.appPath || process.cwd(), "memory", "mcp_auth.json"),
 						}),
 					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
 				);

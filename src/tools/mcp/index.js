@@ -2,13 +2,15 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { loadConfig } from "../../config/loader.js";
 import { logger } from "../../shared/logger.js";
 
 /**
  * Default path to the MCP OAuth token store, keyed by server name.
- * Mirrors `DEFAULT_TOKEN_STORE` in `src/mcp/authProvider.js`.
+ * Derived from the immutable application root (`config.appPath`) so it is
+ * independent of the process working directory.
  */
-const DEFAULT_TOKEN_STORE = join(process.cwd(), "memory", "mcp_auth.json");
+const DEFAULT_TOKEN_STORE = join(loadConfig().appPath, "memory", "mcp_auth.json");
 
 /**
  * Zod schema for the `mcp` tool.
