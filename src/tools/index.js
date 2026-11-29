@@ -487,6 +487,7 @@ export async function buildToolConfig(options) {
 	};
 
 	let mcpAdapters = [];
+	let mcpProviders = {};
 
 	for (const [toolName, requiredPerms] of Object.entries(TOOL_PERMISSIONS)) {
 		const hasAllPerms = requiredPerms.every((perm) => enabledSet.has(perm));
@@ -636,16 +637,18 @@ export async function buildToolConfig(options) {
 
 			case "mcp": {
 				if (!hasAllPerms) continue;
-				// Inject the mcp config, adapters, and token store path into the
-				// tool's runtime options so the impl can enumerate configured
-				// servers and their tools, or retrieve auth status / tokens, on
-				// demand, mirroring the `skill` case.
+				// Inject the mcp config, adapters, provider instances, and token
+				// store path into the tool's runtime options so the impl can
+				// enumerate configured servers and their tools, retrieve auth
+				// status / tokens, discover OAuth endpoints, or run the OAuth
+				// lifecycle, on demand, mirroring the `skill` case.
 				const mcpTool = tool(
 					(input, options = {}) =>
 						mcpImpl(input, {
 							...options,
 							mcpConfig: config?.mcp,
 							mcpAdapters,
+							mcpProviders,
 							tokenStorePath: join(config.appPath, "memory", "mcp_auth.json"),
 						}),
 					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
@@ -686,6 +689,9 @@ export async function buildToolConfig(options) {
 						serverUrl: connection.url,
 						serverName,
 					});
+					// Collect the constructed provider instance keyed by server
+					// name so the `mcp` tool's `auth` action can access it.
+					mcpProviders[serverName] = connection.authProvider;
 				}
 
 				const adapter = new MCPAdapter({
