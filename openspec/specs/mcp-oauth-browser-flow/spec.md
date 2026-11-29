@@ -44,32 +44,17 @@ The system SHALL enforce a timeout on the callback port so the flow does not wai
 - **THEN** the callback server records a timeout, stops the server, and clears the response store entry so the flow can proceed to a failure signal
 
 ### Requirement: Authorization URL surfaced via interrupt bridge
-
 The system SHALL surface the authorization URL to the user through a clarification interrupt so the agent pauses until the browser flow completes.
 
+**Updated behavior:** The system SHALL print the authorization URL directly to the user so they can visit it in their browser, without pausing the agent graph or requiring a checkpointer.
+
 #### Scenario: Authorization URL presented
-
 - **WHEN** the provider initiates the browser flow
-- **THEN** the authorization URL is surfaced to the user via a clarification prompt
+- **THEN** the authorization URL is printed directly to the user
 
-### Requirement: Silent poller resumes the graph
-
-The system SHALL run a background poller that watches the response store and resumes the agent graph with the captured code for the current flow when it arrives, without requiring user keystrokes, and SHALL read the current flow's response rather than the globally-latest entry.
-
-#### Scenario: Code arrives and graph resumes
-
-- **WHEN** the callback server stores a code for the current flow in the response store
-- **THEN** the poller resumes the graph with that flow's code as the resume value
-
-#### Scenario: Poller gives up on timeout
-
-- **WHEN** no code arrives within the poller's timeout
-- **THEN** the poller resumes the graph with a failure signal so the agent does not hang
-
-#### Scenario: Stale entry from a prior flow is not resumed
-
-- **WHEN** a new clarify flow starts and a stale entry exists in the response store from a prior flow
-- **THEN** the poller does not resume the new flow with the stale entry
+#### Scenario: Flow does not pause the agent graph
+- **WHEN** the provider initiates the browser flow
+- **THEN** the agent graph is not paused and no checkpointer is required
 
 ### Requirement: Authorization code exchange
 
