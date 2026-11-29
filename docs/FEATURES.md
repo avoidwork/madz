@@ -162,6 +162,7 @@ MCP servers can be configured entirely via environment variables, without editin
 | `mcp.<name>.agents`            | `MCP_<NAME>_AGENTS_0`, `_1`, ... |
 | `mcp.<name>.authProvider.flow` | `MCP_<NAME>_AUTH_PROVIDER_FLOW` |
 | `mcp.<name>.authProvider.callbackPort` | `MCP_<NAME>_AUTH_PROVIDER_CALLBACK_PORT` |
+| `mcp.<name>.authProvider.callbackHost` | `MCP_<NAME>_AUTH_PROVIDER_CALLBACK_HOST` |
 | `mcp.<name>.authProvider.scopes` | `MCP_<NAME>_AUTH_PROVIDER_SCOPES_0`, `_1`, ... |
 
 For example, to register a remote Streamable HTTP server and a local stdio server:
@@ -211,7 +212,7 @@ Credentials should come from environment variables (e.g. `${BASE44_TOKEN}`), nev
 
 The built-in `authProvider` supports two OAuth2 flows, selected by the `flow` field:
 
-- **`flow: "browser"`** — the OAuth2 authorization-code + PKCE flow. madz runs an ephemeral HTTP callback server bound to `0.0.0.0` on the configured `callbackPort` (default `3000`), exposes a `redirectUrl` pointing at `http://localhost:<port>/callback`, surfaces the authorization URL to the user via a clarification prompt, and exchanges the captured code for tokens. This flow bridges a containerized madz process to a host OS browser: the user completes authorization in their browser and the container captures the resulting code. The container port must be published to the host (e.g. `-p 3000:3000` or the docker-compose `ports:` mapping) so the host browser's redirect can reach the callback server.
+- **`flow: "browser"`** — the OAuth2 authorization-code + PKCE flow. madz runs an ephemeral HTTP callback server bound to the configured `callbackHost` (default `127.0.0.1`) on the configured `callbackPort` (default `3000`), exposes a `redirectUrl` pointing at `http://localhost:<port>/callback`, surfaces the authorization URL to the user, and exchanges the captured code for tokens. This flow bridges a containerized madz process to a host OS browser: the user completes authorization in their browser and the container captures the resulting code. Set `callbackHost: "0.0.0.0"` to bind all interfaces so the host browser's redirect can reach the callback server, and publish the container port to the host (e.g. `-p 3000:3000` or the docker-compose `ports:` mapping).
 - **`flow: "device"`** — the OAuth 2.0 Device Authorization Grant (RFC 8628). madz requests a device code, surfaces the `verification_uri` + `user_code`, and polls the token endpoint until the user approves. This flow needs no host browser and no redirect URI, so it works even when the container port is not published.
 
 ```yaml

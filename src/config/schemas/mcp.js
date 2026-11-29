@@ -12,7 +12,8 @@ import { z } from "zod";
  * `@langchain/auth`. `provider`, `userId`, `apiKey`, and `apiUrl` configure
  * the LangChain Auth `Client`; `clientId`, `clientSecret`,
  * `authorizationServer`, `tokenEndpoint`, `scopes`, `usesPkce`, and
- * `codeChallengeMethod` describe the OAuth client.
+ * `codeChallengeMethod` describe the OAuth client. `callbackPort` and
+ * `callbackHost` configure the ephemeral callback server for the browser flow.
  */
 export const AuthProviderSchema = z
 	.object({
@@ -28,6 +29,7 @@ export const AuthProviderSchema = z
 		usesPkce: z.boolean().optional(),
 		codeChallengeMethod: z.string().optional(),
 		callbackPort: z.number().int().positive().optional(),
+		callbackHost: z.string().optional(),
 		flow: z.enum(["browser", "device"]).optional(),
 	})
 	.strict();
