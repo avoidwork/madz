@@ -19,6 +19,7 @@ describe("mcp tool (integration)", () => {
 
 	before(async () => {
 		const config = {
+			appPath: process.cwd(),
 			mcp: {
 				"madz-test": {
 					transport: "stdio",
@@ -52,7 +53,7 @@ describe("mcp tool (integration)", () => {
 	});
 
 	it("enumerates the configured server and its discovered tools", async () => {
-		const result = await mcpTool.invoke({});
+		const result = await mcpTool.invoke({ action: "list" });
 		assert.ok(result["madz-test"], "should include the configured server");
 		assert.deepStrictEqual(result["madz-test"].transport, "stdio");
 		assert.deepStrictEqual(result["madz-test"].agents, ["coding", "search"]);
@@ -67,12 +68,12 @@ describe("mcp tool (integration)", () => {
 	});
 
 	it("filters to a single server by name", async () => {
-		const result = await mcpTool.invoke({ server: "madz-test" });
+		const result = await mcpTool.invoke({ action: "list", server: "madz-test" });
 		assert.deepStrictEqual(Object.keys(result), ["madz-test"]);
 	});
 
 	it("returns an empty result for an unknown server filter", async () => {
-		const result = await mcpTool.invoke({ server: "nope" });
+		const result = await mcpTool.invoke({ action: "list", server: "nope" });
 		assert.deepStrictEqual(result, {});
 	});
 });
