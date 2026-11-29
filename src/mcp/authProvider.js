@@ -189,10 +189,11 @@ export class LangChainOAuthClientProvider {
 			// The token store is keyed by server name (e.g. `{ base44: {...} }`).
 			// When a server name is known, extract that service's token entry so
 			// `tokens()` returns the token object the SDK expects (with
-			// `access_token`), not the whole store. Fall back to the parsed store
-			// as-is when no server name is set or no matching entry exists.
-			this._tokens =
-				this._serverName && parsed?.[this._serverName] ? parsed[this._serverName] : parsed;
+			// `access_token`), not the whole store. When no server name is set,
+			// fall back to the parsed store as-is; when a server name is set but
+			// has no matching entry, assign null (no tokens) rather than the
+			// whole store.
+			this._tokens = this._serverName ? (parsed?.[this._serverName] ?? null) : parsed;
 		} catch (err) {
 			// Missing file or malformed JSON — treat as no tokens, but log so the
 			// failure is not silent.

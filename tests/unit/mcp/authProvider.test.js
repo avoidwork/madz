@@ -154,7 +154,7 @@ describe("LangChainOAuthClientProvider", () => {
 			rmSync(dir, { recursive: true, force: true });
 		});
 
-		test("falls back to the whole store when no server name matches", async () => {
+		test("assigns null when a server name is set but has no matching entry", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
 			writeFileSync(
@@ -164,9 +164,7 @@ describe("LangChainOAuthClientProvider", () => {
 				}),
 			);
 			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "other" });
-			assert.deepStrictEqual(provider.tokens(), {
-				base44: { access_token: "tok-abc", token_type: "Bearer" },
-			});
+			assert.strictEqual(provider.tokens(), null);
 			rmSync(dir, { recursive: true, force: true });
 		});
 	});
