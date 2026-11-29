@@ -42,6 +42,7 @@ import { env } from "./env/index.js";
 import { config } from "./config/index.js";
 import { decision } from "./decision/index.js";
 import { poppy, poppyImpl } from "./poppy/index.js";
+import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
 import { createAuthProvider } from "../mcp/authProvider.js";
@@ -635,12 +636,18 @@ export async function buildToolConfig(options) {
 
 			case "mcp": {
 				if (!hasAllPerms) continue;
-				// Inject the mcp config and adapters into the tool's runtime options
-				// so the impl can enumerate configured servers and their tools on
+				// Inject the mcp config, adapters, and token store path into the
+				// tool's runtime options so the impl can enumerate configured
+				// servers and their tools, or retrieve auth status / tokens, on
 				// demand, mirroring the `skill` case.
 				const mcpTool = tool(
 					(input, options = {}) =>
-						mcpImpl(input, { ...options, mcpConfig: config?.mcp, mcpAdapters }),
+						mcpImpl(input, {
+							...options,
+							mcpConfig: config?.mcp,
+							mcpAdapters,
+							tokenStorePath: join(process.cwd(), "memory", "mcp_auth.json"),
+						}),
 					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
 				);
 				tools.push(mcpTool);
