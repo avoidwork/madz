@@ -2,7 +2,9 @@
 
 ## Purpose
 Framework for defining specialized subagents with focused tool access and system prompts. Enables the deepagents library to route tasks to domain-specific agents.
+
 ## Requirements
+
 ### Requirement: Subagent Definition Framework
 The system SHALL provide a framework for defining specialized subagents with focused tool access and system prompts. Each generated subagent definition SHALL also carry the eviction-aware filesystem middleware in its `middleware` array, because deepagents does not propagate the orchestrator's custom middleware to inline subagents.
 
@@ -19,7 +21,7 @@ The system SHALL provide a framework for defining specialized subagents with foc
 - **THEN** each definition's `middleware` array includes an entry named `"FilesystemMiddleware"` built with the config-derived eviction ceiling, so the subagent does not fall back to the library default
 
 ### Requirement: Subagent System Prompt
-Each subagent SHALL have a system prompt that defines its role, capabilities, and output format. Each subagent system prompt SHALL include an explicit target audience, a success definition (what "done" looks like), a knowledge cutoff with graceful-degradation rules, and proactive clarification/error-fallback behavior. When a subagent's prompt file fails to load, the system SHALL surface the failure at `warn` level (or fail fast) so the operator is aware the agent is running without its system prompt.
+Each subagent SHALL have a system prompt that defines its role, capabilities, and output format. Each subagent system prompt SHALL include an explicit target audience, a success definition (what "done" looks like), a knowledge cutoff with graceful-degradation rules, and proactive clarification/error-fallback behavior. Each subagent system prompt SHALL include a silent-mode directive instructing the agent to remain silent during tool execution, matching the orchestrator's silent-mode behavior. When a subagent's prompt file fails to load, the system SHALL surface the failure at `warn` level (or fail fast) so the operator is aware the agent is running without its system prompt.
 
 #### Scenario: System prompt is loaded
 - **WHEN** a subagent is created
@@ -41,6 +43,10 @@ Each subagent SHALL have a system prompt that defines its role, capabilities, an
 - **WHEN** a subagent system prompt is evaluated
 - **THEN** it includes a proactive clarification rule (ask when input is ambiguous) and an error-fallback behavior (report rather than loop on tool failures)
 
+#### Scenario: System prompt includes silent-mode directive
+- **WHEN** a subagent system prompt is evaluated
+- **THEN** it includes a silent-mode directive instructing the agent to remain silent while working, invoke tools without accompanying text, and speak only in its final response
+
 #### Scenario: Prompt file load failure is surfaced
 - **WHEN** a subagent's prompt file is missing or unreadable
 - **THEN** the system logs a warning at `warn` level (or throws) identifying the affected agent, rather than silently degrading at `debug` level
@@ -55,4 +61,3 @@ The system SHALL validate subagent definitions before registration.
 #### Scenario: Valid definition is accepted
 - **WHEN** a subagent definition includes all required fields
 - **THEN** the system accepts and registers the definition
-
