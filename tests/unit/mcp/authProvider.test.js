@@ -322,6 +322,88 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(refreshed, false);
 			await rm(dir, { recursive: true, force: true });
 		});
+
+		test("sends client_secret_basic via an Authorization header when the server requires it", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({
+				tokenEndpoint: "https://app.base44.com/token",
+				clientId: "my-client",
+				clientSecret: "my-secret",
+				tokenStorePath: store,
+			});
+			await provider.saveTokens({
+				access_token: "expired",
+				token_type: "Bearer",
+				refresh_token: "refresh-1",
+				expires_at: Math.floor(Date.now() / 1000) - 10,
+			});
+			let captured;
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = async (url, init) => {
+				captured = { url, init };
+				return {
+					ok: true,
+					json: async () => ({ access_token: "new-token", token_type: "Bearer" }),
+				};
+			};
+			try {
+				const refreshed = await provider.refreshTokens();
+				assert.strictEqual(refreshed, true);
+				assert.strictEqual(
+					captured.init.headers.Authorization,
+					`Basic ${btoa("my-client:my-secret")}`,
+				);
+				assert.ok(!captured.init.body.get("client_secret"));
+				assert.strictEqual(captured.init.body.get("client_id"), null);
+			} finally {
+				globalThis.fetch = originalFetch;
+				await rm(dir, { recursive: true, force: true });
+			}
+		});
+
+		test("sends client_secret_post credentials in the body when the server requires it", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({
+				tokenEndpoint: "https://app.base44.com/token",
+				clientId: "my-client",
+				clientSecret: "my-secret",
+				tokenStorePath: store,
+			});
+			// Force client_secret_post via the dynamic-registration hint.
+			provider.saveClientInformation({
+				client_id: "my-client",
+				client_secret: "my-secret",
+				token_endpoint_auth_method: "client_secret_post",
+				token_endpoint_auth_methods_supported: ["client_secret_post"],
+			});
+			await provider.saveTokens({
+				access_token: "expired",
+				token_type: "Bearer",
+				refresh_token: "refresh-1",
+				expires_at: Math.floor(Date.now() / 1000) - 10,
+			});
+			let captured;
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = async (url, init) => {
+				captured = { url, init };
+				return {
+					ok: true,
+					json: async () => ({ access_token: "new-token", token_type: "Bearer" }),
+				};
+			};
+			try {
+				const refreshed = await provider.refreshTokens();
+				assert.strictEqual(refreshed, true);
+				assert.strictEqual(captured.init.headers.Authorization, undefined);
+				assert.strictEqual(captured.init.body.get("client_id"), "my-client");
+				assert.strictEqual(captured.init.body.get("client_secret"), "my-secret");
+			} finally {
+				globalThis.fetch = originalFetch;
+				await rm(dir, { recursive: true, force: true });
+			}
+		});
 	});
 
 	describe("browser flow callback server", () => {

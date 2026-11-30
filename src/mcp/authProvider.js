@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
+import { selectClientAuthMethod } from "@modelcontextprotocol/client";
 import { logger } from "../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -260,8 +261,11 @@ export class LangChainOAuthClientProvider {
 	 *
 	 * When the access token has expired and a `refresh_token` is present, a new
 	 * access token is requested from the token endpoint and the rotated tokens
-	 * are persisted. When no `refresh_token` is present, no refresh is attempted
-	 * and the provider reports that authorization is required.
+	 * are persisted. The client authentication method is negotiated via the
+	 * SDK's `selectClientAuthMethod`, preferring `client_secret_basic` when the
+	 * server requires it, so the refresh path stays consistent with the SDK.
+	 * When no `refresh_token` is present, no refresh is attempted and the
+	 * provider reports that authorization is required.
 	 * @returns {Promise<boolean>} True when a refresh was performed and tokens were rotated.
 	 */
 	async refreshTokens() {
@@ -275,16 +279,38 @@ export class LangChainOAuthClientProvider {
 			return false;
 		}
 
+		// Build client information from dynamic registration when present,
+		// falling back to the configured client id/secret. This mirrors the
+		// SDK's own negotiation so the refresh path stays consistent with it.
+		const clientInformation = this._clientInformation ?? {
+			client_id: this.options.clientId || "",
+			...(this.options.clientSecret ? { client_secret: this.options.clientSecret } : {}),
+		};
+		const supportedMethods = clientInformation.token_endpoint_auth_methods_supported ?? [];
+		const authMethod = selectClientAuthMethod(clientInformation, supportedMethods);
+
 		const body = new URLSearchParams({
 			grant_type: "refresh_token",
 			refresh_token: tokens.refresh_token,
-			client_id: this.options.clientId || "",
 		});
-		if (this.options.clientSecret) body.set("client_secret", this.options.clientSecret);
+		const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+		switch (authMethod) {
+			case "client_secret_basic":
+				headers.Authorization = `Basic ${btoa(`${clientInformation.client_id}:${clientInformation.client_secret}`)}`;
+				break;
+			case "client_secret_post":
+				body.set("client_id", clientInformation.client_id);
+				if (clientInformation.client_secret)
+					body.set("client_secret", clientInformation.client_secret);
+				break;
+			default:
+				body.set("client_id", clientInformation.client_id);
+				break;
+		}
 
 		const response = await fetch(tokenEndpoint, {
 			method: "POST",
-			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			headers,
 			body,
 		});
 		if (!response.ok) {
