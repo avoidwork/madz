@@ -462,6 +462,9 @@ export class LangChainOAuthClientProvider {
 			responseStore.delete(this._responseKey);
 			this._responseKey = undefined;
 		}
+		this._codeVerifier = undefined;
+		this._state = undefined;
+		this._authorizationUrl = undefined;
 		activeResponseKey = undefined;
 	}
 
