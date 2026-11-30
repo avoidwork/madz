@@ -55,6 +55,12 @@ export const McpToolSchema = z
 			.describe(
 				"Server name to limit the action to. Optional for 'list' (defaults to all servers); required for 'tokens', 'endpoints', 'auth', and 'status'.",
 			),
+		code: z
+			.string()
+			.optional()
+			.describe(
+				"The authorization code captured from the callback URL, used to complete the OAuth token exchange for the browser flow",
+			),
 	})
 	.superRefine((data, ctx) => {
 		// 'tokens', 'endpoints', 'auth', and 'status' must name a server — there
@@ -320,7 +326,7 @@ function isHttpUrl(value) {
  * @returns {Promise<object>} A structured report of the auth outcome
  */
 export async function mcpAuthImpl(input, options = {}) {
-	const { server } = input;
+	const { server, code } = input;
 	const providers = options.mcpProviders || {};
 
 	const provider = providers[server];
@@ -340,6 +346,33 @@ export async function mcpAuthImpl(input, options = {}) {
 		if (refreshed) {
 			return { server, status: "authenticated", message: "Refreshed the expired access token." };
 		}
+	}
+
+	// A flow may already be pending from a prior `auth` call. When the user has
+	// completed the browser flow and pasted the authorization code back, exchange
+	// it for tokens via the SDK's `auth` (which runs `fetchToken`). This is the
+	// missing leg that previously left the flow permanently pending.
+	if (code) {
+		const authFn = options.authFn || sdkAuth;
+		const result = await authFn(provider, {
+			serverUrl: provider.options?.serverUrl,
+			authorizationCode: code,
+		});
+		if (result === "AUTHORIZED") {
+			// Stop the callback server so `isAuthorizationPending()` returns false
+			// and subsequent `auth` calls do not return a stale pending URL.
+			await provider._stopCallbackServer?.();
+			return {
+				server,
+				status: "authenticated",
+				message: "Authorization code exchanged and tokens persisted.",
+			};
+		}
+		return {
+			server,
+			status: "authorization-required",
+			message: "The authorization code could not be exchanged for tokens.",
+		};
 	}
 
 	// A flow may already be pending from a prior `auth` call. Re-running the

@@ -54,6 +54,11 @@ describe("tools - mcp", () => {
 			assert.strictEqual(result.success, true);
 		});
 
+		it("accepts action auth with an authorization code", () => {
+			const result = McpToolSchema.safeParse({ action: "auth", server: "docs", code: "abc123" });
+			assert.strictEqual(result.success, true);
+		});
+
 		it("rejects action status without server", () => {
 			const result = McpToolSchema.safeParse({ action: "status" });
 			assert.strictEqual(result.success, false);
@@ -405,6 +410,55 @@ describe("tools - mcp", () => {
 				{ mcpProviders: { docs: provider }, authFn },
 			);
 			assert.strictEqual(result.status, "authenticated");
+		});
+
+		it("exchanges a supplied authorization code and reports authenticated", async () => {
+			let stopped = false;
+			const provider = {
+				options: {
+					authorizationServer: "https://example.com",
+					clientId: "client",
+					serverUrl: "https://example.com",
+				},
+				tokens: () => undefined,
+				_isExpired: () => true,
+				refreshTokens: async () => false,
+				_stopCallbackServer: async () => {
+					stopped = true;
+				},
+			};
+			let captured;
+			const authFn = async (prov, opts) => {
+				captured = opts;
+				return "AUTHORIZED";
+			};
+			const result = await mcpAuthImpl(
+				{ server: "docs", code: "auth-code-123" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
+			assert.strictEqual(captured.authorizationCode, "auth-code-123");
+			assert.strictEqual(captured.serverUrl, "https://example.com");
+			assert.strictEqual(result.status, "authenticated");
+			assert.strictEqual(stopped, true);
+		});
+
+		it("reports authorization-required when the code exchange does not authorize", async () => {
+			const provider = {
+				options: {
+					authorizationServer: "https://example.com",
+					clientId: "client",
+					serverUrl: "https://example.com",
+				},
+				tokens: () => undefined,
+				_isExpired: () => true,
+				refreshTokens: async () => false,
+			};
+			const authFn = async () => "REDIRECT";
+			const result = await mcpAuthImpl(
+				{ server: "docs", code: "auth-code-123" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
+			assert.strictEqual(result.status, "authorization-required");
 		});
 
 		it("reuses the pending authorization URL without re-running the flow", async () => {
