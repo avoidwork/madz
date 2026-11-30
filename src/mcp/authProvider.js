@@ -81,7 +81,7 @@ export class LangChainOAuthClientProvider {
 	 * @param {boolean} [options.usesPkce] - Whether to use PKCE.
 	 * @param {string} [options.codeChallengeMethod] - PKCE code challenge method.
 	 * @param {number} [options.callbackPort] - Port for the callback server.
-	 * @param {string} [options.callbackHost] - Host to bind the callback server to (default `"127.0.0.1"`).
+	 * @param {string} [options.callbackHost] - Host to bind the callback server to (default `"0.0.0.0"`).
 	 * @param {string} [options.flow] - OAuth flow to use (`"browser"` or `"device"`).
 	 * @param {string} [options.serverUrl] - The MCP server URL (for metadata discovery).
 	 * @param {string} [options.serverName] - The MCP server name, used to look up the
@@ -97,7 +97,7 @@ export class LangChainOAuthClientProvider {
 		this._state = undefined;
 		this._callbackServer = undefined;
 		this._callbackPort = options.callbackPort ?? DEFAULT_CALLBACK_PORT;
-		this._callbackHost = options.callbackHost ?? "127.0.0.1";
+		this._callbackHost = options.callbackHost ?? "0.0.0.0";
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
 		this._callbackTimer = undefined;
 		this._responseKey = undefined;

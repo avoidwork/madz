@@ -520,12 +520,12 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._stopCallbackServer();
 		});
 
-		test("binds to loopback by default and aligns the redirect URL", async () => {
+		test("binds to all interfaces by default and aligns the redirect URL", async () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			await provider._startCallbackServer();
 			const address = provider._callbackServer.address();
-			assert.strictEqual(address.address, "127.0.0.1");
-			assert.strictEqual(provider.redirectUrl, `http://127.0.0.1:${address.port}/callback`);
+			assert.strictEqual(address.address, "0.0.0.0");
+			assert.strictEqual(provider.redirectUrl, `http://localhost:${address.port}/callback`);
 			await provider._stopCallbackServer();
 		});
 
