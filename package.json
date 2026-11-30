@@ -116,7 +116,7 @@
     "jsonpath-plus": "^11.2.2",
     "marked": "^18.2.1",
     "mermaid": "^12.3.0",
-    "mongodb": "^7.9.0",
+    "mongodb": "^7.9.1",
     "mysql2": "^3.24.6",
     "node-emoji": "^2.2.0",
     "nodemailer": "^10.6.1",
