@@ -141,7 +141,7 @@ The system SHALL validate the discovery URL is within the configured server's or
 
 ### Requirement: Orchestrate the OAuth lifecycle for a server
 
-The system SHALL provide an `mcp` tool `action: "auth"` that, for a single named server, orchestrates the OAuth lifecycle by checking the token store, refreshing an expired token, running the browser/device flow only when needed, and persisting the resulting tokens. The action SHALL reuse the provider's existing `refreshTokens`, `redirectToAuthorization`, and `saveTokens` primitives rather than reimplementing them. When the server has no URL to run the OAuth flow from, the action SHALL return a graceful error result rather than throwing.
+The system SHALL provide an `mcp` tool `action: "auth"` that, for a single named server, orchestrates the OAuth lifecycle by checking the token store, refreshing an expired token, running the browser/device flow only when needed, and persisting the resulting tokens. The action SHALL reuse the provider's existing `refreshTokens`, `redirectToAuthorization`, and `saveTokens` primitives rather than reimplementing them. When the server has no URL to run the OAuth flow from, the action SHALL return a graceful error result rather than throwing. The action SHALL accept an optional authorization `code` and, when supplied, exchange it for tokens to complete the browser flow, stopping the callback server so the flow is no longer reported as pending.
 
 #### Scenario: Refresh an expired token
 
@@ -167,6 +167,16 @@ The system SHALL provide an `mcp` tool `action: "auth"` that, for a single named
 
 - **WHEN** the `mcp` tool is invoked with `action: "auth"` and a `server` name whose provider has no URL to run the OAuth flow from
 - **THEN** the tool returns a graceful error result with `status: "error"` and a descriptive message rather than throwing
+
+#### Scenario: Exchange a supplied authorization code
+
+- **WHEN** the `mcp` tool is invoked with `action: "auth"`, a `server` name, and an authorization `code` captured from the browser callback
+- **THEN** the tool exchanges the code for tokens via the provider, stops the callback server so the flow is no longer pending, and reports `status: "authenticated"`
+
+#### Scenario: Failed code exchange
+
+- **WHEN** the `mcp` tool is invoked with `action: "auth"`, a `server` name, and an authorization `code` that cannot be exchanged for tokens
+- **THEN** the tool reports `status: "authorization-required"` without throwing
 
 ### Requirement: Derive auth state from the token store
 
