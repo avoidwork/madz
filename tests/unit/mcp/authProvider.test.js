@@ -528,5 +528,18 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(provider.redirectUrl, `http://127.0.0.1:${address.port}/callback`);
 			await provider._stopCallbackServer();
 		});
+
+		test("clears per-flow state when the server stops", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			provider.saveCodeVerifier("verifier");
+			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			assert.strictEqual(provider.isAuthorizationPending(), true);
+			assert.strictEqual(provider.codeVerifier(), "verifier");
+			await provider._stopCallbackServer();
+			assert.strictEqual(provider.isAuthorizationPending(), false);
+			assert.strictEqual(provider.codeVerifier(), "");
+			assert.strictEqual(provider.state(), undefined);
+			assert.strictEqual(provider.authorizationUrl(), undefined);
+		});
 	});
 });
