@@ -141,7 +141,7 @@ The system SHALL validate the discovery URL is within the configured server's or
 
 ### Requirement: Orchestrate the OAuth lifecycle for a server
 
-The system SHALL provide an `mcp` tool `action: "auth"` that, for a single named server, orchestrates the OAuth lifecycle by checking the token store, refreshing an expired token, running the browser/device flow only when needed, and persisting the resulting tokens. The action SHALL reuse the provider's existing `refreshTokens`, `redirectToAuthorization`, and `saveTokens` primitives rather than reimplementing them.
+The system SHALL provide an `mcp` tool `action: "auth"` that, for a single named server, orchestrates the OAuth lifecycle by checking the token store, refreshing an expired token, running the browser/device flow only when needed, and persisting the resulting tokens. The action SHALL reuse the provider's existing `refreshTokens`, `redirectToAuthorization`, and `saveTokens` primitives rather than reimplementing them. When the server has no URL to run the OAuth flow from, the action SHALL return a graceful error result rather than throwing.
 
 #### Scenario: Refresh an expired token
 
@@ -162,6 +162,11 @@ The system SHALL provide an `mcp` tool `action: "auth"` that, for a single named
 
 - **WHEN** the `mcp` tool is invoked with `action: "auth"` and no `server` name
 - **THEN** the tool rejects the invocation with a validation error
+
+#### Scenario: Graceful error when the server has no URL
+
+- **WHEN** the `mcp` tool is invoked with `action: "auth"` and a `server` name whose provider has no URL to run the OAuth flow from
+- **THEN** the tool returns a graceful error result with `status: "error"` and a descriptive message rather than throwing
 
 ### Requirement: Derive auth state from the token store
 
