@@ -30,6 +30,7 @@ export const AuthProviderSchema = z
 		codeChallengeMethod: z.string().optional(),
 		callbackPort: z.number().int().positive().optional(),
 		callbackHost: z.string().optional(),
+		callbackIp: z.string().optional(),
 		flow: z.enum(["browser", "device"]).optional(),
 	})
 	.strict();

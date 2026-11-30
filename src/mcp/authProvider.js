@@ -81,7 +81,8 @@ export class LangChainOAuthClientProvider {
 	 * @param {boolean} [options.usesPkce] - Whether to use PKCE.
 	 * @param {string} [options.codeChallengeMethod] - PKCE code challenge method.
 	 * @param {number} [options.callbackPort] - Port for the callback server.
-	 * @param {string} [options.callbackHost] - Host to bind the callback server to (default `"0.0.0.0"`).
+	 * @param {string} [options.callbackHost] - Host used in the redirect URL the browser reaches (default `"localhost"`).
+	 * @param {string} [options.callbackIp] - IP address the callback server binds to (default `"0.0.0.0"`).
 	 * @param {string} [options.flow] - OAuth flow to use (`"browser"` or `"device"`).
 	 * @param {string} [options.serverUrl] - The MCP server URL (for metadata discovery).
 	 * @param {string} [options.serverName] - The MCP server name, used to look up the
@@ -97,7 +98,8 @@ export class LangChainOAuthClientProvider {
 		this._state = undefined;
 		this._callbackServer = undefined;
 		this._callbackPort = options.callbackPort ?? DEFAULT_CALLBACK_PORT;
-		this._callbackHost = options.callbackHost ?? "0.0.0.0";
+		this._callbackHost = options.callbackHost ?? "localhost";
+		this._callbackIp = options.callbackIp ?? "0.0.0.0";
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
 		this._callbackTimer = undefined;
 		this._responseKey = undefined;
@@ -144,10 +146,10 @@ export class LangChainOAuthClientProvider {
 		if (!this._isBrowserFlow) return undefined;
 		// When `callbackPort` is 0 the OS assigns a free port; report the actual
 		// bound port so the redirect URI matches the listening server. The host
-		// is the loopback bind address so the redirect reaches the server.
+		// is the `callbackHost` the browser reaches (default `localhost`), which
+		// is distinct from the bind IP (`callbackIp`, default `0.0.0.0`).
 		const port = this._callbackServer?.address()?.port ?? this._callbackPort;
-		const host = this._callbackHost === "0.0.0.0" ? "localhost" : this._callbackHost;
-		return `http://${host}:${port}/callback`;
+		return `http://${this._callbackHost}:${port}/callback`;
 	}
 
 	/**
@@ -420,11 +422,11 @@ export class LangChainOAuthClientProvider {
 
 		await new Promise((resolve, reject) => {
 			server.once("error", reject);
-			// Bind to the loopback interface by default so the unauthenticated
-			// callback endpoint is not exposed to the network. A configured
-			// `callbackHost` of `0.0.0.0` opts into all-interface binding for a
-			// container scenario where the host browser must reach the server.
-			server.listen(this._callbackPort, this._callbackHost, resolve);
+			// Bind to `callbackIp` (default `0.0.0.0`) so the unauthenticated
+			// callback endpoint is reachable by the host browser through a
+			// forwarded container port. The redirect URL host (`callbackHost`,
+			// default `localhost`) is separate and is what the browser reaches.
+			server.listen(this._callbackPort, this._callbackIp, resolve);
 		});
 
 		// Handle request-time errors after listen without crashing the process.

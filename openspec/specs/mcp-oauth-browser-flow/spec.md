@@ -84,11 +84,16 @@ The system SHALL stop the callback server and clear its response store entry aft
 - **WHEN** the callback server is stopped
 - **THEN** the PKCE code verifier, the generated state value, and the captured authorization URL are cleared so no stale state persists into a subsequent flow
 
-### Requirement: Callback server binds to loopback
+### Requirement: Callback server binds to all interfaces
 
-The system SHALL bind the callback server to the loopback interface by default so the unauthenticated callback endpoint is not exposed to the network, and the redirect URL SHALL be consistent with the bound address.
+The system SHALL bind the callback server to all interfaces (`0.0.0.0`) by default so the host browser can reach it through a forwarded container port. The bind IP (`callbackIp`) and the redirect URL host (`callbackHost`) SHALL be separate configuration values; `callbackHost` defaults to `localhost` and is what the browser reaches in the redirect URL.
 
-#### Scenario: Server binds to loopback
+#### Scenario: Server binds to all interfaces by default
 
 - **WHEN** the callback server starts
-- **THEN** it binds to the loopback interface and the redirect URL points at the loopback address
+- **THEN** it binds to `0.0.0.0` by default and the redirect URL points at `localhost`
+
+#### Scenario: Bind IP and redirect host are separate
+
+- **WHEN** `callbackIp` and `callbackHost` are configured independently
+- **THEN** the server binds to `callbackIp` and the redirect URL uses `callbackHost`
