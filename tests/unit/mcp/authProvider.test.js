@@ -27,7 +27,7 @@ describe("LangChainOAuthClientProvider", () => {
 
 		test("exposes a callback redirectUrl for the browser flow", async () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
-			assert.strictEqual(provider.redirectUrl, "http://127.0.0.1:4567/callback");
+			assert.strictEqual(provider.redirectUrl, "http://localhost:4567/callback");
 		});
 
 		test("exposes client metadata with scopes", async () => {
@@ -49,7 +49,7 @@ describe("LangChainOAuthClientProvider", () => {
 				clientId: "my-client",
 			});
 			assert.deepStrictEqual(provider.clientMetadata, {
-				redirect_uris: ["http://127.0.0.1:4567/callback"],
+				redirect_uris: ["http://localhost:4567/callback"],
 				client_name: "my-client",
 			});
 		});
@@ -465,7 +465,7 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(params.get("grant_type"), "authorization_code");
 			assert.strictEqual(params.get("code"), "code123");
 			assert.strictEqual(params.get("code_verifier"), "verifier");
-			assert.strictEqual(params.get("redirect_uri"), "http://127.0.0.1:4567/callback");
+			assert.strictEqual(params.get("redirect_uri"), "http://localhost:4567/callback");
 			assert.strictEqual(params.get("scope"), "app:mcp");
 			await provider._stopCallbackServer();
 		});
