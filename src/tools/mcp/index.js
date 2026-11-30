@@ -357,6 +357,17 @@ export async function mcpAuthImpl(input, options = {}) {
 		};
 	}
 
+	// The SDK's `auth` requires a `serverUrl`. A provider on a server without a
+	// URL (e.g., no `connection.url`) would throw inside the SDK, so guard here
+	// and return a graceful error instead.
+	if (!provider.options?.serverUrl) {
+		return {
+			server,
+			status: "error",
+			message: "MCP server has no URL to run the OAuth flow from.",
+		};
+	}
+
 	// No valid token remains — run the SDK's OAuth lifecycle. This performs
 	// discovery, dynamic client registration, and PKCE, then hands the fully
 	// built authorization URL to the provider's `redirectToAuthorization`,

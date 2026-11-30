@@ -362,7 +362,11 @@ describe("tools - mcp", () => {
 		it("runs the flow when no valid token exists", async () => {
 			let redirected = false;
 			const provider = {
-				options: { authorizationServer: "https://example.com", clientId: "client" },
+				options: {
+					authorizationServer: "https://example.com",
+					clientId: "client",
+					serverUrl: "https://example.com",
+				},
 				tokens: () => undefined,
 				_isExpired: () => true,
 				refreshTokens: async () => false,
@@ -386,7 +390,11 @@ describe("tools - mcp", () => {
 
 		it("reports authenticated when the flow persists tokens", async () => {
 			const provider = {
-				options: { authorizationServer: "https://example.com", clientId: "client" },
+				options: {
+					authorizationServer: "https://example.com",
+					clientId: "client",
+					serverUrl: "https://example.com",
+				},
 				tokens: () => undefined,
 				_isExpired: () => true,
 				refreshTokens: async () => false,
@@ -428,6 +436,27 @@ describe("tools - mcp", () => {
 		it("returns an error when no provider is available", async () => {
 			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: {} });
 			assert.ok(result.error);
+		});
+
+		it("returns a graceful error when the server has no URL", async () => {
+			let authCalled = false;
+			const provider = {
+				options: { clientId: "client" },
+				tokens: () => undefined,
+				_isExpired: () => true,
+				refreshTokens: async () => false,
+			};
+			const authFn = async () => {
+				authCalled = true;
+				return "REDIRECT";
+			};
+			const result = await mcpAuthImpl(
+				{ server: "docs" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
+			assert.strictEqual(authCalled, false);
+			assert.strictEqual(result.status, "error");
+			assert.match(result.message, /no URL/i);
 		});
 	});
 
