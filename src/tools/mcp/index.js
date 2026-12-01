@@ -4,6 +4,7 @@ import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { loadConfig } from "../../config/loader.js";
 import { logger } from "../../shared/logger.js";
+import { readResponseStore } from "../../mcp/authProvider.js";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
 
 /**
@@ -349,14 +350,18 @@ export async function mcpAuthImpl(input, options = {}) {
 	}
 
 	// A flow may already be pending from a prior `auth` call. When the user has
-	// completed the browser flow and pasted the authorization code back, exchange
-	// it for tokens via the SDK's `auth` (which runs `fetchToken`). This is the
-	// missing leg that previously left the flow permanently pending.
-	if (code) {
+	// completed the browser flow, the callback server has captured the
+	// authorization code in the response store. Read it and exchange it for
+	// tokens via the SDK's `auth` (which runs `fetchToken`). This is the missing
+	// leg that previously left the flow permanently pending. The code may also
+	// be supplied directly via tool input.
+	const captured = readResponseStore();
+	const exchangeCode = code || captured?.code;
+	if (exchangeCode) {
 		const authFn = options.authFn || sdkAuth;
 		const result = await authFn(provider, {
 			serverUrl: provider.options?.serverUrl,
-			authorizationCode: code,
+			authorizationCode: exchangeCode,
 		});
 		if (result === "AUTHORIZED") {
 			// Stop the callback server so `isAuthorizationPending()` returns false
@@ -385,7 +390,7 @@ export async function mcpAuthImpl(input, options = {}) {
 			server,
 			status: "authorization-required",
 			message:
-				"An authorization flow is already pending. Open the authorizationUrl in your browser and paste the callback URL back.",
+				"An authorization flow is already pending. Open the authorizationUrl in your browser to complete the flow.",
 			...(pendingUrl ? { authorizationUrl: pendingUrl } : {}),
 		};
 	}
@@ -420,7 +425,7 @@ export async function mcpAuthImpl(input, options = {}) {
 		server,
 		status: "authorization-required",
 		message:
-			"Authorization is required to complete the flow. Open the authorizationUrl in your browser.",
+			"Authorization is required to complete the flow. Open the authorizationUrl in your browser to complete the flow.",
 		...(authorizationUrl ? { authorizationUrl } : {}),
 	};
 }
