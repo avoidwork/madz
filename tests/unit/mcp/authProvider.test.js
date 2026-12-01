@@ -79,7 +79,10 @@ describe("LangChainOAuthClientProvider", () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
 			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			await provider.saveClientInformation({ client_id: "registered", token_endpoint_auth_method: "none" });
+			await provider.saveClientInformation({
+				client_id: "registered",
+				token_endpoint_auth_method: "none",
+			});
 			const data = JSON.parse(await readFile(store, "utf-8"));
 			assert.deepStrictEqual(data, {
 				base44: {
@@ -93,7 +96,10 @@ describe("LangChainOAuthClientProvider", () => {
 			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
 			const store = join(dir, "mcp_auth.json");
 			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			await provider.saveClientInformation({ client_id: "registered", token_endpoint_auth_method: "none" });
+			await provider.saveClientInformation({
+				client_id: "registered",
+				token_endpoint_auth_method: "none",
+			});
 			// Simulate a restart: construct a fresh provider for the same server.
 			const second = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
 			assert.deepStrictEqual(second.clientInformation(), {

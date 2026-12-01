@@ -213,7 +213,11 @@ export class LangChainOAuthClientProvider {
 			// directly. Newer entries hold `{ tokens, clientInformation }`.
 			// Detect the new shape by the presence of either key, since
 			// `JSON.stringify` omits an `undefined` `tokens` field.
-			if (entry && typeof entry === "object" && ("tokens" in entry || "clientInformation" in entry)) {
+			if (
+				entry &&
+				typeof entry === "object" &&
+				("tokens" in entry || "clientInformation" in entry)
+			) {
 				this._tokens = entry.tokens ?? null;
 				this._clientInformation = entry.clientInformation ?? undefined;
 			} else {
@@ -242,7 +246,12 @@ export class LangChainOAuthClientProvider {
 			// token object and the registered client information so both are
 			// written and read together through a single persistence path.
 			const store = this._serverName
-				? { [this._serverName]: { tokens: this._tokens, clientInformation: this._clientInformation } }
+				? {
+						[this._serverName]: {
+							tokens: this._tokens,
+							clientInformation: this._clientInformation,
+						},
+					}
 				: this._tokens;
 			await writeFile(this._tokenStorePath, JSON.stringify(store, null, 2));
 		} catch (err) {
