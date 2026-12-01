@@ -71,8 +71,36 @@ describe("LangChainOAuthClientProvider", () => {
 
 		test("stores and returns client information", async () => {
 			const provider = await createAuthProvider({});
-			provider.saveClientInformation({ client_id: "registered" });
+			await provider.saveClientInformation({ client_id: "registered" });
 			assert.deepStrictEqual(provider.clientInformation(), { client_id: "registered" });
+		});
+
+		test("persists client information to the token store keyed by server name", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
+			await provider.saveClientInformation({ client_id: "registered", token_endpoint_auth_method: "none" });
+			const data = JSON.parse(await readFile(store, "utf-8"));
+			assert.deepStrictEqual(data, {
+				base44: {
+					clientInformation: { client_id: "registered", token_endpoint_auth_method: "none" },
+				},
+			});
+			await rm(dir, { recursive: true, force: true });
+		});
+
+		test("loads persisted client information on a fresh provider instance (restart)", async () => {
+			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
+			const store = join(dir, "mcp_auth.json");
+			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
+			await provider.saveClientInformation({ client_id: "registered", token_endpoint_auth_method: "none" });
+			// Simulate a restart: construct a fresh provider for the same server.
+			const second = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
+			assert.deepStrictEqual(second.clientInformation(), {
+				client_id: "registered",
+				token_endpoint_auth_method: "none",
+			});
+			await rm(dir, { recursive: true, force: true });
 		});
 	});
 

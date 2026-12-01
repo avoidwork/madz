@@ -178,8 +178,9 @@ export class LangChainOAuthClientProvider {
 	 * Saves client information obtained during dynamic registration.
 	 * @param {object} clientInformation - Client information to store.
 	 */
-	saveClientInformation(clientInformation) {
+	async saveClientInformation(clientInformation) {
 		this._clientInformation = clientInformation;
+		await this._persistTokens();
 	}
 
 	/**
@@ -203,11 +204,22 @@ export class LangChainOAuthClientProvider {
 			const data = await readFile(this._tokenStorePath, "utf-8");
 			const parsed = JSON.parse(data);
 			// The token store is keyed by server name (e.g. `{ base44: {...} }`).
-			// When a server name is known, extract that service's token entry so
+			// When a server name is known, extract that service's entry so
 			// `tokens()` returns the token object the SDK expects (with
 			// `access_token`), not the whole store. When no server name is set,
 			// or no matching entry exists, assign null (no tokens).
-			this._tokens = this._serverName ? (parsed?.[this._serverName] ?? null) : null;
+			const entry = this._serverName ? (parsed?.[this._serverName] ?? null) : null;
+			// Backward compatibility: older store entries held the token object
+			// directly. Newer entries hold `{ tokens, clientInformation }`.
+			// Detect the new shape by the presence of either key, since
+			// `JSON.stringify` omits an `undefined` `tokens` field.
+			if (entry && typeof entry === "object" && ("tokens" in entry || "clientInformation" in entry)) {
+				this._tokens = entry.tokens ?? null;
+				this._clientInformation = entry.clientInformation ?? undefined;
+			} else {
+				this._tokens = entry;
+				this._clientInformation = undefined;
+			}
 		} catch (err) {
 			// Missing file or malformed JSON — treat as no tokens, but log so the
 			// failure is not silent.
@@ -226,7 +238,13 @@ export class LangChainOAuthClientProvider {
 	 */
 	async _persistTokens() {
 		try {
-			await writeFile(this._tokenStorePath, JSON.stringify(this._tokens, null, 2));
+			// The token store is keyed by server name. Each entry holds the
+			// token object and the registered client information so both are
+			// written and read together through a single persistence path.
+			const store = this._serverName
+				? { [this._serverName]: { tokens: this._tokens, clientInformation: this._clientInformation } }
+				: this._tokens;
+			await writeFile(this._tokenStorePath, JSON.stringify(store, null, 2));
 		} catch (err) {
 			logger.debug(`Failed to persist OAuth tokens to ${this._tokenStorePath}: ${err.message}`);
 		}
