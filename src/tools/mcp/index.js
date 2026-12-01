@@ -5,25 +5,41 @@ import { z } from "zod";
 import { loadConfig } from "../../config/loader.js";
 import { logger } from "../../shared/logger.js";
 import { readResponseStore } from "../../mcp/authProvider.js";
-import { pollForAuthorization } from "../../mcp/authPoll.js";
+import { getPollInFlight, pollForAuthorization } from "../../mcp/authPoll.js";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
 
 /**
  * Start polling for the callback's authorization code in the background (the
  * MCP equivalent of Copilot's `pollForToken`). Single-flight per provider, so
- * repeated `auth` calls share one loop. Failures are logged, never thrown.
+ * repeated `auth` calls share one loop and report one result. Failures are
+ * logged, never thrown. The outcome (server, `ok`, `error`) is reported to
+ * `options.onAuthComplete` on both success and failure.
  * @param {object} provider - The OAuth provider instance.
  * @param {object} [options] - Runtime options
  * @param {Function} [options.authFn] - The SDK `auth` function
  * @param {object} [options.pollOptions] - Overrides for `pollForAuthorization`
+ * @param {Function} [options.onAuthComplete] - Called with `{ server, ok, error? }` when the poll ends
  * @returns {void}
  */
 function startBackgroundPoll(provider, options = {}) {
+	if (getPollInFlight(provider)) return;
+	const server = provider._serverName;
+	const report = (result) => {
+		try {
+			options.onAuthComplete?.({ server, ...result });
+		} catch (err) {
+			logger.warn(`[mcp] OAuth completion callback failed: ${err.message}`);
+		}
+	};
 	pollForAuthorization(provider, { authFn: options.authFn, ...options.pollOptions })
 		.then((result) => {
 			if (!result.ok) logger.warn(`[mcp] OAuth polling ended: ${result.error}`);
+			report(result);
 		})
-		.catch((err) => logger.warn(`[mcp] OAuth polling failed: ${err.message}`));
+		.catch((err) => {
+			logger.warn(`[mcp] OAuth polling failed: ${err.message}`);
+			report({ ok: false, error: err.message });
+		});
 }
 
 /**

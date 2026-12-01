@@ -144,3 +144,48 @@ describe("App — new session clears the subagent store", () => {
 		assert.ok(SubagentsPanel, "SubagentsPanel export exists");
 	});
 });
+
+describe("App — MCP OAuth completion messages", () => {
+	it("adds a system message naming the server on success", async () => {
+		const { handleMcpAuthComplete } = await import("../../../src/tui/app.js");
+		const messages = [];
+		handleMcpAuthComplete({ addMessage: (m) => messages.push(m) }, { server: "base44", ok: true });
+		assert.deepStrictEqual(messages, [
+			{ role: "system", content: "MCP server 'base44' authenticated." },
+		]);
+	});
+
+	it("adds a system message with the error on failure", async () => {
+		const { handleMcpAuthComplete } = await import("../../../src/tui/app.js");
+		const messages = [];
+		handleMcpAuthComplete(
+			{ addMessage: (m) => messages.push(m) },
+			{ server: "base44", ok: false, error: "exchange failed" },
+		);
+		assert.deepStrictEqual(messages, [
+			{
+				role: "system",
+				content: "MCP server 'base44' authentication failed: exchange failed.",
+			},
+		]);
+	});
+
+	it("falls back to an unknown-error message when the failure has no error", async () => {
+		const { handleMcpAuthComplete } = await import("../../../src/tui/app.js");
+		const messages = [];
+		handleMcpAuthComplete({ addMessage: (m) => messages.push(m) }, { server: "base44", ok: false });
+		assert.match(messages[0].content, /authentication failed: unknown error\./);
+	});
+
+	it("does nothing when the conversation area is not mounted", async () => {
+		const { handleMcpAuthComplete } = await import("../../../src/tui/app.js");
+		assert.doesNotThrow(() => handleMcpAuthComplete(null, { server: "base44", ok: true }));
+	});
+
+	it("wires the handler registration and unmount cleanup in app.js", async () => {
+		const { readFile } = await import("node:fs/promises");
+		const source = await readFile(new URL("../../../src/tui/app.js", import.meta.url), "utf-8");
+		assert.match(source, /setAuthCompleteHandler\(\(result\) =>/);
+		assert.match(source, /setAuthCompleteHandler\(null\)/);
+	});
+});
