@@ -11,6 +11,7 @@ import {
 	mcpAuthImpl,
 	mcpStatusImpl,
 } from "../../../src/tools/mcp/index.js";
+import { createAuthProvider } from "../../../src/mcp/authProvider.js";
 
 describe("tools - mcp", () => {
 	describe("McpToolSchema", () => {
@@ -440,6 +441,39 @@ describe("tools - mcp", () => {
 			assert.strictEqual(captured.serverUrl, "https://example.com");
 			assert.strictEqual(result.status, "authenticated");
 			assert.strictEqual(stopped, true);
+		});
+
+		it("consumes a captured callback code from the response store and exchanges it without a paste-back prompt", async () => {
+			// Use a real provider with a real callback server so the captured code
+			// is written to the response store and read back by `mcpAuthImpl` via
+			// `readResponseStore()`, exercising the disconnected-store fix.
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			const state = provider.state();
+			await fetch(`http://localhost:${port}/callback?code=captured-code-456&state=${state}`);
+
+			let stopped = false;
+			// Preserve the real stop behavior so the server is actually closed.
+			const originalStop = provider._stopCallbackServer;
+			provider._stopCallbackServer = async () => {
+				stopped = true;
+				await originalStop.call(provider);
+			};
+
+			let captured;
+			const authFn = async (prov, opts) => {
+				captured = opts;
+				return "AUTHORIZED";
+			};
+			const result = await mcpAuthImpl(
+				{ server: "docs" },
+				{ mcpProviders: { docs: provider }, authFn },
+			);
+			assert.strictEqual(captured.authorizationCode, "captured-code-456");
+			assert.strictEqual(result.status, "authenticated");
+			assert.strictEqual(stopped, true);
+			await provider._stopCallbackServer();
 		});
 
 		it("reports authorization-required when the code exchange does not authorize", async () => {
