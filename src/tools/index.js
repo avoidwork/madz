@@ -42,7 +42,6 @@ import { env } from "./env/index.js";
 import { config } from "./config/index.js";
 import { decision } from "./decision/index.js";
 import { poppy, poppyImpl } from "./poppy/index.js";
-import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
 import { createAuthProvider } from "./mcp/authProvider.js";
@@ -649,7 +648,6 @@ export async function buildToolConfig(options) {
 							mcpConfig: config?.mcp,
 							mcpAdapters,
 							mcpProviders,
-							tokenStorePath: join(config.appPath, "memory", "mcp_auth.json"),
 						}),
 					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
 				);

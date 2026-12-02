@@ -1,10 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { loadConfig } from "../../config/loader.js";
-import { logger } from "../../shared/logger.js";
 import { readResponseStore } from "./authProvider.js";
+import { get as getToken } from "./tokenStore.js";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
 
 /**
@@ -18,13 +15,6 @@ const OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN = "/.well-known/oauth-authorization-
  * @type {string}
  */
 const OIDC_DISCOVERY_WELL_KNOWN = "/.well-known/openid-configuration";
-
-/**
- * Default path to the MCP OAuth token store, keyed by server name.
- * Derived from the immutable application root (`config.appPath`) so it is
- * independent of the process working directory.
- */
-const DEFAULT_TOKEN_STORE = join(loadConfig().appPath, "memory", "mcp_auth.json");
 
 /**
  * Zod schema for the `mcp` tool.
@@ -137,33 +127,12 @@ export async function mcpListImpl(input, options = {}) {
  * The access token value is surfaced only when explicitly requested and is
  * never logged at the structured-log level.
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
- * @param {object} [options] - Runtime options
- * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`)
  * @returns {Promise<object>} A structured report of the server's auth status
  */
-export async function mcpTokensImpl(input, options = {}) {
+export async function mcpTokensImpl(input) {
 	const { server } = input;
-	const tokenStorePath = options.tokenStorePath || DEFAULT_TOKEN_STORE;
 
-	let store = {};
-	try {
-		const data = await readFile(tokenStorePath, "utf-8");
-		store = JSON.parse(data);
-	} catch (err) {
-		// Missing or malformed token store — treat as no tokens, but log so the
-		// failure is not silent.
-		logger.debug(`Failed to read MCP token store ${tokenStorePath}: ${err.message}`);
-		return {
-			server,
-			present: false,
-			valid: false,
-			accessToken: undefined,
-			hasRefreshToken: false,
-			expiresIn: undefined,
-		};
-	}
-
-	const entry = store?.[server];
+	const entry = await getToken(server);
 	if (!entry) {
 		return {
 			server,
@@ -417,7 +386,6 @@ export async function mcpAuthImpl(input, options = {}) {
  * the resulting flow state (`authenticated` | `no-token`).
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @param {object} [options] - Runtime options
- * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`)
  * @returns {Promise<object>} A structured report of the server's auth state
  */
 export async function mcpStatusImpl(input, options = {}) {

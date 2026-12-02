@@ -1,12 +1,8 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
 import { logger } from "../../shared/logger.js";
-
-const __dirname = fileURLToPath(new URL(".", import.meta.url));
+import { get, set } from "./tokenStore.js";
 
 /**
  * Default port for the OAuth callback server when none is configured.
@@ -19,12 +15,6 @@ const DEFAULT_CALLBACK_PORT = 3000;
  * @type {number}
  */
 const DEFAULT_CALLBACK_TIMEOUT = 300000;
-
-/**
- * Default path for the OAuth token store.
- * @type {string}
- */
-const DEFAULT_TOKEN_STORE = join(__dirname, "../../../memory/mcp_auth.json");
 
 /**
  * A module-level response store shared between the callback server and the
@@ -64,6 +54,10 @@ function generateState() {
  * pointing at the callback URI, prints the authorization URL directly to the
  * user, and exchanges the captured authorization code for tokens via
  * `prepareTokenRequest`.
+ *
+ * The provider is a pure external-service interface. It does not own the token
+ * store; it reads and writes its per-server entry through the `tokenStore`
+ * module's CRUD ops, keyed by `serverName`.
  */
 export class LangChainOAuthClientProvider {
 	/**
@@ -84,9 +78,7 @@ export class LangChainOAuthClientProvider {
 	 * @param {string} [options.callbackIp] - IP address the callback server binds to (default `"0.0.0.0"`).
 	 * @param {string} [options.flow] - OAuth flow to use (`"browser"` or `"device"`).
 	 * @param {string} [options.serverUrl] - The MCP server URL (for metadata discovery).
-	 * @param {string} [options.serverName] - The MCP server name, used to look up the
-	 *   per-service token entry in the token store (which is keyed by server name).
-	 * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`).
+	 * @param {string} [options.serverName] - The MCP server name, used as the key into the token store.
 	 */
 	constructor(options = {}) {
 		this.options = options;
@@ -103,7 +95,6 @@ export class LangChainOAuthClientProvider {
 		this._callbackTimer = undefined;
 		this._responseKey = undefined;
 		this._serverName = options.serverName;
-		this._tokenStorePath = options.tokenStorePath ?? DEFAULT_TOKEN_STORE;
 		this._authorizationUrl = undefined;
 	}
 
@@ -176,10 +167,11 @@ export class LangChainOAuthClientProvider {
 	/**
 	 * Saves client information obtained during dynamic registration.
 	 * @param {object} clientInformation - Client information to store.
+	 * @returns {Promise<void>}
 	 */
 	async saveClientInformation(clientInformation) {
 		this._clientInformation = clientInformation;
-		await this._persistTokens();
+		await this._persist();
 	}
 
 	/**
@@ -191,81 +183,39 @@ export class LangChainOAuthClientProvider {
 	}
 
 	/**
-	 * Loads persisted OAuth tokens from the token store on startup.
-	 *
-	 * A missing or corrupt token file is handled gracefully: the provider
-	 * starts with no tokens rather than throwing. The load is async and
-	 * kicked off from the constructor without blocking it.
-	 * @returns {Promise<void>} Resolves once the tokens are loaded.
-	 */
-	async _loadTokens() {
-		try {
-			const data = await readFile(this._tokenStorePath, "utf-8");
-			const parsed = JSON.parse(data);
-			// The token store is keyed by server name (e.g. `{ base44: {...} }`).
-			// When a server name is known, extract that service's entry so
-			// `tokens()` returns the token object the SDK expects (with
-			// `access_token`), not the whole store. When no server name is set,
-			// or no matching entry exists, assign null (no tokens).
-			const entry = this._serverName ? (parsed?.[this._serverName] ?? null) : null;
-			// Backward compatibility: older store entries held the token object
-			// directly. Newer entries hold `{ tokens, clientInformation }`.
-			// Detect the new shape by the presence of either key, since
-			// `JSON.stringify` omits an `undefined` `tokens` field.
-			if (
-				entry &&
-				typeof entry === "object" &&
-				("tokens" in entry || "clientInformation" in entry)
-			) {
-				this._tokens = entry.tokens ?? null;
-				this._clientInformation = entry.clientInformation ?? undefined;
-			} else {
-				this._tokens = entry;
-				this._clientInformation = undefined;
-			}
-		} catch (err) {
-			// Missing file or malformed JSON — treat as no tokens, but log so the
-			// failure is not silent.
-			logger.debug(`Failed to load OAuth tokens from ${this._tokenStorePath}: ${err.message}`);
-			this._tokens = undefined;
-		}
-	}
-
-	/**
-	 * Persists the current OAuth tokens to the token store on disk.
-	 *
-	 * The token store directory already exists (created at bootstrap), so this
-	 * only writes the file. A write failure is logged and does not crash the
-	 * auth flow.
-	 * @returns {Promise<void>} Resolves once the tokens are persisted.
-	 */
-	async _persistTokens() {
-		try {
-			// The token store is keyed by server name. Each entry holds the
-			// token object and the registered client information so both are
-			// written and read together through a single persistence path.
-			const store = this._serverName
-				? {
-						[this._serverName]: {
-							tokens: this._tokens,
-							clientInformation: this._clientInformation,
-						},
-					}
-				: this._tokens;
-			await writeFile(this._tokenStorePath, JSON.stringify(store, null, 2));
-		} catch (err) {
-			logger.debug(`Failed to persist OAuth tokens to ${this._tokenStorePath}: ${err.message}`);
-		}
-	}
-
-	/**
 	 * Stores new OAuth tokens after a successful authorization.
 	 * @param {object} tokens - Tokens to store.
-	 * @returns {Promise<void>} Resolves once the tokens are persisted.
+	 * @returns {Promise<void>}
 	 */
 	async saveTokens(tokens) {
 		this._tokens = tokens;
-		await this._persistTokens();
+		await this._persist();
+	}
+
+	/**
+	 * Persist the current tokens and client information to the token store,
+	 * keyed by server name. The store module owns the file; the provider only
+	 * supplies the key and the entry.
+	 * @returns {Promise<void>}
+	 */
+	async _persist() {
+		if (!this._serverName) return;
+		await set(this._serverName, {
+			tokens: this._tokens,
+			clientInformation: this._clientInformation,
+		});
+	}
+
+	/**
+	 * Load the persisted entry for this server from the token store.
+	 * @returns {Promise<void>}
+	 */
+	async _load() {
+		if (!this._serverName) return;
+		const entry = await get(this._serverName);
+		if (!entry) return;
+		this._tokens = entry.tokens ?? null;
+		this._clientInformation = entry.clientInformation ?? undefined;
 	}
 
 	/**
@@ -510,9 +460,8 @@ export class LangChainOAuthClientProvider {
  * @param {object} config - The `authProvider` config object from an MCP server.
  * @param {object} [context] - Additional runtime context.
  * @param {string} [context.serverUrl] - The MCP server URL.
- * @param {string} [context.serverName] - The MCP server name, used to look up the
- *   per-service token entry in the token store.
- * @returns {Promise<LangChainOAuthClientProvider>} A configured provider instance, with persisted tokens loaded.
+ * @param {string} [context.serverName] - The MCP server name, used as the key into the token store.
+ * @returns {Promise<LangChainOAuthClientProvider>} A configured provider instance, with persisted state loaded.
  */
 export async function createAuthProvider(config, context = {}) {
 	const provider = new LangChainOAuthClientProvider({
@@ -520,7 +469,7 @@ export async function createAuthProvider(config, context = {}) {
 		serverUrl: context.serverUrl,
 		serverName: context.serverName ?? config.serverName,
 	});
-	await provider._loadTokens();
+	await provider._load();
 	return provider;
 }
 
