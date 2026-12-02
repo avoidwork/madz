@@ -4,7 +4,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client as LangChainAuthClient } from "@langchain/auth";
-import { selectClientAuthMethod } from "@modelcontextprotocol/client";
 import { logger } from "../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -267,95 +266,6 @@ export class LangChainOAuthClientProvider {
 	async saveTokens(tokens) {
 		this._tokens = tokens;
 		await this._persistTokens();
-	}
-
-	/**
-	 * Whether the current access token has expired.
-	 *
-	 * Uses the persisted `expires_at` (epoch seconds) or `expires_in` (seconds
-	 * from issuance) if present. When neither is available the token is treated
-	 * as not expired so a refresh is not attempted unnecessarily.
-	 * @returns {boolean} True when the access token has expired.
-	 */
-	_isExpired() {
-		const tokens = this._tokens;
-		if (!tokens?.access_token) return false;
-		if (tokens.expires_at) return Date.now() / 1000 >= tokens.expires_at;
-		if (tokens.expires_in) return Date.now() / 1000 >= tokens.issued_at + tokens.expires_in;
-		return false;
-	}
-
-	/**
-	 * Refreshes an expired access token using the persisted `refresh_token`.
-	 *
-	 * When the access token has expired and a `refresh_token` is present, a new
-	 * access token is requested from the token endpoint and the rotated tokens
-	 * are persisted. The client authentication method is negotiated via the
-	 * SDK's `selectClientAuthMethod`, preferring `client_secret_basic` when the
-	 * server requires it, so the refresh path stays consistent with the SDK.
-	 * When no `refresh_token` is present, no refresh is attempted and the
-	 * provider reports that authorization is required.
-	 * @returns {Promise<boolean>} True when a refresh was performed and tokens were rotated.
-	 */
-	async refreshTokens() {
-		const tokens = this._tokens;
-		if (!tokens?.refresh_token) return false;
-		if (!this._isExpired()) return false;
-
-		const tokenEndpoint = this.options.tokenEndpoint;
-		if (!tokenEndpoint) {
-			logger.debug("No tokenEndpoint configured; cannot refresh OAuth tokens.");
-			return false;
-		}
-
-		// Build client information from dynamic registration when present,
-		// falling back to the configured client id/secret. This mirrors the
-		// SDK's own negotiation so the refresh path stays consistent with it.
-		const clientInformation = this._clientInformation ?? {
-			client_id: this.options.clientId || "",
-			...(this.options.clientSecret ? { client_secret: this.options.clientSecret } : {}),
-		};
-		const supportedMethods = clientInformation.token_endpoint_auth_methods_supported ?? [];
-		const authMethod = selectClientAuthMethod(clientInformation, supportedMethods);
-
-		const body = new URLSearchParams({
-			grant_type: "refresh_token",
-			refresh_token: tokens.refresh_token,
-		});
-		const headers = { "Content-Type": "application/x-www-form-urlencoded" };
-		switch (authMethod) {
-			case "client_secret_basic":
-				headers.Authorization = `Basic ${btoa(`${clientInformation.client_id}:${clientInformation.client_secret}`)}`;
-				break;
-			case "client_secret_post":
-				body.set("client_id", clientInformation.client_id);
-				if (clientInformation.client_secret)
-					body.set("client_secret", clientInformation.client_secret);
-				break;
-			default:
-				body.set("client_id", clientInformation.client_id);
-				break;
-		}
-
-		const response = await fetch(tokenEndpoint, {
-			method: "POST",
-			headers,
-			body,
-		});
-		if (!response.ok) {
-			logger.debug(`OAuth token refresh failed: ${response.status} ${response.statusText}`);
-			return false;
-		}
-
-		const data = await response.json();
-		const rotated = {
-			access_token: data.access_token,
-			token_type: data.token_type || "Bearer",
-			...(data.refresh_token ? { refresh_token: data.refresh_token } : {}),
-			...(data.expires_in ? { expires_in: data.expires_in, issued_at: Date.now() / 1000 } : {}),
-		};
-		await this.saveTokens(rotated);
-		return true;
 	}
 
 	/**

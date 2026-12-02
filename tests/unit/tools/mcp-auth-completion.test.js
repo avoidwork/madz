@@ -109,7 +109,7 @@ describe("mcp auth completion (audit)", () => {
 		assert.strictEqual(events[0].ok, true);
 	});
 
-	it.todo("EXPECTED: `status` reports authenticated right after the exchange", async () => {
+	it("EXPECTED: `status` reports authenticated right after the exchange", async () => {
 		const { dir, tokenStorePath, provider, authFn } = await fixture();
 		await mcpAuthImpl(
 			{ action: "auth", server: SERVER },
@@ -122,7 +122,7 @@ describe("mcp auth completion (audit)", () => {
 		assert.strictEqual(status.flowState, "authenticated");
 	});
 
-	it("CHARACTERIZATION: `status`/`tokens` misread the store the provider writes (nested { tokens })", async () => {
+	it("CHARACTERIZATION: `status`/`tokens` read the store the provider writes (nested { tokens })", async () => {
 		const { dir, tokenStorePath, provider, authFn } = await fixture();
 		await mcpAuthImpl(
 			{ action: "auth", server: SERVER },
@@ -136,9 +136,13 @@ describe("mcp auth completion (audit)", () => {
 		rmSync(dir, { recursive: true, force: true });
 
 		assert.strictEqual(tokens.present, true);
-		assert.strictEqual(tokens.accessToken, undefined, "token is nested under entry.tokens");
-		assert.strictEqual(tokens.valid, false);
-		assert.strictEqual(status.flowState, "expired", "a freshly authorized server reads as expired");
+		assert.strictEqual(tokens.accessToken, "at", "token is read from entry.tokens");
+		assert.strictEqual(tokens.valid, true);
+		assert.strictEqual(
+			status.flowState,
+			"authenticated",
+			"a freshly authorized server reads as authenticated",
+		);
 	});
 
 	it("CHARACTERIZATION: with default timing the first pickup waits interval + safety = 10s", async () => {

@@ -189,10 +189,12 @@ describe("tools - mcp", () => {
 				store,
 				JSON.stringify({
 					docs: {
-						access_token: "tok-abc",
-						token_type: "Bearer",
-						refresh_token: "refresh-1",
-						expires_at: Math.floor(Date.now() / 1000) + 3600,
+						tokens: {
+							access_token: "tok-abc",
+							token_type: "Bearer",
+							refresh_token: "refresh-1",
+							expires_in: 3600,
+						},
 					},
 				}),
 			);
@@ -202,7 +204,7 @@ describe("tools - mcp", () => {
 				assert.strictEqual(result.valid, true);
 				assert.strictEqual(result.accessToken, "tok-abc");
 				assert.strictEqual(result.hasRefreshToken, true);
-				assert.ok(result.expiresAt);
+				assert.strictEqual(result.expiresIn, 3600);
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
@@ -222,23 +224,26 @@ describe("tools - mcp", () => {
 			}
 		});
 
-		it("reports an expired token as not valid", async () => {
+		it("reports a token with an elapsed expires_in as valid (SDK owns expiry)", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "mcp-tokens-"));
 			const store = join(dir, "mcp_auth.json");
 			writeFileSync(
 				store,
 				JSON.stringify({
 					docs: {
-						access_token: "expired",
-						expires_at: Math.floor(Date.now() / 1000) - 10,
+						tokens: {
+							access_token: "expired",
+							expires_in: 1,
+						},
 					},
 				}),
 			);
 			try {
 				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
 				assert.strictEqual(result.present, true);
-				assert.strictEqual(result.valid, false);
+				assert.strictEqual(result.valid, true);
 				assert.strictEqual(result.accessToken, "expired");
+				assert.strictEqual(result.expiresIn, 1);
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
@@ -341,31 +346,6 @@ describe("tools - mcp", () => {
 	});
 
 	describe("mcpAuthImpl", () => {
-		it("reports authenticated when a valid token already exists", async () => {
-			const provider = {
-				options: { authorizationServer: "https://example.com" },
-				tokens: () => ({ access_token: "tok", expires_at: Date.now() / 1000 + 3600 }),
-				_isExpired: () => false,
-			};
-			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
-			assert.strictEqual(result.status, "authenticated");
-		});
-
-		it("refreshes an expired token when a refresh token is present", async () => {
-			const provider = {
-				options: { authorizationServer: "https://example.com" },
-				tokens: () => ({
-					access_token: "expired",
-					refresh_token: "refresh",
-					expires_at: Date.now() / 1000 - 10,
-				}),
-				_isExpired: () => true,
-				refreshTokens: async () => true,
-			};
-			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: { docs: provider } });
-			assert.strictEqual(result.status, "authenticated");
-		});
-
 		it("runs the flow when no valid token exists", async () => {
 			let redirected = false;
 			const provider = {
@@ -374,9 +354,6 @@ describe("tools - mcp", () => {
 					clientId: "client",
 					serverUrl: "https://example.com",
 				},
-				tokens: () => undefined,
-				_isExpired: () => true,
-				refreshTokens: async () => false,
 				authorizationUrl: () => "https://example.com/authorize?client_id=client&code_challenge=abc",
 			};
 			const authFn = async () => {
@@ -402,9 +379,6 @@ describe("tools - mcp", () => {
 					clientId: "client",
 					serverUrl: "https://example.com",
 				},
-				tokens: () => undefined,
-				_isExpired: () => true,
-				refreshTokens: async () => false,
 			};
 			const authFn = async () => "AUTHORIZED";
 			const result = await mcpAuthImpl(
@@ -422,9 +396,6 @@ describe("tools - mcp", () => {
 					clientId: "client",
 					serverUrl: "https://example.com",
 				},
-				tokens: () => undefined,
-				_isExpired: () => true,
-				refreshTokens: async () => false,
 				_stopCallbackServer: async () => {
 					stopped = true;
 				},
@@ -484,9 +455,6 @@ describe("tools - mcp", () => {
 					clientId: "client",
 					serverUrl: "https://example.com",
 				},
-				tokens: () => undefined,
-				_isExpired: () => true,
-				refreshTokens: async () => false,
 			};
 			const authFn = async () => "REDIRECT";
 			const result = await mcpAuthImpl(
@@ -500,9 +468,6 @@ describe("tools - mcp", () => {
 			let authCalls = 0;
 			const provider = {
 				options: { authorizationServer: "https://example.com", clientId: "client" },
-				tokens: () => undefined,
-				_isExpired: () => true,
-				refreshTokens: async () => false,
 				isAuthorizationPending: () => true,
 				authorizationUrl: () => "https://example.com/authorize?client_id=client&code_challenge=abc",
 			};
@@ -565,9 +530,6 @@ describe("tools - mcp", () => {
 			let authCalled = false;
 			const provider = {
 				options: { clientId: "client" },
-				tokens: () => undefined,
-				_isExpired: () => true,
-				refreshTokens: async () => false,
 			};
 			const authFn = async () => {
 				authCalled = true;
@@ -590,7 +552,7 @@ describe("tools - mcp", () => {
 			writeFileSync(
 				store,
 				JSON.stringify({
-					docs: { access_token: "tok", expires_at: Math.floor(Date.now() / 1000) + 3600 },
+					docs: { tokens: { access_token: "tok", expires_in: 3600 } },
 				}),
 			);
 			try {
@@ -603,20 +565,20 @@ describe("tools - mcp", () => {
 			}
 		});
 
-		it("reports expired state for an expired token", async () => {
+		it("reports authenticated state for a token with an elapsed expires_in (SDK owns expiry)", async () => {
 			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
 			const store = join(dir, "mcp_auth.json");
 			writeFileSync(
 				store,
 				JSON.stringify({
-					docs: { access_token: "expired", expires_at: Math.floor(Date.now() / 1000) - 10 },
+					docs: { tokens: { access_token: "expired", expires_in: 1 } },
 				}),
 			);
 			try {
 				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
 				assert.strictEqual(result.present, true);
-				assert.strictEqual(result.valid, false);
-				assert.strictEqual(result.flowState, "expired");
+				assert.strictEqual(result.valid, true);
+				assert.strictEqual(result.flowState, "authenticated");
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
