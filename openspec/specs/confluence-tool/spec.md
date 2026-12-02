@@ -100,6 +100,14 @@ The system SHALL validate all Confluence tool input against a Zod schema before 
 - **WHEN** the Confluence host returns 401
 - **THEN** the system returns a structured error indicating authentication failed
 
+#### Scenario: Error message surfaced from JSON body
+- **WHEN** a non-2xx response has a JSON body with a `message` field
+- **THEN** the system returns an error of the form `HTTP <status>: <message>` and includes the raw body
+
+#### Scenario: Non-JSON error body handled defensively
+- **WHEN** a non-2xx response has a non-JSON or empty body
+- **THEN** the system returns a structured error without throwing and without echoing credentials or headers
+
 ### Requirement: Single configured target
 The system SHALL send every request to the configured `confluence.baseUrl` only. The model SHALL NOT be able to supply or override the target host, so no separate allowlist is configured.
 
@@ -118,12 +126,16 @@ The system SHALL retry on 429 responses using the shared per-host rate limiter a
 The system SHALL support a configurable `confluence.api` mode (`cloud` or `dc`) that selects the API path prefix and request/response shapes, defaulting to `cloud`. In `dc` mode the system SHALL target the Data Center REST v1 API (`/rest/api/...`) and use its request/response shapes.
 
 #### Scenario: Cloud mode uses the v2 API path
-- **WHEN** `confluence.api` is `cloud` (or unset)
-- **THEN** the system targets the Cloud REST v2 API at `/wiki/api/v2/...`
+- **WHEN** `confluence.api` is `cloud`
+- **THEN** the system targets the v2 API path prefix
 
 #### Scenario: DC mode uses the v1 API path
 - **WHEN** `confluence.api` is `dc`
-- **THEN** the system targets the Data Center REST v1 API at `/rest/api/...`
+- **THEN** the system targets the v1 API path prefix (`/rest/api/...`)
+
+#### Scenario: DC update includes id and type
+- **WHEN** a user updates a page in `dc` mode
+- **THEN** the system sends a PUT request whose body includes `id` (as a string) and `type: "page"` along with the title, body, and version
 
 ### Requirement: Reject non-JSON responses on JSON API calls
 The system SHALL treat a successful (2xx) response whose `content-type` is not JSON as a failure on a JSON API call, returning a diagnostic rather than a silent success.
