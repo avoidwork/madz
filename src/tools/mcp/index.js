@@ -440,9 +440,29 @@ export async function mcpImpl(input, options = {}) {
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @returns {Promise<object>} The action-specific result
  */
-export const mcp = tool(mcpImpl, {
-	name: "mcp",
-	description:
-		"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). When auth returns status 'authorization-required', it includes an authorizationUrl that must be echoed to the user so they can complete the flow in their browser. Use action 'status' to derive the auth state for a server (server is required).",
-	schema: McpToolSchema,
-});
+/**
+ * Build the `mcp` tool. The runtime config (mcp servers, adapters, providers)
+ * is passed in as a parameter rather than captured from lexical scope.
+ * @param {object} options - Runtime options.
+ * @param {object} [options.mcpConfig] - The `mcp` config record of named servers.
+ * @param {object[]} [options.mcpAdapters] - The MCPAdapter instances, one per server.
+ * @param {object} [options.mcpProviders] - Map of server name to provider instance.
+ * @returns {import("@langchain/core/tools").Tool} The configured `mcp` tool.
+ */
+export function mcp({ mcpConfig, mcpAdapters, mcpProviders } = {}) {
+	return tool(
+		(input, options = {}) =>
+			mcpImpl(input, {
+				...options,
+				mcpConfig,
+				mcpAdapters,
+				mcpProviders,
+			}),
+		{
+			name: "mcp",
+			description:
+				"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). When auth returns status 'authorization-required', it includes an authorizationUrl that must be echoed to the user so they can complete the flow in their browser. Use action 'status' to derive the auth state for a server (server is required).",
+			schema: McpToolSchema,
+		},
+	);
+}
