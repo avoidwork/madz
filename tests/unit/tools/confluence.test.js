@@ -171,6 +171,25 @@ describe("confluence dc mode", () => {
 		assert.match(calls[0].url, /expand=body\.storage/);
 	});
 
+	it("update sends id and type in the v1 content PUT body", async () => {
+		const { fetch, calls } = stub([res({ body: JSON.stringify({ id: "123", title: "Updated" }) })]);
+		const r = await confluenceImpl(
+			{ action: "update", id: "123", title: "Updated", body: "new body", version: 2 },
+			dcUrl({ fetch }),
+		);
+		assert.strictEqual(r.ok, true);
+		assert.match(calls[0].url, /\/rest\/api\/content\/123$/);
+		assert.strictEqual(calls[0].options.method, "PUT");
+		const sent = JSON.parse(calls[0].options.body);
+		assert.strictEqual(sent.id, "123");
+		assert.strictEqual(sent.type, "page");
+		assert.strictEqual(sent.title, "Updated");
+		assert.deepStrictEqual(sent.body, {
+			storage: { value: "new body", representation: "storage" },
+		});
+		assert.deepStrictEqual(sent.version, { number: 2 });
+	});
+
 	it("create uses the v1 content endpoint with space key", async () => {
 		const { fetch, calls } = stub([res({ body: JSON.stringify({ id: "456", title: "New" }) })]);
 		const r = await confluenceImpl(
@@ -264,6 +283,35 @@ describe("confluence error mapping", () => {
 		const r = await confluenceImpl({ action: "get", id: "123" }, withUrl({ fetch }));
 		assert.strictEqual(r.ok, false);
 		assert.strictEqual(r.status, 401);
+	});
+
+	it("surfaces the server message from a JSON error body", async () => {
+		const { fetch } = stub([
+			res({ status: 400, body: JSON.stringify({ message: "bad request" }) }),
+		]);
+		const r = await confluenceImpl({ action: "update", id: "123" }, withUrl({ fetch }));
+		assert.strictEqual(r.ok, false);
+		assert.strictEqual(r.status, 400);
+		assert.match(r.error, /HTTP 400: bad request/);
+		assert.strictEqual(r.body, JSON.stringify({ message: "bad request" }));
+	});
+
+	it("handles a non-JSON error body defensively", async () => {
+		const { fetch } = stub([res({ status: 400, body: "<html>oops</html>" })]);
+		const r = await confluenceImpl({ action: "update", id: "123" }, withUrl({ fetch }));
+		assert.strictEqual(r.ok, false);
+		assert.strictEqual(r.status, 400);
+		assert.match(r.error, /HTTP 400/);
+		assert.strictEqual(r.body, "<html>oops</html>");
+	});
+
+	it("handles an empty error body defensively", async () => {
+		const { fetch } = stub([res({ status: 400, body: "" })]);
+		const r = await confluenceImpl({ action: "update", id: "123" }, withUrl({ fetch }));
+		assert.strictEqual(r.ok, false);
+		assert.strictEqual(r.status, 400);
+		assert.match(r.error, /HTTP 400/);
+		assert.strictEqual(r.body, "");
 	});
 });
 
