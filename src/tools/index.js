@@ -8,7 +8,7 @@ import { sampling } from "./sampling/index.js";
 import { searchSession } from "./session/index.js";
 import { processTool } from "./process/index.js";
 import { createSkill, skill, skillImpl } from "./skills/index.js";
-import { mcp, mcpImpl } from "./mcp/index.js";
+import { mcp } from "./mcp/index.js";
 import { textToSpeech } from "./tts/index.js";
 import { transcribeAudio } from "./audio/index.js";
 import { searchWeb } from "./web/index.js";
@@ -42,11 +42,9 @@ import { env } from "./env/index.js";
 import { config } from "./config/index.js";
 import { decision } from "./decision/index.js";
 import { poppy, poppyImpl } from "./poppy/index.js";
-import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
-import { createAuthProvider } from "../mcp/authProvider.js";
-import { notifyAuthComplete } from "../mcp/authNotify.js";
+import { createAuthProvider } from "./mcp/authProvider.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -412,7 +410,6 @@ export const TOOLS = {
 	code,
 	config,
 	decision,
-	mcp,
 };
 
 /**
@@ -638,24 +635,7 @@ export async function buildToolConfig(options) {
 
 			case "mcp": {
 				if (!hasAllPerms) continue;
-				// Inject the mcp config, adapters, provider instances, and token
-				// store path into the tool's runtime options so the impl can
-				// enumerate configured servers and their tools, retrieve auth
-				// status / tokens, discover OAuth endpoints, or run the OAuth
-				// lifecycle, on demand, mirroring the `skill` case.
-				const mcpTool = tool(
-					(input, options = {}) =>
-						mcpImpl(input, {
-							...options,
-							mcpConfig: config?.mcp,
-							mcpAdapters,
-							mcpProviders,
-							tokenStorePath: join(config.appPath, "memory", "mcp_auth.json"),
-							onAuthComplete: notifyAuthComplete,
-						}),
-					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
-				);
-				tools.push(mcpTool);
+				tools.push(mcp({ mcpConfig: config?.mcp, mcpAdapters, mcpProviders }));
 				continue;
 			}
 

@@ -1,45 +1,32 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { loadConfig } from "../../config/loader.js";
-import { logger } from "../../shared/logger.js";
-import { readResponseStore } from "../../mcp/authProvider.js";
-import { getPollInFlight, pollForAuthorization } from "../../mcp/authPoll.js";
+import { readResponseStore } from "./authProvider.js";
+import { get as getToken } from "./tokenStore.js";
+import { getPollInFlight, notifyAuthComplete, pollForAuthorization } from "./authPoll.js";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
 
 /**
  * Start polling for the callback's authorization code in the background (the
  * MCP equivalent of Copilot's `pollForToken`). Single-flight per provider, so
- * repeated `auth` calls share one loop and report one result. Failures are
- * logged, never thrown. The outcome (server, `ok`, `error`) is reported to
- * `options.onAuthComplete` on both success and failure.
+ * repeated `auth` calls share one loop. The outcome is reported to the
+ * registered completion handler on both success and failure.
  * @param {object} provider - The OAuth provider instance.
  * @param {object} [options] - Runtime options
  * @param {Function} [options.authFn] - The SDK `auth` function
  * @param {object} [options.pollOptions] - Overrides for `pollForAuthorization`
- * @param {Function} [options.onAuthComplete] - Called with `{ server, ok, error? }` when the poll ends
  * @returns {void}
  */
 function startBackgroundPoll(provider, options = {}) {
 	if (getPollInFlight(provider)) return;
-	const server = provider._serverName;
-	const report = (result) => {
-		try {
-			options.onAuthComplete?.({ server, ...result });
-		} catch (err) {
-			logger.warn(`[mcp] OAuth completion callback failed: ${err.message}`);
-		}
-	};
-	pollForAuthorization(provider, { authFn: options.authFn, ...options.pollOptions })
-		.then((result) => {
-			if (!result.ok) logger.warn(`[mcp] OAuth polling ended: ${result.error}`);
-			report(result);
-		})
-		.catch((err) => {
-			logger.warn(`[mcp] OAuth polling failed: ${err.message}`);
-			report({ ok: false, error: err.message });
-		});
+	pollForAuthorization(provider, { authFn: options.authFn, ...options.pollOptions }).catch(
+		(err) => {
+			notifyAuthComplete({
+				server: provider._serverName,
+				ok: false,
+				error: err?.message || String(err),
+			});
+		},
+	);
 }
 
 /**
@@ -53,13 +40,6 @@ const OAUTH_AUTHORIZATION_SERVER_WELL_KNOWN = "/.well-known/oauth-authorization-
  * @type {string}
  */
 const OIDC_DISCOVERY_WELL_KNOWN = "/.well-known/openid-configuration";
-
-/**
- * Default path to the MCP OAuth token store, keyed by server name.
- * Derived from the immutable application root (`config.appPath`) so it is
- * independent of the process working directory.
- */
-const DEFAULT_TOKEN_STORE = join(loadConfig().appPath, "memory", "mcp_auth.json");
 
 /**
  * Zod schema for the `mcp` tool.
@@ -172,33 +152,12 @@ export async function mcpListImpl(input, options = {}) {
  * The access token value is surfaced only when explicitly requested and is
  * never logged at the structured-log level.
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
- * @param {object} [options] - Runtime options
- * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`)
  * @returns {Promise<object>} A structured report of the server's auth status
  */
-export async function mcpTokensImpl(input, options = {}) {
+export async function mcpTokensImpl(input) {
 	const { server } = input;
-	const tokenStorePath = options.tokenStorePath || DEFAULT_TOKEN_STORE;
 
-	let store = {};
-	try {
-		const data = await readFile(tokenStorePath, "utf-8");
-		store = JSON.parse(data);
-	} catch (err) {
-		// Missing or malformed token store — treat as no tokens, but log so the
-		// failure is not silent.
-		logger.debug(`Failed to read MCP token store ${tokenStorePath}: ${err.message}`);
-		return {
-			server,
-			present: false,
-			valid: false,
-			accessToken: undefined,
-			hasRefreshToken: false,
-			expiresIn: undefined,
-		};
-	}
-
-	const entry = store?.[server];
+	const entry = await getToken(server);
 	if (!entry) {
 		return {
 			server,
@@ -436,7 +395,6 @@ export async function mcpAuthImpl(input, options = {}) {
 	}
 
 	const authorizationUrl = provider.authorizationUrl?.();
-	// Start polling for the callback's code, like `pollForToken` for Copilot.
 	startBackgroundPoll(provider, options);
 	return {
 		server,
@@ -455,7 +413,6 @@ export async function mcpAuthImpl(input, options = {}) {
  * the resulting flow state (`authenticated` | `no-token`).
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @param {object} [options] - Runtime options
- * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`)
  * @returns {Promise<object>} A structured report of the server's auth state
  */
 export async function mcpStatusImpl(input, options = {}) {
@@ -510,9 +467,29 @@ export async function mcpImpl(input, options = {}) {
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @returns {Promise<object>} The action-specific result
  */
-export const mcp = tool(mcpImpl, {
-	name: "mcp",
-	description:
-		"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). When auth returns status 'authorization-required', it includes an authorizationUrl that must be echoed to the user so they can complete the flow in their browser. Use action 'status' to derive the auth state for a server (server is required).",
-	schema: McpToolSchema,
-});
+/**
+ * Build the `mcp` tool. The runtime config (mcp servers, adapters, providers)
+ * is passed in as a parameter rather than captured from lexical scope.
+ * @param {object} options - Runtime options.
+ * @param {object} [options.mcpConfig] - The `mcp` config record of named servers.
+ * @param {object[]} [options.mcpAdapters] - The MCPAdapter instances, one per server.
+ * @param {object} [options.mcpProviders] - Map of server name to provider instance.
+ * @returns {import("@langchain/core/tools").Tool} The configured `mcp` tool.
+ */
+export function mcp({ mcpConfig, mcpAdapters, mcpProviders } = {}) {
+	return tool(
+		(input, options = {}) =>
+			mcpImpl(input, {
+				...options,
+				mcpConfig,
+				mcpAdapters,
+				mcpProviders,
+			}),
+		{
+			name: "mcp",
+			description:
+				"Inspect the configured MCP servers and their auth status. Use action 'list' to enumerate configured servers from the mcp config key and list each server's runtime-discovered tools via the MCP adapter (accepts an optional server name filter). Use action 'tokens' to retrieve the access token and auth status for a single named server from the persisted token store (server is required). Use action 'endpoints' to discover and surface the OAuth endpoints for a server (server is required). Use action 'auth' to run the OAuth lifecycle for a server (server is required). When auth returns status 'authorization-required', it includes an authorizationUrl that must be echoed to the user so they can complete the flow in their browser. Use action 'status' to derive the auth state for a server (server is required).",
+			schema: McpToolSchema,
+		},
+	);
+}

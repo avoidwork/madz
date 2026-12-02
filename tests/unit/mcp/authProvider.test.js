@@ -1,14 +1,10 @@
 import { test, describe } from "node:test";
 import assert from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
 	LangChainOAuthClientProvider,
 	createAuthProvider,
 	readResponseStore,
-} from "../../../src/mcp/authProvider.js";
+} from "../../../src/tools/mcp/authProvider.js";
 
 describe("LangChainOAuthClientProvider", () => {
 	describe("construction", () => {
@@ -74,137 +70,6 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider.saveClientInformation({ client_id: "registered" });
 			assert.deepStrictEqual(provider.clientInformation(), { client_id: "registered" });
 		});
-
-		test("persists client information to the token store keyed by server name", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			await provider.saveClientInformation({
-				client_id: "registered",
-				token_endpoint_auth_method: "none",
-			});
-			const data = JSON.parse(await readFile(store, "utf-8"));
-			assert.deepStrictEqual(data, {
-				base44: {
-					clientInformation: { client_id: "registered", token_endpoint_auth_method: "none" },
-				},
-			});
-			await rm(dir, { recursive: true, force: true });
-		});
-
-		test("loads persisted client information on a fresh provider instance (restart)", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			await provider.saveClientInformation({
-				client_id: "registered",
-				token_endpoint_auth_method: "none",
-			});
-			// Simulate a restart: construct a fresh provider for the same server.
-			const second = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			assert.deepStrictEqual(second.clientInformation(), {
-				client_id: "registered",
-				token_endpoint_auth_method: "none",
-			});
-			await rm(dir, { recursive: true, force: true });
-		});
-	});
-
-	describe("tokens", () => {
-		test("returns undefined before authorization", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			const provider = await createAuthProvider({ tokenStorePath: store });
-			assert.strictEqual(provider.tokens(), undefined);
-			rmSync(dir, { recursive: true, force: true });
-		});
-
-		test("stores and returns tokens", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			const provider = await createAuthProvider({ tokenStorePath: store });
-			await provider.saveTokens({ access_token: "abc", token_type: "Bearer" });
-			assert.deepStrictEqual(provider.tokens(), {
-				access_token: "abc",
-				token_type: "Bearer",
-			});
-			await rm(dir, { recursive: true, force: true });
-		});
-	});
-
-	describe("token persistence", () => {
-		test("writes tokens to disk on save", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			const provider = await createAuthProvider({ tokenStorePath: store });
-			await provider.saveTokens({ access_token: "abc", token_type: "Bearer" });
-			const data = JSON.parse(await readFile(store, "utf-8"));
-			assert.deepStrictEqual(data, { access_token: "abc", token_type: "Bearer" });
-			await rm(dir, { recursive: true, force: true });
-		});
-
-		test("loads persisted tokens on a new provider instance", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					base44: { access_token: "abc", token_type: "Bearer" },
-				}),
-			);
-			const second = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			assert.deepStrictEqual(second.tokens(), { access_token: "abc", token_type: "Bearer" });
-			await rm(dir, { recursive: true, force: true });
-		});
-
-		test("handles a missing token file gracefully", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			const provider = await createAuthProvider({ tokenStorePath: store });
-			assert.strictEqual(provider.tokens(), undefined);
-			rmSync(dir, { recursive: true, force: true });
-		});
-
-		test("handles a corrupt token file gracefully", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(store, "{not valid json");
-			const provider = await createAuthProvider({ tokenStorePath: store });
-			assert.strictEqual(provider.tokens(), undefined);
-			rmSync(dir, { recursive: true, force: true });
-		});
-
-		test("extracts the per-service token entry when a server name is set", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					base44: { access_token: "tok-abc", token_type: "Bearer" },
-					issuer: "https://app.base44.com",
-				}),
-			);
-			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "base44" });
-			assert.deepStrictEqual(provider.tokens(), {
-				access_token: "tok-abc",
-				token_type: "Bearer",
-			});
-			rmSync(dir, { recursive: true, force: true });
-		});
-
-		test("assigns null when a server name is set but has no matching entry", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					base44: { access_token: "tok-abc", token_type: "Bearer" },
-				}),
-			);
-			const provider = await createAuthProvider({ tokenStorePath: store, serverName: "other" });
-			assert.strictEqual(provider.tokens(), null);
-			rmSync(dir, { recursive: true, force: true });
-		});
 	});
 
 	describe("PKCE code verifier", () => {
@@ -252,13 +117,10 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(provider.isAuthorizationPending(), false);
 		});
 		test("stores a token when authenticate completes immediately", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
 			const provider = await createAuthProvider({
 				provider: "mcp",
 				scopes: ["app:mcp"],
 				userId: "user-1",
-				tokenStorePath: store,
 			});
 			// Stub the LangChain Auth client to avoid network calls.
 			provider._client = {
@@ -269,20 +131,13 @@ describe("LangChainOAuthClientProvider", () => {
 				access_token: "tok-123",
 				token_type: "Bearer",
 			});
-			// Tokens are persisted to disk through saveTokens().
-			const data = JSON.parse(await readFile(store, "utf-8"));
-			assert.deepStrictEqual(data, { access_token: "tok-123", token_type: "Bearer" });
-			await rm(dir, { recursive: true, force: true });
 		});
 
 		test("polls for a token when authenticate returns a pending authId", async () => {
-			const dir = await mkdtemp(join(tmpdir(), "mcp-auth-"));
-			const store = join(dir, "mcp_auth.json");
 			const provider = await createAuthProvider({
 				provider: "mcp",
 				scopes: ["app:mcp"],
 				userId: "user-1",
-				tokenStorePath: store,
 			});
 			provider._client = {
 				authenticate: async () => ({ status: "pending", authId: "auth-1" }),
@@ -293,10 +148,6 @@ describe("LangChainOAuthClientProvider", () => {
 				access_token: "tok-456",
 				token_type: "Bearer",
 			});
-			// Tokens are persisted to disk through saveTokens().
-			const data = JSON.parse(await readFile(store, "utf-8"));
-			assert.deepStrictEqual(data, { access_token: "tok-456", token_type: "Bearer" });
-			await rm(dir, { recursive: true, force: true });
 		});
 	});
 

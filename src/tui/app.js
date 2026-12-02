@@ -24,8 +24,23 @@ import { buildLayout, extractSelection, mapCoordToChar } from "./selectionLayout
 import clipboardy from "clipboardy";
 import { findLinkAt } from "./linkHit.js";
 import { openUrl } from "./openUrl.js";
-import { setAuthCompleteHandler } from "../mcp/authNotify.js";
 import { isPrintableKey, routeNavKey, isMouseEnabled, shouldHandleClick } from "./selectMode.js";
+
+/**
+ * Show an MCP OAuth authorization outcome as a system message, mirroring the
+ * Copilot messages emitted by `startAuthPoll`.
+ *
+ * @param {{addMessage: Function}|null|undefined} conversationArea - The conversation area handle
+ * @param {{server: string, ok: boolean, error?: string}} result - The poll outcome
+ * @returns {void}
+ */
+export function handleMcpAuthComplete(conversationArea, result) {
+	if (!conversationArea) return;
+	const content = result.ok
+		? `MCP server '${result.server}' authenticated.`
+		: `MCP server '${result.server}' authentication failed: ${result.error || "unknown error"}.`;
+	conversationArea.addMessage({ role: "system", content });
+}
 
 /**
  * Change the process working directory, guarding against an invalid target.
@@ -43,22 +58,6 @@ export function safeChdir(target) {
 	} catch (err) {
 		logger.error(`[tui] failed to change cwd to ${target}: ${err.message}`);
 	}
-}
-
-/**
- * Show an MCP OAuth authorization outcome as a system message, mirroring the
- * Copilot messages emitted by `startAuthPoll`.
- *
- * @param {{addMessage: Function}|null|undefined} conversationArea - The conversation area handle
- * @param {{server: string, ok: boolean, error?: string}} result - The poll outcome
- * @returns {void}
- */
-export function handleMcpAuthComplete(conversationArea, result) {
-	if (!conversationArea) return;
-	const content = result.ok
-		? `MCP server '${result.server}' authenticated.`
-		: `MCP server '${result.server}' authentication failed: ${result.error || "unknown error"}.`;
-	conversationArea.addMessage({ role: "system", content });
 }
 
 /**
@@ -361,19 +360,31 @@ function App({
 		};
 	}, [activeProvider, config, startAuthPoll]);
 
+	// Surface MCP browser-OAuth completion. Registered once and cleared only on
+	// unmount, like the Copilot poll above.
+	useEffect(() => {
+		import("../tools/mcp/authPoll.js")
+			.then(({ setAuthCompleteHandler }) => {
+				setAuthCompleteHandler((result) =>
+					handleMcpAuthComplete(conversationAreaRef.current, result),
+				);
+			})
+			.catch((err) => {
+				logger.error("Failed to register MCP auth completion handler", err);
+			});
+		return () => {
+			import("../tools/mcp/authPoll.js")
+				.then(({ setAuthCompleteHandler }) => setAuthCompleteHandler(null))
+				.catch((err) => {
+					logger.error("Failed to unregister MCP auth completion handler", err);
+				});
+		};
+	}, []);
+
 	// Cancel the background auth poll only on unmount — not on re-render.
 	useEffect(() => {
 		return () => {
 			authPollCancelRef.current?.();
-		};
-	}, []);
-
-	// Surface MCP browser-OAuth completion. Registered once and cleared only on
-	// unmount, like the Copilot poll above.
-	useEffect(() => {
-		setAuthCompleteHandler((result) => handleMcpAuthComplete(conversationAreaRef.current, result));
-		return () => {
-			setAuthCompleteHandler(null);
 		};
 	}, []);
 

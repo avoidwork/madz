@@ -78,7 +78,10 @@ describe("embedder audit fixes", () => {
 			return {
 				ok: true,
 				json: async () => ({
-					data: body.input.map((_, i) => ({ index: i, embedding: new Array(384).fill(0.1) })),
+					data: body.input.map((_, i) => ({
+						index: i,
+						embedding: Array.from({ length: 384 }, () => 0.1),
+					})),
 				}),
 			};
 		};

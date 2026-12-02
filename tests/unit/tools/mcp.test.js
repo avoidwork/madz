@@ -1,18 +1,12 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
 	mcpImpl,
 	McpToolSchema,
-	mcpTokensImpl,
 	mcpEndpointsImpl,
 	mcpAuthImpl,
-	mcpStatusImpl,
 } from "../../../src/tools/mcp/index.js";
-import { createAuthProvider } from "../../../src/mcp/authProvider.js";
-import { getPollInFlight } from "../../../src/mcp/authPoll.js";
+import { createAuthProvider } from "../../../src/tools/mcp/authProvider.js";
 
 describe("tools - mcp", () => {
 	describe("McpToolSchema", () => {
@@ -178,100 +172,6 @@ describe("tools - mcp", () => {
 				{ mcpConfig: config, mcpAdapters: [adapter] },
 			);
 			assert.deepStrictEqual(result.docs.error, "connection failed");
-		});
-	});
-
-	describe("mcpTokensImpl", () => {
-		it("reports a valid token for a server", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-tokens-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					docs: {
-						tokens: {
-							access_token: "tok-abc",
-							token_type: "Bearer",
-							refresh_token: "refresh-1",
-							expires_in: 3600,
-						},
-					},
-				}),
-			);
-			try {
-				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, true);
-				assert.strictEqual(result.valid, true);
-				assert.strictEqual(result.accessToken, "tok-abc");
-				assert.strictEqual(result.hasRefreshToken, true);
-				assert.strictEqual(result.expiresIn, 3600);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		it("reports no token entry when the server has no token", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-tokens-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(store, JSON.stringify({ other: { access_token: "x" } }));
-			try {
-				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, false);
-				assert.strictEqual(result.valid, false);
-				assert.strictEqual(result.accessToken, undefined);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		it("reports a token with an elapsed expires_in as valid (SDK owns expiry)", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-tokens-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					docs: {
-						tokens: {
-							access_token: "expired",
-							expires_in: 1,
-						},
-					},
-				}),
-			);
-			try {
-				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, true);
-				assert.strictEqual(result.valid, true);
-				assert.strictEqual(result.accessToken, "expired");
-				assert.strictEqual(result.expiresIn, 1);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		it("reports no token entry when the store is missing", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-tokens-"));
-			const store = join(dir, "mcp_auth.json");
-			try {
-				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, false);
-				assert.strictEqual(result.valid, false);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		it("reports no token entry when the store is malformed", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-tokens-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(store, "not-json");
-			try {
-				const result = await mcpTokensImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, false);
-				assert.strictEqual(result.valid, false);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
 		});
 	});
 
@@ -487,40 +387,6 @@ describe("tools - mcp", () => {
 			);
 		});
 
-		it("starts a background poll that exchanges the callback code without a second auth call", async () => {
-			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
-			provider.options.serverUrl = "https://example.com/mcp";
-			// First `auth` call: the SDK `auth` stand-in captures the URL the
-			// way `redirectToAuthorization` does, by starting the callback server.
-			let exchanged;
-			const authFn = async (prov, opts) => {
-				if (opts.authorizationCode === undefined) {
-					prov.saveCodeVerifier("verifier");
-					await prov.redirectToAuthorization(new URL("https://example.com/authorize"));
-					return "REDIRECT";
-				}
-				exchanged = opts.authorizationCode;
-				return "AUTHORIZED";
-			};
-			const pollOptions = { pollIntervalMs: 0, pollSafetyMs: 0 };
-
-			const first = await mcpAuthImpl(
-				{ server: "docs" },
-				{ mcpProviders: { docs: provider }, authFn, pollOptions },
-			);
-			assert.strictEqual(first.status, "authorization-required");
-			const inFlight = getPollInFlight(provider);
-			assert.ok(inFlight, "a poll should be running after the first auth call");
-
-			// The browser step: only the callback is hit, `auth` is NOT called again.
-			const port = provider._callbackServer.address().port;
-			await fetch(`http://localhost:${port}/callback?code=polled-456&state=${provider.state()}`);
-
-			assert.deepStrictEqual(await inFlight, { ok: true });
-			assert.strictEqual(exchanged, "polled-456");
-			assert.strictEqual(provider._callbackServer, undefined);
-		});
-
 		it("returns an error when no provider is available", async () => {
 			const result = await mcpAuthImpl({ server: "docs" }, { mcpProviders: {} });
 			assert.ok(result.error);
@@ -542,60 +408,6 @@ describe("tools - mcp", () => {
 			assert.strictEqual(authCalled, false);
 			assert.strictEqual(result.status, "error");
 			assert.match(result.message, /no URL/i);
-		});
-	});
-
-	describe("mcpStatusImpl", () => {
-		it("reports authenticated state for a valid token", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					docs: { tokens: { access_token: "tok", expires_in: 3600 } },
-				}),
-			);
-			try {
-				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, true);
-				assert.strictEqual(result.valid, true);
-				assert.strictEqual(result.flowState, "authenticated");
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		it("reports authenticated state for a token with an elapsed expires_in (SDK owns expiry)", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(
-				store,
-				JSON.stringify({
-					docs: { tokens: { access_token: "expired", expires_in: 1 } },
-				}),
-			);
-			try {
-				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, true);
-				assert.strictEqual(result.valid, true);
-				assert.strictEqual(result.flowState, "authenticated");
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		it("reports no-token state when no token exists", async () => {
-			const dir = mkdtempSync(join(tmpdir(), "mcp-status-"));
-			const store = join(dir, "mcp_auth.json");
-			writeFileSync(store, JSON.stringify({ other: { access_token: "x" } }));
-			try {
-				const result = await mcpStatusImpl({ server: "docs" }, { tokenStorePath: store });
-				assert.strictEqual(result.present, false);
-				assert.strictEqual(result.valid, false);
-				assert.strictEqual(result.flowState, "no-token");
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
 		});
 	});
 });

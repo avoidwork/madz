@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
 import { readResponseStore } from "./authProvider.js";
-import { logger } from "../shared/logger.js";
+import { logger } from "../../shared/logger.js";
 
 /**
  * Polling interval (ms). Mirrors `copilotAuth.js`'s default device-flow
@@ -16,6 +16,46 @@ const POLL_INTERVAL_MS = 5_000;
  * @type {number}
  */
 const POLL_SAFETY_MS = 5_000;
+
+/**
+ * Maximum number of polling attempts before giving up. Mirrors
+ * `copilotAuth.js`'s `MAX_POLL_ATTEMPTS`.
+ * @type {number}
+ */
+const MAX_POLL_ATTEMPTS = 120;
+
+/**
+ * Handler invoked when an MCP OAuth authorization poll finishes. `null` when
+ * no handler is registered (e.g. no TUI). Mirrors `setAuthRequiredHandler` in
+ * `copilotAuth.js`.
+ * @type {Function|null}
+ */
+let authCompleteHandler = null;
+
+/**
+ * Register the handler invoked when an MCP authorization poll completes. Pass
+ * `null` to clear. The handler surfaces the outcome to the user.
+ * @param {Function|null} handler - The handler, or null to clear
+ * @returns {void}
+ */
+export function setAuthCompleteHandler(handler) {
+	authCompleteHandler = handler;
+}
+
+/**
+ * Report an MCP authorization outcome to the registered handler. A failing
+ * handler is logged and never propagates.
+ * @param {{server: string, ok: boolean, error?: string}} result - The outcome
+ * @returns {void}
+ */
+export function notifyAuthComplete(result) {
+	if (!authCompleteHandler) return;
+	try {
+		authCompleteHandler(result);
+	} catch (err) {
+		logger.warn(`[mcp] OAuth completion handler failed: ${err?.message || err}`);
+	}
+}
 
 /**
  * In-flight polls keyed by provider instance (single-flight), mirroring
@@ -42,12 +82,15 @@ export function getPollInFlight(provider) {
  *
  * Single-flight per provider: concurrent calls share one loop. The loop ends
  * when tokens are persisted, the exchange fails, or the callback server is no
- * longer running (it stops itself after the provider's callback timeout).
+ * longer running (it stops itself after the provider's callback timeout). The
+ * outcome is reported to the registered completion handler on both success and
+ * failure.
  * @param {object} provider - The OAuth provider instance.
  * @param {object} [opts] - Options
  * @param {Function} [opts.authFn] - The SDK `auth` function (defaults to the SDK's `auth`).
  * @param {number} [opts.pollIntervalMs] - Polling interval (default 5000).
  * @param {number} [opts.pollSafetyMs] - Safety margin added to each sleep (default 5000).
+ * @param {number} [opts.maxAttempts] - Maximum polling attempts (default 120).
  * @returns {Promise<{ok: boolean, error?: string}>} The result.
  */
 export function pollForAuthorization(provider, opts = {}) {
@@ -68,12 +111,14 @@ async function runPoll(provider, opts) {
 	const authFn = opts.authFn || sdkAuth;
 	const interval = opts.pollIntervalMs ?? POLL_INTERVAL_MS;
 	const safety = opts.pollSafetyMs ?? POLL_SAFETY_MS;
+	const maxAttempts = opts.maxAttempts ?? MAX_POLL_ATTEMPTS;
+	let attempts = 0;
 
-	while (true) {
+	while (attempts < maxAttempts) {
 		// The callback server stops itself on timeout (or after a completed
 		// exchange), which ends the flow.
 		if (!provider._callbackServer) {
-			return { ok: false, error: "Authorization timed out or was cancelled" };
+			return finish(provider, { ok: false, error: "Authorization timed out or was cancelled" });
 		}
 
 		const entry = readResponseStore();
@@ -85,15 +130,14 @@ async function runPoll(provider, opts) {
 				});
 				if (result === "AUTHORIZED") {
 					await provider._stopCallbackServer?.();
-					logger.info(
-						{ server: provider._serverName },
-						"[mcp] Authorization code exchanged and tokens persisted.",
-					);
-					return { ok: true };
+					return finish(provider, { ok: true });
 				}
-				return { ok: false, error: "The authorization code could not be exchanged for tokens" };
+				return finish(provider, {
+					ok: false,
+					error: "The authorization code could not be exchanged for tokens",
+				});
 			} catch (err) {
-				return { ok: false, error: err?.message || String(err) };
+				return finish(provider, { ok: false, error: err?.message || String(err) });
 			}
 		}
 
@@ -102,7 +146,21 @@ async function runPoll(provider, opts) {
 		if (entry?.error) {
 			logger.debug(`[mcp] OAuth callback rejected: ${entry.error}`);
 		}
+		attempts += 1;
 		// unref'd so a pending poll never keeps the process alive.
 		await sleep(interval + safety, undefined, { ref: false });
 	}
+
+	return finish(provider, { ok: false, error: "Polling timed out" });
+}
+
+/**
+ * Report a poll outcome to the registered completion handler and return it.
+ * @param {object} provider - The OAuth provider instance.
+ * @param {{ok: boolean, error?: string}} result - The outcome.
+ * @returns {{ok: boolean, error?: string}} The outcome.
+ */
+function finish(provider, result) {
+	notifyAuthComplete({ server: provider._serverName, ...result });
+	return result;
 }

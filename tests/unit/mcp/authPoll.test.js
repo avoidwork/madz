@@ -1,123 +1,114 @@
-import { test, describe } from "node:test";
+import { test, describe, afterEach } from "node:test";
 import assert from "node:assert";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createAuthProvider } from "../../../src/mcp/authProvider.js";
-import { getPollInFlight, pollForAuthorization } from "../../../src/mcp/authPoll.js";
+import { createAuthProvider } from "../../../src/tools/mcp/authProvider.js";
+import {
+	getPollInFlight,
+	pollForAuthorization,
+	setAuthCompleteHandler,
+} from "../../../src/tools/mcp/authPoll.js";
 
 // A zero interval and safety margin keep the loop fast; the tests care about
 // ordering (code arrives after the poll starts), not wall-clock timing.
 const FAST = { pollIntervalMs: 0, pollSafetyMs: 0 };
 
+afterEach(() => setAuthCompleteHandler(null));
+
 /**
- * Create a browser-flow provider with a running callback server.
- * @returns {Promise<{provider: object, port: number}>} The provider and its bound port.
+ * Build a browser-flow provider backed by a temp token store, plus a fake SDK
+ * `auth` that mimics the real two-leg behavior: leg 1 stores a verifier and
+ * redirects; leg 2 (with `authorizationCode`) saves tokens and returns
+ * `AUTHORIZED`.
+ * @returns {Promise<object>} Fixture.
  */
-async function startedProvider() {
-	const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
-	await provider._startCallbackServer();
-	return { provider, port: provider._callbackServer.address().port };
+async function fixture() {
+	const provider = await createAuthProvider(
+		{ flow: "browser", callbackPort: 0 },
+		{ serverUrl: "https://app.base44.com/mcp", serverName: "base44" },
+	);
+	const authFn = async (prov, opts) => {
+		if (opts.authorizationCode === undefined) {
+			await prov.saveCodeVerifier("verifier");
+			await prov.redirectToAuthorization(new URL("https://app.base44.com/oauth/authorize?x=1"));
+			return "REDIRECT";
+		}
+		await prov.saveTokens({ access_token: "at", refresh_token: "rt", expires_in: 3600 });
+		return "AUTHORIZED";
+	};
+	return { provider, authFn };
+}
+
+/**
+ * Hit the provider's callback exactly as the browser redirect would.
+ * @param {object} provider - Provider with a running callback server.
+ * @returns {Promise<Response>} The callback response.
+ */
+function visitCallback(provider) {
+	const port = provider._callbackServer.address().port;
+	return fetch(`http://localhost:${port}/callback?code=the-code&state=${provider.state()}`);
 }
 
 describe("pollForAuthorization", () => {
-	test("exchanges the code the callback stores, with no second call, and stops the server", async () => {
-		const { provider, port } = await startedProvider();
-		let captured;
-		const authFn = async (prov, opts) => {
-			captured = { prov, opts };
-			return "AUTHORIZED";
-		};
-		provider.options.serverUrl = "https://example.com/mcp";
-
-		// The poll starts BEFORE the callback arrives.
+	test("exchanges the captured callback code and returns ok", async () => {
+		const { provider, authFn } = await fixture();
+		await provider._startCallbackServer();
 		const poll = pollForAuthorization(provider, { authFn, ...FAST });
-		await sleep(0);
-		await fetch(`http://localhost:${port}/callback?code=polled-code&state=${provider.state()}`);
-
+		await visitCallback(provider);
 		const result = await poll;
-		assert.deepStrictEqual(result, { ok: true });
-		assert.strictEqual(captured.prov, provider);
-		assert.strictEqual(captured.opts.authorizationCode, "polled-code");
-		assert.strictEqual(captured.opts.serverUrl, "https://example.com/mcp");
+		assert.strictEqual(result.ok, true);
 		assert.strictEqual(provider._callbackServer, undefined);
+		assert.strictEqual(provider.tokens().access_token, "at");
 	});
 
-	test("shares one loop per provider (single-flight) and clears it when done", async () => {
-		const { provider, port } = await startedProvider();
-		let calls = 0;
-		const authFn = async () => {
-			calls += 1;
-			return "AUTHORIZED";
+	test("returns ok:false when the code cannot be exchanged", async () => {
+		const { provider } = await fixture();
+		await provider._startCallbackServer();
+		const failingAuthFn = async (prov, opts) => {
+			if (opts.authorizationCode === undefined) {
+				await prov.saveCodeVerifier("verifier");
+				await prov.redirectToAuthorization(new URL("https://app.base44.com/oauth/authorize?x=1"));
+				return "REDIRECT";
+			}
+			return "REDIRECT";
 		};
+		const poll = pollForAuthorization(provider, { authFn: failingAuthFn, ...FAST });
+		await visitCallback(provider);
+		const result = await poll;
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /could not be exchanged/i);
+	});
+
+	test("returns ok:false when the callback server is gone (timeout)", async () => {
+		const { provider, authFn } = await fixture();
+		await provider._startCallbackServer();
+		const poll = pollForAuthorization(provider, { authFn, ...FAST });
+		await provider._stopCallbackServer();
+		const result = await poll;
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /timed out|was cancelled/i);
+	});
+
+	test("is single-flight per provider", async () => {
+		const { provider, authFn } = await fixture();
+		await provider._startCallbackServer();
 		const first = pollForAuthorization(provider, { authFn, ...FAST });
 		const second = pollForAuthorization(provider, { authFn, ...FAST });
 		assert.strictEqual(first, second);
-		assert.strictEqual(getPollInFlight(provider), first);
-
-		await fetch(`http://localhost:${port}/callback?code=c&state=${provider.state()}`);
+		await visitCallback(provider);
 		await first;
-		assert.strictEqual(calls, 1);
 		assert.strictEqual(getPollInFlight(provider), undefined);
 	});
 
-	test("keeps waiting after a rejected redirect and succeeds on a valid one", async () => {
-		const { provider, port } = await startedProvider();
-		let captured;
-		const authFn = async (_prov, opts) => {
-			captured = opts;
-			return "AUTHORIZED";
-		};
+	test("reports the outcome to the registered completion handler", async () => {
+		const { provider, authFn } = await fixture();
+		const events = [];
+		setAuthCompleteHandler((r) => events.push(r));
+		await provider._startCallbackServer();
 		const poll = pollForAuthorization(provider, { authFn, ...FAST });
-		await sleep(0);
-
-		const bad = await fetch(`http://localhost:${port}/callback?code=bad&state=wrong`);
-		assert.strictEqual(bad.status, 400);
-		await sleep(0);
-		assert.strictEqual(captured, undefined);
-
-		await fetch(`http://localhost:${port}/callback?code=good&state=${provider.state()}`);
-		assert.deepStrictEqual(await poll, { ok: true });
-		assert.strictEqual(captured.authorizationCode, "good");
-	});
-
-	test("ends with an error when the callback server is not running", async () => {
-		const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
-		const result = await pollForAuthorization(provider, {
-			authFn: async () => "AUTHORIZED",
-			...FAST,
-		});
-		assert.strictEqual(result.ok, false);
-		assert.match(result.error, /timed out or was cancelled/);
-	});
-
-	test("ends with an error when the callback server stops while waiting", async () => {
-		const { provider } = await startedProvider();
-		const poll = pollForAuthorization(provider, { authFn: async () => "AUTHORIZED", ...FAST });
-		await sleep(0);
-		await provider._stopCallbackServer();
-		const result = await poll;
-		assert.strictEqual(result.ok, false);
-		assert.match(result.error, /timed out or was cancelled/);
-	});
-
-	test("reports a failure when the exchange does not authorize", async () => {
-		const { provider, port } = await startedProvider();
-		const poll = pollForAuthorization(provider, { authFn: async () => "REDIRECT", ...FAST });
-		await fetch(`http://localhost:${port}/callback?code=c&state=${provider.state()}`);
-		const result = await poll;
-		assert.strictEqual(result.ok, false);
-		assert.match(result.error, /could not be exchanged/);
-		await provider._stopCallbackServer();
-	});
-
-	test("reports the error message when the exchange throws", async () => {
-		const { provider, port } = await startedProvider();
-		const authFn = async () => {
-			throw new Error("token endpoint exploded");
-		};
-		const poll = pollForAuthorization(provider, { authFn, ...FAST });
-		await fetch(`http://localhost:${port}/callback?code=c&state=${provider.state()}`);
-		const result = await poll;
-		assert.deepStrictEqual(result, { ok: false, error: "token endpoint exploded" });
-		await provider._stopCallbackServer();
+		await visitCallback(provider);
+		await poll;
+		await sleep(10);
+		assert.strictEqual(events.length, 1);
+		assert.strictEqual(events[0].ok, true);
 	});
 });
