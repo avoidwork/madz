@@ -85,7 +85,7 @@ function buildRequest(input, baseUrl, api) {
 		}
 		case "update": {
 			if (api === "dc") {
-				const body = {};
+				const body = { id: String(input.id), type: "page" };
 				if (input.title !== undefined) body.title = input.title;
 				if (input.body !== undefined) {
 					body.body = { storage: { value: input.body, representation: "storage" } };
@@ -213,7 +213,7 @@ function isLoginRedirect(result, body) {
  * @param {object} input - Raw tool input (validated against `ConfluenceInputSchema`)
  * @param {object} [options] - Runtime options: `policy` (server-side confluence config),
  *   `fetch`, `sleep` (test seams)
- * @returns {Promise<{ ok: boolean, status?: number, data?: unknown, error?: string, action?: string }>}
+ * @returns {Promise<{ ok: boolean, status?: number, data?: unknown, error?: string, body?: string, action?: string }>}
  */
 export async function confluenceImpl(input = {}, options = {}) {
 	const validated = ConfluenceInputSchema.safeParse(input);
@@ -253,7 +253,22 @@ export async function confluenceImpl(input = {}, options = {}) {
 	});
 
 	if (!result.ok) {
-		return { ok: false, status: result.status, error: result.error, action };
+		let detail;
+		try {
+			const parsed = result.body ? JSON.parse(result.body) : undefined;
+			if (parsed && typeof parsed === "object" && typeof parsed.message === "string") {
+				detail = parsed.message;
+			}
+		} catch (_err) {
+			// Non-JSON or malformed body: fall back to the bare status error.
+		}
+		return {
+			ok: false,
+			status: result.status,
+			error: detail ? `${result.error}: ${detail}` : result.error,
+			body: result.body,
+			action,
+		};
 	}
 
 	let data;
