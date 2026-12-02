@@ -45,8 +45,7 @@ import { poppy, poppyImpl } from "./poppy/index.js";
 import { join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
-import { createAuthProvider } from "../mcp/authProvider.js";
-import { notifyAuthComplete } from "../mcp/authNotify.js";
+import { createAuthProvider } from "./mcp/authProvider.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -651,7 +650,6 @@ export async function buildToolConfig(options) {
 							mcpAdapters,
 							mcpProviders,
 							tokenStorePath: join(config.appPath, "memory", "mcp_auth.json"),
-							onAuthComplete: notifyAuthComplete,
 						}),
 					{ name: "mcp", description: TOOLS.mcp.description, schema: TOOLS.mcp.schema },
 				);

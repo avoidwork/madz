@@ -8,7 +8,7 @@ import {
 	LangChainOAuthClientProvider,
 	createAuthProvider,
 	readResponseStore,
-} from "../../../src/mcp/authProvider.js";
+} from "../../../src/tools/mcp/authProvider.js";
 
 describe("LangChainOAuthClientProvider", () => {
 	describe("construction", () => {

@@ -2,7 +2,7 @@ import { describe, it, mock } from "node:test";
 import assert from "node:assert";
 import { MCPAdapter } from "@langchain/mcp-adapters";
 import { buildToolConfig } from "../../src/tools/index.js";
-import { LangChainOAuthClientProvider } from "../../src/mcp/authProvider.js";
+import { LangChainOAuthClientProvider } from "../../src/tools/mcp/authProvider.js";
 
 /**
  * Integration tests for OAuth2 auth fields on MCP server configs.

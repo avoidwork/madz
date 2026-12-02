@@ -5,7 +5,7 @@ import {
 	LangChainOAuthClientProvider,
 	createAuthProvider,
 	readResponseStore,
-} from "../../../src/mcp/authProvider.js";
+} from "../../../src/tools/mcp/authProvider.js";
 
 /**
  * Integration tests for the browser-based OAuth2 flow with a container/host

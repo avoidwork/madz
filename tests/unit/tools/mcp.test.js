@@ -11,8 +11,7 @@ import {
 	mcpAuthImpl,
 	mcpStatusImpl,
 } from "../../../src/tools/mcp/index.js";
-import { createAuthProvider } from "../../../src/mcp/authProvider.js";
-import { getPollInFlight } from "../../../src/mcp/authPoll.js";
+import { createAuthProvider } from "../../../src/tools/mcp/authProvider.js";
 
 describe("tools - mcp", () => {
 	describe("McpToolSchema", () => {
@@ -485,40 +484,6 @@ describe("tools - mcp", () => {
 				result.authorizationUrl,
 				"https://example.com/authorize?client_id=client&code_challenge=abc",
 			);
-		});
-
-		it("starts a background poll that exchanges the callback code without a second auth call", async () => {
-			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
-			provider.options.serverUrl = "https://example.com/mcp";
-			// First `auth` call: the SDK `auth` stand-in captures the URL the
-			// way `redirectToAuthorization` does, by starting the callback server.
-			let exchanged;
-			const authFn = async (prov, opts) => {
-				if (opts.authorizationCode === undefined) {
-					prov.saveCodeVerifier("verifier");
-					await prov.redirectToAuthorization(new URL("https://example.com/authorize"));
-					return "REDIRECT";
-				}
-				exchanged = opts.authorizationCode;
-				return "AUTHORIZED";
-			};
-			const pollOptions = { pollIntervalMs: 0, pollSafetyMs: 0 };
-
-			const first = await mcpAuthImpl(
-				{ server: "docs" },
-				{ mcpProviders: { docs: provider }, authFn, pollOptions },
-			);
-			assert.strictEqual(first.status, "authorization-required");
-			const inFlight = getPollInFlight(provider);
-			assert.ok(inFlight, "a poll should be running after the first auth call");
-
-			// The browser step: only the callback is hit, `auth` is NOT called again.
-			const port = provider._callbackServer.address().port;
-			await fetch(`http://localhost:${port}/callback?code=polled-456&state=${provider.state()}`);
-
-			assert.deepStrictEqual(await inFlight, { ok: true });
-			assert.strictEqual(exchanged, "polled-456");
-			assert.strictEqual(provider._callbackServer, undefined);
 		});
 
 		it("returns an error when no provider is available", async () => {
