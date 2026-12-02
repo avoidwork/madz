@@ -45,6 +45,7 @@ import { poppy, poppyImpl } from "./poppy/index.js";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
 import { createAuthProvider } from "./mcp/authProvider.js";
+import { normalizeHeaders } from "./mcp/headers.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -661,6 +662,15 @@ export async function buildToolConfig(options) {
 				// fields (e.g. `agents`). Strip those before constructing the
 				// adapter, keeping only the transport connection params.
 				const { agents: _agents, ...connection } = serverConfig;
+				// Normalize env-var-derived header names (underscore-to-hyphen)
+				// and validate them as RFC 7230 tokens before passing them to the
+				// adapter, so custom headers configured via
+				// `MCP_<SERVER>_HEADERS_<HEADER>` are sent with the correct HTTP
+				// header name. YAML-configured hyphenated headers pass through
+				// unchanged.
+				if (connection.headers) {
+					connection.headers = normalizeHeaders(connection.headers);
+				}
 				// Construct the built-in OAuth client provider from the typed
 				// `authProvider` config so an OAuth2-protected remote MCP server
 				// can be configured without hand-writing a provider object. The
