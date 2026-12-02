@@ -166,8 +166,8 @@ export async function mcpListImpl(input, options = {}) {
  * Retrieve the access token and auth status for a single named MCP server.
  * Reads the persisted token store (`memory/mcp_auth.json`) keyed by server
  * name and reports whether a token entry exists, whether the access token is
- * present and valid (not expired), the access token value, whether a refresh
- * token is present, and the `expires_at`/`expires_in` when available.
+ * present and valid, the access token value, whether a refresh token is
+ * present, and the SDK `expires_in` when available.
  *
  * The access token value is surfaced only when explicitly requested and is
  * never logged at the structured-log level.
@@ -194,7 +194,6 @@ export async function mcpTokensImpl(input, options = {}) {
 			valid: false,
 			accessToken: undefined,
 			hasRefreshToken: false,
-			expiresAt: undefined,
 			expiresIn: undefined,
 		};
 	}
@@ -207,25 +206,21 @@ export async function mcpTokensImpl(input, options = {}) {
 			valid: false,
 			accessToken: undefined,
 			hasRefreshToken: false,
-			expiresAt: undefined,
 			expiresIn: undefined,
 		};
 	}
 
-	const accessToken = entry.access_token;
-	const hasRefreshToken = Boolean(entry.refresh_token);
-	const expiresAt = entry.expires_at;
-	const expiresIn = entry.expires_in;
+	// The provider writes `{ [server]: { tokens, clientInformation } }`, so the
+	// token fields live under `entry.tokens`. Read them from there.
+	const tokens = entry.tokens ?? entry;
+	const accessToken = tokens.access_token;
+	const hasRefreshToken = Boolean(tokens.refresh_token);
+	const expiresIn = tokens.expires_in;
 
-	// Mirror `authProvider._isExpired`: use `expires_at` (epoch seconds) or
-	// `expires_in` (seconds from `issued_at`) when present. When neither is
-	// available the token is treated as not expired.
-	let valid = Boolean(accessToken);
-	if (valid && expiresAt) {
-		valid = Date.now() / 1000 < expiresAt;
-	} else if (valid && expiresIn) {
-		valid = Date.now() / 1000 < (entry.issued_at ?? 0) + expiresIn;
-	}
+	// Validity is derived from the presence of an access token. The SDK is the
+	// source of truth for the OAuth lifecycle; madz does not apply its own
+	// expiry adjustment.
+	const valid = Boolean(accessToken);
 
 	return {
 		server,
@@ -233,7 +228,6 @@ export async function mcpTokensImpl(input, options = {}) {
 		valid,
 		accessToken,
 		hasRefreshToken,
-		expiresAt,
 		expiresIn,
 	};
 }
@@ -348,13 +342,12 @@ function isHttpUrl(value) {
 /**
  * Orchestrate the OAuth lifecycle for a single named MCP server.
  *
- * Checks the token store, refreshes an expired token via the provider's
- * `refreshTokens`, and runs the SDK's OAuth lifecycle only when no valid token
- * remains. The SDK performs discovery, dynamic client registration, and PKCE,
- * then hands the fully-built authorization URL to the provider's
- * `redirectToAuthorization`, which captures it so it can be surfaced to the
- * user. Reuses the SDK's `auth` primitive rather than reimplementing the
- * OAuth lifecycle.
+ * Runs the SDK's OAuth lifecycle, which performs discovery, dynamic client
+ * registration, and PKCE, then hands the fully-built authorization URL to the
+ * provider's `redirectToAuthorization`, which captures it so it can be
+ * surfaced to the user. Reuses the SDK's `auth` primitive rather than
+ * reimplementing the OAuth lifecycle. The SDK handles token refresh on a 401;
+ * madz does not perform its own refresh.
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @param {object} [options] - Runtime options
  * @param {object} [options.mcpProviders] - Map of server name to provider instance
@@ -368,20 +361,6 @@ export async function mcpAuthImpl(input, options = {}) {
 	const provider = providers[server];
 	if (!provider) {
 		return { server, error: `No OAuth provider is available for MCP server '${server}'.` };
-	}
-
-	// Check the token store. If a valid token exists, no flow is needed.
-	const tokens = provider.tokens?.();
-	if (tokens?.access_token && !provider._isExpired?.()) {
-		return { server, status: "authenticated", message: "A valid access token already exists." };
-	}
-
-	// Refresh an expired token when a refresh token is present.
-	if (tokens?.refresh_token && provider._isExpired?.()) {
-		const refreshed = await provider.refreshTokens();
-		if (refreshed) {
-			return { server, status: "authenticated", message: "Refreshed the expired access token." };
-		}
 	}
 
 	// A flow may already be pending from a prior `auth` call. When the user has
@@ -473,7 +452,7 @@ export async function mcpAuthImpl(input, options = {}) {
  * token store, reusing the `tokens` logic.
  *
  * Reports whether a token entry exists, whether the access token is valid, and
- * the resulting flow state (`authenticated` | `expired` | `no-token`).
+ * the resulting flow state (`authenticated` | `no-token`).
  * @param {z.infer<typeof McpToolSchema>} input - The tool input
  * @param {object} [options] - Runtime options
  * @param {string} [options.tokenStorePath] - Path to the token store file (default: `memory/mcp_auth.json`)
@@ -486,10 +465,8 @@ export async function mcpStatusImpl(input, options = {}) {
 	let flowState;
 	if (!report.present) {
 		flowState = "no-token";
-	} else if (report.valid) {
-		flowState = "authenticated";
 	} else {
-		flowState = "expired";
+		flowState = "authenticated";
 	}
 
 	return {
@@ -498,7 +475,6 @@ export async function mcpStatusImpl(input, options = {}) {
 		valid: report.valid,
 		flowState,
 		hasRefreshToken: report.hasRefreshToken,
-		expiresAt: report.expiresAt,
 		expiresIn: report.expiresIn,
 	};
 }
