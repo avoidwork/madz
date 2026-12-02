@@ -2,7 +2,32 @@ import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { readResponseStore } from "./authProvider.js";
 import { get as getToken } from "./tokenStore.js";
+import { getPollInFlight, notifyAuthComplete, pollForAuthorization } from "./authPoll.js";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
+
+/**
+ * Start polling for the callback's authorization code in the background (the
+ * MCP equivalent of Copilot's `pollForToken`). Single-flight per provider, so
+ * repeated `auth` calls share one loop. The outcome is reported to the
+ * registered completion handler on both success and failure.
+ * @param {object} provider - The OAuth provider instance.
+ * @param {object} [options] - Runtime options
+ * @param {Function} [options.authFn] - The SDK `auth` function
+ * @param {object} [options.pollOptions] - Overrides for `pollForAuthorization`
+ * @returns {void}
+ */
+function startBackgroundPoll(provider, options = {}) {
+	if (getPollInFlight(provider)) return;
+	pollForAuthorization(provider, { authFn: options.authFn, ...options.pollOptions }).catch(
+		(err) => {
+			notifyAuthComplete({
+				server: provider._serverName,
+				ok: false,
+				error: err?.message || String(err),
+			});
+		},
+	);
+}
 
 /**
  * Well-known path for RFC 8414 OAuth authorization server metadata.
@@ -334,6 +359,7 @@ export async function mcpAuthImpl(input, options = {}) {
 	// URL instead of re-issuing it.
 	if (provider.isAuthorizationPending?.()) {
 		const pendingUrl = provider.authorizationUrl?.();
+		startBackgroundPoll(provider, options);
 		return {
 			server,
 			status: "authorization-required",
@@ -369,6 +395,7 @@ export async function mcpAuthImpl(input, options = {}) {
 	}
 
 	const authorizationUrl = provider.authorizationUrl?.();
+	startBackgroundPoll(provider, options);
 	return {
 		server,
 		status: "authorization-required",
