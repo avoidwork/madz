@@ -363,6 +363,9 @@ export class LangChainOAuthClientProvider {
 	 * @returns {string|undefined} The state value.
 	 */
 	state() {
+		// The SDK reads `state()` before `redirectToAuthorization()` starts the
+		// callback server, so it must be generated here to land in the URL.
+		if (!this._state) this._state = generateState();
 		return this._state;
 	}
 
@@ -404,7 +407,8 @@ export class LangChainOAuthClientProvider {
 	 */
 	async _startCallbackServer() {
 		if (this._callbackServer) return;
-		const key = generateState();
+		// Reuse the `state` already placed in the authorization URL by `state()`.
+		const key = this._state ?? generateState();
 		this._responseKey = key;
 		activeResponseKey = key;
 		this._state = key;

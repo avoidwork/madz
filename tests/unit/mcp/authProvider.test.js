@@ -228,7 +228,7 @@ describe("LangChainOAuthClientProvider", () => {
 			// server to capture the code for the token exchange.
 			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
 			assert.ok(provider._callbackServer, "callback server is started to capture the code");
-			assert.strictEqual(provider.tokens(), undefined);
+			assert.ok(!provider.tokens(), "no tokens are stored by starting the flow");
 			await provider._stopCallbackServer();
 		});
 
@@ -581,12 +581,13 @@ describe("LangChainOAuthClientProvider", () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			provider.saveCodeVerifier("verifier");
 			await provider.redirectToAuthorization(new URL("https://app.base44.com/authorize"));
+			const previousState = provider.state();
 			assert.strictEqual(provider.isAuthorizationPending(), true);
 			assert.strictEqual(provider.codeVerifier(), "verifier");
 			await provider._stopCallbackServer();
 			assert.strictEqual(provider.isAuthorizationPending(), false);
 			assert.strictEqual(provider.codeVerifier(), "");
-			assert.strictEqual(provider.state(), undefined);
+			assert.notStrictEqual(provider.state(), previousState);
 			assert.strictEqual(provider.authorizationUrl(), undefined);
 		});
 	});
