@@ -97,6 +97,12 @@ export class LangChainOAuthClientProvider {
 		this._responseKey = undefined;
 		this._serverName = options.serverName;
 		this._authorizationUrl = undefined;
+		// Promise that resolves when the callback server captures a valid
+		// authorization code, so the token exchange can await it instead of
+		// polling the response store.
+		this._codePromise = undefined;
+		this._resolveCode = undefined;
+		this._rejectCode = undefined;
 	}
 
 	/**
@@ -240,6 +246,20 @@ export class LangChainOAuthClientProvider {
 	}
 
 	/**
+	 * Await the authorization code captured by the callback server.
+	 *
+	 * Resolves with `{ code, state }` when a valid redirect arrives, and
+	 * rejects if the flow is cancelled or times out (the callback server
+	 * stops, which rejects the promise). This replaces the previous poll loop:
+	 * the exchange awaits the callback directly rather than polling the
+	 * response store.
+	 * @returns {Promise<{code: string, state: string}>} The captured code.
+	 */
+	waitForAuthorizationCode() {
+		return this._codePromise;
+	}
+
+	/**
 	 * Whether an authorization flow is already in progress.
 	 *
 	 * A flow is pending when the callback server is listening (so a redirect can
@@ -273,6 +293,17 @@ export class LangChainOAuthClientProvider {
 		this._responseKey = key;
 		activeResponseKey = key;
 		this._state = key;
+
+		// Create the code promise before the server starts listening so the
+		// callback handler can resolve it the moment a valid redirect arrives.
+		this._codePromise = new Promise((resolve, reject) => {
+			this._resolveCode = resolve;
+			this._rejectCode = reject;
+		});
+		// Swallow unhandled rejections when no exchange is awaiting the code
+		// (e.g. the callback server times out with no consumer). Awaiters still
+		// receive the rejection via `waitForAuthorizationCode()`.
+		this._codePromise.catch(() => {});
 
 		const server = createServer((req, res) => {
 			const url = new URL(req.url, `http://localhost:${this._callbackPort}`);
@@ -308,6 +339,9 @@ export class LangChainOAuthClientProvider {
 				state,
 				receivedAt: Date.now(),
 			});
+			// Resolve the code promise so the awaiting exchange proceeds
+			// without polling.
+			this._resolveCode?.({ code, state });
 			res.writeHead(200, { "Content-Type": "text/plain" });
 			res.end("Authorization complete. You may close this tab.");
 		});
@@ -356,6 +390,14 @@ export class LangChainOAuthClientProvider {
 			responseStore.delete(this._responseKey);
 			this._responseKey = undefined;
 		}
+		// Reject any pending code promise so an awaiting exchange unblocks
+		// (e.g. on timeout or cancellation) instead of hanging forever.
+		if (this._rejectCode) {
+			this._rejectCode(new Error("Authorization timed out or was cancelled"));
+		}
+		this._codePromise = undefined;
+		this._resolveCode = undefined;
+		this._rejectCode = undefined;
 		this._codeVerifier = undefined;
 		this._state = undefined;
 		this._authorizationUrl = undefined;
