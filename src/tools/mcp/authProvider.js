@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { Client as LangChainAuthClient } from "@langchain/auth";
 import { logger } from "../../shared/logger.js";
 import { get, set } from "./tokenStore.js";
+import { pollForAuthorization } from "./authPoll.js";
 
 /**
  * Default port for the OAuth callback server when none is configured.
@@ -387,6 +388,16 @@ export class LangChainOAuthClientProvider {
 				},
 				`[mcp] MCP server requires authorization; open this URL in your browser: ${authorizationUrl.href}`,
 			);
+			// Start the background poll that exchanges the captured callback
+			// code for tokens. This is the leg that completes the flow: the
+			// callback server only stores the code, and this loop picks it up,
+			// exchanges it via the SDK `auth`, persists the tokens, and reports
+			// the outcome to the registered completion handler. Without it the
+			// flow stays pending forever and the TUI never updates. Single-flight
+			// per provider, so repeated calls share one loop.
+			pollForAuthorization(this).catch((err) => {
+				logger.warn(`[mcp] OAuth polling failed: ${err?.message || err}`);
+			});
 			return;
 		}
 
