@@ -1,42 +1,16 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { auth as sdkAuth } from "@modelcontextprotocol/client";
-import { readResponseStore } from "./authProvider.js";
 import { logger } from "../../shared/logger.js";
 
 /**
- * Polling interval (ms). The MCP browser flow polls the local callback
- * response store, so a short interval is safe and keeps the TUI responsive
- * after the user completes sign-in.
- * @type {number}
- */
-const POLL_INTERVAL_MS = 1_000;
-
-/**
- * Safety margin (ms) added to every sleep. The local callback store is polled,
- * so no additional margin is needed.
- * @type {number}
- */
-const POLL_SAFETY_MS = 0;
-
-/**
- * Maximum number of polling attempts before giving up. At a 1s interval this
- * covers the callback server's 300s timeout (`DEFAULT_CALLBACK_TIMEOUT` in
- * `authProvider.js`), so the poll never gives up before the callback server
- * stops itself.
- * @type {number}
- */
-const MAX_POLL_ATTEMPTS = 300;
-
-/**
- * Handler invoked when an MCP OAuth authorization poll finishes. `null` when
- * no handler is registered (e.g. no TUI). Mirrors `setAuthRequiredHandler` in
+ * Handler invoked when an MCP OAuth authorization completes. `null` when no
+ * handler is registered (e.g. no TUI). Mirrors `setAuthRequiredHandler` in
  * `copilotAuth.js`.
  * @type {Function|null}
  */
 let authCompleteHandler = null;
 
 /**
- * Register the handler invoked when an MCP authorization poll completes. Pass
+ * Register the handler invoked when an MCP authorization completes. Pass
  * `null` to clear. The handler surfaces the outcome to the user.
  * @param {Function|null} handler - The handler, or null to clear
  * @returns {void}
@@ -61,104 +35,95 @@ export function notifyAuthComplete(result) {
 }
 
 /**
- * In-flight polls keyed by provider instance (single-flight), mirroring
+ * In-flight exchanges keyed by provider instance (single-flight), mirroring
  * `copilotAuth.js`'s `pollsInFlight`.
  * @type {WeakMap<object, Promise<{ok: boolean, error?: string}>>}
  */
-const pollsInFlight = new WeakMap();
+const exchangesInFlight = new WeakMap();
 
 /**
- * The in-flight poll for a provider, if any.
+ * The in-flight exchange for a provider, if any.
  * @param {object} provider - The OAuth provider instance.
- * @returns {Promise<{ok: boolean, error?: string}>|undefined} The in-flight poll.
+ * @returns {Promise<{ok: boolean, error?: string}>|undefined} The in-flight exchange.
  */
 export function getPollInFlight(provider) {
-	return pollsInFlight.get(provider);
+	return exchangesInFlight.get(provider);
 }
 
 /**
- * Poll for the authorization code captured by the localhost callback server,
- * then exchange it for tokens via the SDK's `auth` and persist them. This is
- * the MCP equivalent of `copilotAuth.js`'s `pollForToken`: the callback
- * handler only stores the code in the response store, and this loop is what
- * picks it up and completes the flow.
+ * Wait for the authorization code captured by the localhost callback server,
+ * then exchange it for tokens via the SDK's `auth` and persist them.
  *
- * Single-flight per provider: concurrent calls share one loop. The loop ends
- * when tokens are persisted, the exchange fails, or the callback server is no
- * longer running (it stops itself after the provider's callback timeout). The
- * outcome is reported to the registered completion handler on both success and
- * failure.
+ * The callback server resolves a promise on the provider when it captures a
+ * valid code; this awaits that promise directly rather than polling the
+ * response store. The exchange ends when tokens are persisted, the exchange
+ * fails, or the callback server stops (which rejects the promise). The
+ * outcome is reported to the registered completion handler on both success
+ * and failure.
+ *
+ * Single-flight per provider: concurrent calls share one exchange.
  * @param {object} provider - The OAuth provider instance.
  * @param {object} [opts] - Options
  * @param {Function} [opts.authFn] - The SDK `auth` function (defaults to the SDK's `auth`).
- * @param {number} [opts.pollIntervalMs] - Polling interval (default 5000).
- * @param {number} [opts.pollSafetyMs] - Safety margin added to each sleep (default 5000).
- * @param {number} [opts.maxAttempts] - Maximum polling attempts (default 120).
  * @returns {Promise<{ok: boolean, error?: string}>} The result.
  */
 export function pollForAuthorization(provider, opts = {}) {
-	const existing = pollsInFlight.get(provider);
+	const existing = exchangesInFlight.get(provider);
 	if (existing) return existing;
-	const promise = runPoll(provider, opts).finally(() => pollsInFlight.delete(provider));
-	pollsInFlight.set(provider, promise);
+	const promise = runExchange(provider, opts).finally(() => exchangesInFlight.delete(provider));
+	exchangesInFlight.set(provider, promise);
 	return promise;
 }
 
 /**
- * The polling loop behind `pollForAuthorization`.
+ * The exchange behind `pollForAuthorization`.
  * @param {object} provider - The OAuth provider instance.
  * @param {object} opts - Options (see `pollForAuthorization`)
  * @returns {Promise<{ok: boolean, error?: string}>} The result.
  */
-async function runPoll(provider, opts) {
+async function runExchange(provider, opts) {
 	const authFn = opts.authFn || sdkAuth;
-	const interval = opts.pollIntervalMs ?? POLL_INTERVAL_MS;
-	const safety = opts.pollSafetyMs ?? POLL_SAFETY_MS;
-	const maxAttempts = opts.maxAttempts ?? MAX_POLL_ATTEMPTS;
-	let attempts = 0;
 
-	while (attempts < maxAttempts) {
-		// The callback server stops itself on timeout (or after a completed
-		// exchange), which ends the flow.
-		if (!provider._callbackServer) {
-			return finish(provider, { ok: false, error: "Authorization timed out or was cancelled" });
-		}
-
-		const entry = readResponseStore();
-		if (entry?.code) {
-			try {
-				const result = await authFn(provider, {
-					serverUrl: provider.options?.serverUrl,
-					authorizationCode: entry.code,
-				});
-				if (result === "AUTHORIZED") {
-					await provider._stopCallbackServer?.();
-					return finish(provider, { ok: true });
-				}
-				return finish(provider, {
-					ok: false,
-					error: "The authorization code could not be exchanged for tokens",
-				});
-			} catch (err) {
-				return finish(provider, { ok: false, error: err?.message || String(err) });
-			}
-		}
-
-		// A bad redirect (missing code / state mismatch) is recorded with an
-		// `error`; keep waiting, since a valid redirect overwrites the entry.
-		if (entry?.error) {
-			logger.debug(`[mcp] OAuth callback rejected: ${entry.error}`);
-		}
-		attempts += 1;
-		// unref'd so a pending poll never keeps the process alive.
-		await sleep(interval + safety, undefined, { ref: false });
+	let captured;
+	try {
+		captured = await provider.waitForAuthorizationCode?.();
+	} catch (err) {
+		return finish(provider, { ok: false, error: err?.message || String(err) });
 	}
 
-	return finish(provider, { ok: false, error: "Polling timed out" });
+	if (!captured?.code) {
+		return finish(provider, { ok: false, error: "Authorization timed out or was cancelled" });
+	}
+
+	logger.info(
+		{ server: provider._serverName, hasCode: true },
+		`[mcp] OAuth exchange found authorization code; exchanging for tokens`,
+	);
+	try {
+		const result = await authFn(provider, {
+			serverUrl: provider.options?.serverUrl,
+			authorizationCode: captured.code,
+		});
+		logger.info({ server: provider._serverName, result }, `[mcp] OAuth exchange result: ${result}`);
+		if (result === "AUTHORIZED") {
+			await provider._stopCallbackServer?.();
+			return finish(provider, { ok: true });
+		}
+		return finish(provider, {
+			ok: false,
+			error: "The authorization code could not be exchanged for tokens",
+		});
+	} catch (err) {
+		logger.info(
+			{ server: provider._serverName, error: err?.message || String(err) },
+			`[mcp] OAuth exchange threw`,
+		);
+		return finish(provider, { ok: false, error: err?.message || String(err) });
+	}
 }
 
 /**
- * Report a poll outcome to the registered completion handler and return it.
+ * Report an exchange outcome to the registered completion handler and return it.
  * @param {object} provider - The OAuth provider instance.
  * @param {{ok: boolean, error?: string}} result - The outcome.
  * @returns {{ok: boolean, error?: string}} The outcome.
