@@ -559,6 +559,20 @@ describe("syncEnv", () => {
 		assert.strictEqual(result.success, true);
 	});
 
+	it("materializes mcp http headers from a base64-encoded JSON env var", () => {
+		process.env.MCP_DOCS_TRANSPORT = "http";
+		process.env.MCP_DOCS_URL = "https://example.com/mcp";
+		process.env.MCP_DOCS_HEADERS = Buffer.from(
+			JSON.stringify({ "X-Api-Key": "secret", "X-Tenant-Id": "tenant-1" }),
+		).toString("base64");
+		const raw = {};
+		syncEnv(raw, ["mcp"]);
+		assert.deepStrictEqual(raw.mcp.docs.headers, {
+			"X-Api-Key": "secret",
+			"X-Tenant-Id": "tenant-1",
+		});
+	});
+
 	it("materializes authProvider sub-fields from env vars", () => {
 		process.env.MCP_DOCS_TRANSPORT = "http";
 		process.env.MCP_DOCS_URL = "https://example.com/mcp";
@@ -595,6 +609,45 @@ describe("syncEnv", () => {
 		syncEnv(raw, ["mcp"]);
 		const result = ConfigSchema.safeParse(raw);
 		assert.strictEqual(result.success, true);
+	});
+
+	it("materializes base64-encoded JSON headers from MCP_<SERVER>_HEADERS", () => {
+		// Header names can contain hyphens, which env-var names cannot. The
+		// value is therefore base64-encoded JSON so arbitrary header names are
+		// expressible without colliding with the loader's env-var-to-path
+		// mapping.
+		process.env.MCP_DOCS_TRANSPORT = "http";
+		process.env.MCP_DOCS_URL = "https://example.com/mcp";
+		process.env.MCP_DOCS_HEADERS = Buffer.from(
+			JSON.stringify({ "X-Api-Key": "secret", "X-Tenant-Id": "tenant-1" }),
+		).toString("base64");
+		const raw = {};
+		syncEnv(raw, ["mcp"]);
+		assert.deepStrictEqual(raw.mcp.docs.headers, {
+			"X-Api-Key": "secret",
+			"X-Tenant-Id": "tenant-1",
+		});
+	});
+
+	it("materialized base64 headers config passes ConfigSchema validation", () => {
+		process.env.MCP_DOCS_TRANSPORT = "http";
+		process.env.MCP_DOCS_URL = "https://example.com/mcp";
+		process.env.MCP_DOCS_HEADERS = Buffer.from(JSON.stringify({ "X-Api-Key": "secret" })).toString(
+			"base64",
+		);
+		const raw = {};
+		syncEnv(raw, ["mcp"]);
+		const result = ConfigSchema.safeParse(raw);
+		assert.strictEqual(result.success, true);
+	});
+
+	it("leaves non-base64 JSON string values untouched", () => {
+		process.env.MCP_DOCS_TRANSPORT = "http";
+		process.env.MCP_DOCS_URL = "https://example.com/mcp";
+		process.env.MCP_DOCS_HEADERS = "not-base64-json";
+		const raw = {};
+		syncEnv(raw, ["mcp"]);
+		assert.strictEqual(raw.mcp.docs.headers, "not-base64-json");
 	});
 });
 
