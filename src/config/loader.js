@@ -421,7 +421,12 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 							const recordTemplates = recordSubPathTemplates.get(pattern.envPrefix);
 							if (recordTemplates && recordTemplates.has(recordField)) {
 								const flatKey = restParts.slice(1).join("_");
-								dotPath = pattern.dotPrefix + "." + dynamicKey + "." + recordField + "." + flatKey;
+								// When the env var names the record field itself with no
+								// trailing segment (e.g. `MCP_FOO_HEADERS`), set the value
+								// at the field directly rather than under an empty key.
+								dotPath = flatKey
+									? pattern.dotPrefix + "." + dynamicKey + "." + recordField + "." + flatKey
+									: pattern.dotPrefix + "." + dynamicKey + "." + recordField;
 							} else {
 								// Fallback: lowercase all remaining segments
 								dotPath =
@@ -442,7 +447,13 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 		if (!dotPath) continue;
 
 		// Parse the value
-		const parsed = parseValue(envValue);
+		let parsed = parseValue(envValue);
+		// Decode base64-encoded JSON values (e.g. `MCP_<SERVER>_HEADERS`) into
+		// objects so structured config can be expressed as a single env var.
+		if (typeof parsed === "string") {
+			const decoded = decodeBase64Json(parsed);
+			if (decoded) parsed = decoded;
+		}
 
 		// Materialize the path — applyDotPath is idempotent and won't
 		// override existing keys
@@ -450,6 +461,28 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 	}
 
 	return raw;
+}
+
+/**
+ * Attempt to decode a base64-encoded JSON value into an object.
+ *
+ * Config values that carry structured data (e.g. `MCP_<SERVER>_HEADERS`) are
+ * encoded as base64 JSON so the env-var value is a single, shell-safe token
+ * that can express arbitrary HTTP header names (including hyphens) without
+ * colliding with the loader's env-var-to-config-path mapping. Returns the
+ * parsed object when the value is valid base64 JSON, otherwise `null`.
+ * @param {string} value - The raw env-var value.
+ * @returns {object|null} The decoded object, or `null` if not base64 JSON.
+ */
+function decodeBase64Json(value) {
+	if (typeof value !== "string" || value.length === 0) return null;
+	try {
+		const decoded = Buffer.from(value, "base64").toString("utf-8");
+		const parsed = JSON.parse(decoded);
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
 }
 
 /**

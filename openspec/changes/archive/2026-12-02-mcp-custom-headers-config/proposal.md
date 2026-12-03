@@ -6,10 +6,10 @@ Some MCP servers and downstream services authenticate with bearer tokens that mu
 
 ## What Changes
 
-- Add config-driven support for custom HTTP headers on the `mcp` tool via environment variables following the pattern `MCP_<NAME>_HEADERS_<HEADER-NAME>`, where `<NAME>` identifies the MCP server instance and `<HEADER-NAME>` maps to the outgoing header name.
-- Normalize env-var-derived header names so underscores map to hyphens (e.g. `MCP_FOO_HEADERS_X_API_KEY` → header `X-API-KEY`), since env-var names cannot contain hyphens. This is the missing piece: the config loader already materializes `MCP_<SERVER>_HEADERS_<HEADER>` into `mcp.<server>.headers.<header>`, but the resulting key is underscore-separated and does not match the intended HTTP header.
-- Validate header names against RFC 7230 token rules to guard against header/CRLF injection.
-- Add unit and integration tests covering env-var parsing, underscore-to-hyphen mapping, empty values, and multiple headers per server.
+- Add config-driven support for custom HTTP headers on the `mcp` tool via a single environment variable per server, `MCP_<NAME>_HEADERS`, whose value is a base64-encoded JSON object mapping header names to values (e.g. `MCP_FOO_HEADERS` = base64 of `{"X-Api-Key":"secret","X-Tenant-Id":"tenant-1"}`).
+- Encode the headers as base64 JSON so the env-var value is a single, shell-safe token that can express arbitrary HTTP header names (including hyphens) without colliding with the loader's env-var-to-config-path mapping. Header names are real HTTP header names — no underscore mangling, no decode step, no collision with the loader's camelCase convention.
+- The config loader's `syncEnv` decodes base64-encoded JSON values into objects and materializes them directly into `mcp.<server>.headers`, which the existing `headers: z.record(z.string(), z.string())` schema already accepts.
+- Add unit tests covering base64 decoding, arbitrary header names with hyphens, and multiple headers per server.
 
 ## Capabilities
 
@@ -19,13 +19,13 @@ None.
 
 ### Modified Capabilities
 
-- `mcp-config-surface`: The `http`/`sse` MCP server `headers` field is extended so that header names derived from `MCP_<SERVER>_HEADERS_<HEADER>` environment variables are normalized (underscores to hyphens) and validated as RFC 7230 tokens before being passed to the MCP adapter.
+- `mcp-config-surface`: The `http`/`sse` MCP server `headers` field is populated from a base64-encoded JSON `MCP_<SERVER>_HEADERS` environment variable, decoded by the config loader into a `string -> string` record and passed to the MCP adapter.
 
 ## Impact
 
+- `src/config/loader.js` — `syncEnv` decodes base64-encoded JSON values into objects and materializes `MCP_<SERVER>_HEADERS` into `mcp.<server>.headers`; also handles the record-field-with-no-trailing-segment case.
 - `src/config/schemas/mcp.js` — `headers` field already present on `http`/`sse`; no schema change required.
-- `src/config/loader.js` — `syncEnv` already materializes `MCP_<SERVER>_HEADERS_<HEADER>`; normalization applied at the adapter boundary.
-- `src/tools/index.js` — `MCPAdapter` construction point where the `connection` object (including `headers`) is passed to the adapter; normalization applied here.
+- `src/tools/index.js` — `MCPAdapter` construction point where the `connection` object (including `headers`) is passed to the adapter; no change required.
 - `@langchain/mcp-adapters` — passes `connection.headers` to the transport; no change.
 - No new npm dependencies.
 
