@@ -4,25 +4,28 @@ import { readResponseStore } from "./authProvider.js";
 import { logger } from "../../shared/logger.js";
 
 /**
- * Polling interval (ms). Mirrors `copilotAuth.js`'s default device-flow
- * interval (`deviceCode.interval ?? 5` seconds).
+ * Polling interval (ms). The MCP browser flow polls the local callback
+ * response store, so a short interval is safe and keeps the TUI responsive
+ * after the user completes sign-in.
  * @type {number}
  */
-const POLL_INTERVAL_MS = 5_000;
+const POLL_INTERVAL_MS = 1_000;
 
 /**
- * Safety margin (ms) added to every sleep. Mirrors `copilotAuth.js`'s
- * `POLL_SAFETY_MS`.
+ * Safety margin (ms) added to every sleep. The local callback store is polled,
+ * so no additional margin is needed.
  * @type {number}
  */
-const POLL_SAFETY_MS = 5_000;
+const POLL_SAFETY_MS = 0;
 
 /**
- * Maximum number of polling attempts before giving up. Mirrors
- * `copilotAuth.js`'s `MAX_POLL_ATTEMPTS`.
+ * Maximum number of polling attempts before giving up. At a 1s interval this
+ * covers the callback server's 300s timeout (`DEFAULT_CALLBACK_TIMEOUT` in
+ * `authProvider.js`), so the poll never gives up before the callback server
+ * stops itself.
  * @type {number}
  */
-const MAX_POLL_ATTEMPTS = 120;
+const MAX_POLL_ATTEMPTS = 300;
 
 /**
  * Handler invoked when an MCP OAuth authorization poll finishes. `null` when
