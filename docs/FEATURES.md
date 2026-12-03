@@ -159,6 +159,7 @@ MCP servers can be configured entirely via environment variables, without editin
 | `mcp.<name>.command`           | `MCP_<NAME>_COMMAND`           |
 | `mcp.<name>.args`              | `MCP_<NAME>_ARGS_0`, `_1`, ... |
 | `mcp.<name>.env.<KEY>`         | `MCP_<NAME>_ENV_<KEY>`         |
+| `mcp.<name>.headers`           | `MCP_<NAME>_HEADERS` (base64 JSON) |
 | `mcp.<name>.agents`            | `MCP_<NAME>_AGENTS_0`, `_1`, ... |
 | `mcp.<name>.authProvider.flow` | `MCP_<NAME>_AUTH_PROVIDER_FLOW` |
 | `mcp.<name>.authProvider.callbackPort` | `MCP_<NAME>_AUTH_PROVIDER_CALLBACK_PORT` |
@@ -179,6 +180,14 @@ export MCP_LOCALFS_ENV_API_KEY=secret
 ```
 
 The `env` record materializes as a flat `string -> string` map — `MCP_<NAME>_ENV_<KEY>` sets `mcp.<name>.env.<KEY>`, not a nested object. The `agents` and `authProvider.scopes` values are arrays, so each element is set with an indexed env var (e.g. `MCP_DOCS_AGENTS_0=search`, `MCP_DOCS_AGENTS_1=research`).
+
+The `headers` record is set via a single `MCP_<NAME>_HEADERS` env var whose value is a base64-encoded JSON object mapping header names to values. This lets you express arbitrary HTTP header names (including hyphens) without colliding with the loader's env-var-to-config-path mapping, since environment variable names cannot contain hyphens:
+
+```bash
+export MCP_DOCS_HEADERS=$(printf '%s' '{"X-Api-Key":"secret","X-Tenant-Id":"tenant-1"}' | base64)
+```
+
+This materializes `mcp.docs.headers` as `{"X-Api-Key": "secret", "X-Tenant-Id": "tenant-1"}`. Use it for services that authenticate with a bearer token in a custom header rather than the conventional `Authorization` header.
 
 #### Transports
 
