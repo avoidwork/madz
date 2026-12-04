@@ -95,6 +95,7 @@ export class LangChainOAuthClientProvider {
 		this._callbackTimeout = DEFAULT_CALLBACK_TIMEOUT;
 		this._callbackTimer = undefined;
 		this._responseKey = undefined;
+		this._authorizationCode = undefined;
 		this._serverName = options.serverName;
 		this._authorizationUrl = undefined;
 		// Promise that resolves when the callback server captures a valid
@@ -339,6 +340,11 @@ export class LangChainOAuthClientProvider {
 				state,
 				receivedAt: Date.now(),
 			});
+			// Store the captured code on the instance so `prepareTokenRequest`
+			// can read it directly. The SDK's `fetchToken` prefers
+			// `prepareTokenRequest` over the `authorizationCode` argument, so
+			// the code must be available on the instance for the exchange.
+			this._authorizationCode = code;
 			// Resolve the code promise so the awaiting exchange proceeds
 			// without polling.
 			this._resolveCode?.({ code, state });
@@ -390,6 +396,7 @@ export class LangChainOAuthClientProvider {
 			responseStore.delete(this._responseKey);
 			this._responseKey = undefined;
 		}
+		this._authorizationCode = undefined;
 		// Reject any pending code promise so an awaiting exchange unblocks
 		// (e.g. on timeout or cancellation) instead of hanging forever.
 		if (this._rejectCode) {
@@ -493,8 +500,14 @@ export class LangChainOAuthClientProvider {
 	 */
 	prepareTokenRequest(scope) {
 		if (!this._isBrowserFlow) return undefined;
+		// Prefer the code captured on the instance, then fall back to the
+		// response store entry keyed by `_responseKey`. If no code is
+		// available, return `undefined` so the SDK falls back to the
+		// `authorizationCode` passed to `auth` rather than sending an empty
+		// `code` (which the token endpoint rejects with "code is required").
 		const entry = this._responseKey ? responseStore.get(this._responseKey) : undefined;
-		const code = entry?.code || "";
+		const code = this._authorizationCode || entry?.code || "";
+		if (!code) return undefined;
 		const params = new URLSearchParams();
 		params.set("grant_type", "authorization_code");
 		params.set("code", code);

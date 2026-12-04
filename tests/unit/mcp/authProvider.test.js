@@ -229,6 +229,38 @@ describe("LangChainOAuthClientProvider", () => {
 			assert.strictEqual(params.get("code_verifier"), null);
 			await provider._stopCallbackServer();
 		});
+
+		test("transmits the captured code in the token request body", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			await fetch(`http://localhost:${port}/callback?code=captured-code&state=${provider.state()}`);
+			const params = provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(params.get("code"), "captured-code");
+			await provider._stopCallbackServer();
+		});
+
+		test("returns undefined when no code is available so the SDK falls back to the passed authorizationCode", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			await provider._startCallbackServer();
+			// No redirect captured, so no code is available on the instance or
+			// in the response store. `prepareTokenRequest` must return
+			// `undefined` so the SDK falls back to the passed `authorizationCode`.
+			assert.strictEqual(provider.prepareTokenRequest("app:mcp"), undefined);
+			await provider._stopCallbackServer();
+		});
+
+		test("falls back to the response store entry when the instance code is unset", async () => {
+			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
+			await provider._startCallbackServer();
+			const port = provider._callbackServer.address().port;
+			await fetch(`http://localhost:${port}/callback?code=store-code&state=${provider.state()}`);
+			// Clear the instance code to simulate the store-only path.
+			provider._authorizationCode = undefined;
+			const params = provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(params.get("code"), "store-code");
+			await provider._stopCallbackServer();
+		});
 	});
 
 	describe("callback server lifecycle", () => {
