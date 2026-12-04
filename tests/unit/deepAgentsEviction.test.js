@@ -40,6 +40,24 @@ describe("createDeepAgentsOrchestrator filesystem middleware", () => {
 		}
 	});
 
+	it("stores `messages` as a full-copy channel, not a delta channel", () => {
+		// deepagents 1.17.0 switched `messages` to a per-step delta channel by
+		// default. That replays an aborted run's partial assistant message into
+		// the next turn on the same thread, so a message sent mid-turn resumes
+		// the aborted conversation. The orchestrator must declare `messages` as
+		// a full-copy channel (MessagesValue -> ReducedValue) to restore the
+		// pre-1.17.0 behavior.
+		const stateSchema = orchestrator.agent.options.stateSchema;
+		const messages = stateSchema?.fields?.messages;
+
+		assert.ok(stateSchema, "stateSchema must be present");
+		assert.strictEqual(
+			messages?.constructor?.name,
+			"ReducedValue",
+			"`messages` must be a full-copy ReducedValue, not a DeltaValue",
+		);
+	});
+
 	it("registers exactly one FilesystemMiddleware (same-name displacement, not stacking)", () => {
 		const middleware = orchestrator.agent.options.middleware;
 		const filesystem = middleware.filter((m) => m.name === "FilesystemMiddleware");

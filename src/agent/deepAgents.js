@@ -7,6 +7,7 @@ import {
 } from "deepagents";
 import { join, resolve } from "node:path";
 import { InMemoryStore } from "@langchain/langgraph-checkpoint";
+import { StateSchema, MessagesValue } from "@langchain/langgraph";
 import { RemoveMessage } from "@langchain/core/messages";
 import { isCancelledToolMessage } from "../shared/cancelledToolMessage.js";
 import { loadConfig } from "../config/loader.js";
@@ -551,6 +552,14 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		keep: { type: "messages", value: keepMessages },
 	});
 
+	// deepagents 1.17.0 stores `messages` as per-step deltas (full copy every 50
+	// updates) by default. That delta channel replays an aborted run's partial
+	// assistant message into the next turn on the same thread, so a message sent
+	// mid-turn resumes the aborted conversation instead of starting fresh. Declare
+	// `messages` as a full-copy channel (MessagesValue) to restore the pre-1.17.0
+	// behavior; deepAgentStateSchema merges this over its default delta fields.
+	const stateSchema = new StateSchema({ messages: MessagesValue });
+
 	const agent = createDeepAgent({
 		model,
 		tools: orchestratorTools,
@@ -558,6 +567,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		generalPurposeAgent: false,
 		store: new InMemoryStore(),
 		backend,
+		stateSchema,
 		subagents: subagentDefinitions,
 		...(skillPaths.length > 0 && { skills: skillPaths }),
 		...(checkpointer && { checkpointer }),
