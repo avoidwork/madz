@@ -7,8 +7,61 @@ import { TelemetrySchema } from "../config/schemas/telemetry.js";
 import { isSchemeAllowed } from "../sandbox/urlFilter.js";
 import { LogSpanExporter } from "./logSpanExporter.js";
 import { loadSampler } from "./sampler.js";
+import { redactAttributes } from "./redaction.js";
 
 let sdk = null;
+
+/**
+ * A SpanProcessor that redacts PII from every span's attributes before the
+ * span reaches the wrapped exporter. Auto-instrumented HTTP/undici spans
+ * capture URLs and headers; per AGENTS.md §1.2 those must be stripped before
+ * any remote export, not only on harness-created spans.
+ */
+export class RedactingSpanProcessor {
+	/**
+	 * @param {Object} delegate - The underlying span processor to wrap
+	 */
+	constructor(delegate) {
+		this.delegate = delegate;
+	}
+
+	/**
+	 * Redact the span attributes, then delegate.
+	 * @param {Object} span - The finished span
+	 * @returns {void}
+	 */
+	onEnd(span) {
+		if (span.attributes) {
+			span.attributes = redactAttributes(span.attributes);
+		}
+		this.delegate.onEnd(span);
+	}
+
+	/**
+	 * Start hook — nothing to do.
+	 * @param {Object} span - The starting span
+	 * @returns {void}
+	 */
+	onStart(span) {
+		this.delegate.onStart?.(span);
+	}
+
+	/**
+	 * Flush the delegate.
+	 * @returns {Promise<void>}
+	 */
+	async forceFlush() {
+		return this.delegate.forceFlush?.();
+	}
+
+	/**
+	 * Shut down the delegate.
+	 * @returns {Promise<void>}
+	 */
+	async shutdown() {
+		return this.delegate.shutdown?.();
+	}
+}
 
 /**
  * Build the OTLP exporters for the configured protocol.
@@ -58,12 +111,28 @@ export async function initTelemetry(config = {}) {
 	const parsed = TelemetrySchema.parse(config);
 	const { spanExporter, metricExporter } = await buildExporters(parsed.exporter);
 
+	const spanProcessor = new BatchSpanProcessor({
+		exporter: spanExporter,
+	});
+	// Wrap the OTLP exporters in a redacting processor so the path that
+	// actually exports remotely is PII-redacted (AGENTS.md §1.2).
+	const redactingProcessor = new RedactingSpanProcessor(spanProcessor);
+
 	const next = new NodeSDK({
 		sampler: loadSampler(parsed),
-		spanProcessors: [new BatchSpanProcessor({ exporter: spanExporter })],
+		spanProcessors: [redactingProcessor],
 		metricReaders: metricExporter
 			? [new PeriodicExportingMetricReader({ exporter: metricExporter })]
 			: [],
+		// Explicit log record processors: an absent value makes NodeSDK fall
+		// through to configureLoggerProviderFromEnv, which defaults
+		// OTEL_LOGS_EXPORTER to "otlp" and POSTs logs to an endpoint the user
+		// never configured. An empty array disables log export explicitly.
+		logRecordProcessors: [],
+		serviceName: "madz-harness",
+		resourceAttributes: {
+			"service.name": "madz-harness",
+		},
 		instrumentations: [getNodeAutoInstrumentations()],
 	});
 

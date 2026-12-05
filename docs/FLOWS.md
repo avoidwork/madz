@@ -153,13 +153,21 @@ setConfigValue(config, dotPath, valueStr)
 ```
 initTelemetry(teleconfig)
 ├── if !teleconfig.enabled → return null
-├── if exporter.protocol === "http" || "grpc":
-│   └── traceExporter = OTLPTraceExporter({ url: endpoint || "http://localhost:4318/v1/traces" })
-├── else: ConsoleSpanExporter
-├── ratio = teleconfig.sampling.ratio || 0.1
+├── if sdk already running → return sdk (idempotent)
+├── parsed = TelemetrySchema.parse(teleconfig)
+├── buildExporters(parsed.exporter):
+│   ├── protocol === "console" → LogSpanExporter (writes redacted span summaries to the pino logger)
+│   ├── protocol === "grpc" → OTLPTraceExporter + OTLPMetricExporter (url: endpoint)
+│   └── protocol === "http" → OTLPTraceExporter + OTLPMetricExporter (url: <base>/v1/traces, <base>/v1/metrics)
+├── spanProcessor = BatchSpanProcessor({ exporter: spanExporter })
+├── redactingProcessor = RedactingSpanProcessor(spanProcessor)  // PII-redacts every exported span (AGENTS.md §1.2)
 ├── NodeSDK config:
-│   ├── traceExporter
-│   ├── sampling: { strategy: "probability", probability: ratio }
+│   ├── sampler: loadSampler(parsed)  // ParentBased + TraceIdRatio, default ratio 1.0
+│   ├── spanProcessors: [redactingProcessor]
+│   ├── metricReaders: [PeriodicExportingMetricReader] when a metric exporter exists
+│   ├── logRecordProcessors: []  // explicit — prevents the OTLP logs fallthrough to an unconfigured endpoint
+│   ├── serviceName: "madz-harness"
+│   ├── resourceAttributes: { "service.name": "madz-harness" }
 │   └── instrumentations: [getNodeAutoInstrumentations()]
 └── await sdk.start()
 

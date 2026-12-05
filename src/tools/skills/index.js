@@ -11,6 +11,12 @@ import {
 import { ensureSkillsDir } from "../../skills/registry.js";
 import { PermissionSchema } from "../../skills/types.js";
 import { loadConfig } from "../../config/loader.js";
+import { withSkillExecutionSpan } from "../../telemetry/skillInstrumenter.js";
+import { createDurationHistogram } from "../../telemetry/metrics.js";
+
+// A single shared duration histogram for skill executions. Created once at
+// module load so every skillImpl call records against the same instrument.
+const skillDurationHistogram = createDurationHistogram();
 
 export let cwd = process.cwd();
 
@@ -324,21 +330,27 @@ export async function skillImpl(input, options = {}) {
 		};
 	}
 
-	const body = await registry.getSkillBody(name);
-	if (!body) {
-		return {
-			name,
-			body: "",
-			directory: skill.metadata?._directory || "",
-			files: [],
-			error: `Skill "${name}" body could not be loaded.`,
-		};
-	}
-
-	const directory = skill.metadata?._directory || "";
-	const files = directory ? await enumerateSkillFiles(directory) : [];
-
-	return { name, body, directory, files };
+	const startedAt = Date.now();
+	const result = await withSkillExecutionSpan({
+		skillName: name,
+		fn: async () => {
+			const body = await registry.getSkillBody(name);
+			if (!body) {
+				return {
+					name,
+					body: "",
+					directory: skill.metadata?._directory || "",
+					files: [],
+					error: `Skill "${name}" body could not be loaded.`,
+				};
+			}
+			const directory = skill.metadata?._directory || "";
+			const files = directory ? await enumerateSkillFiles(directory) : [];
+			return { name, body, directory, files };
+		},
+	});
+	skillDurationHistogram.record(Date.now() - startedAt);
+	return result.result;
 }
 
 /**

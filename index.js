@@ -24,6 +24,7 @@ import {
 	createSegmentLoopDetector,
 	destroyPool as destroyLoopPool,
 } from "./src/stream/loopDetector.js";
+import { context, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 
 // ---------------------------------------------------------------------------
 // CLI arguments
@@ -170,6 +171,20 @@ async function doBootstrap() {
 
 	const schedulesDir = fromCwd(config.memory?.schedulesDir || "memory/schedules/");
 
+	// Telemetry — initialize before the subsystems that can fail (cron sync,
+	// onboarding) so bootstrap failures are traced. Failure degrades gracefully.
+	if (config.telemetry?.enabled) {
+		try {
+			const { initTelemetry, getTracer, shutdownTelemetry } =
+				await import("./src/telemetry/provider.js");
+			await initTelemetry(config.telemetry);
+			tracer = getTracer();
+			shutdownFn = shutdownTelemetry;
+		} catch (err) {
+			logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
+		}
+	}
+
 	// Write .env.cron before any subsystem that may use cron
 	try {
 		const { writeEnvCron } = await import("./src/scheduler/cron.js");
@@ -207,15 +222,6 @@ async function doBootstrap() {
 		}
 	} catch {
 		// Continue without onboarding if profile detection fails
-	}
-
-	// Telemetry
-	if (config.telemetry?.enabled) {
-		const { initTelemetry, getTracer, shutdownTelemetry } =
-			await import("./src/telemetry/provider.js");
-		await initTelemetry(config.telemetry);
-		tracer = getTracer();
-		shutdownFn = shutdownTelemetry;
 	}
 
 	// Skill registry
@@ -329,34 +335,52 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 					toolCallThreshold: loopConfig.toolCallThreshold,
 					ttlMs: loopConfig.ttlMs,
 				});
-	const stream = await agent.stream(input, {
-		configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
-		maxTokens: providerConfig.maxTokens,
-		signal,
-		recursionLimit: config.agent?.recursionLimit,
-		streamMode: ["messages", "tools", "values"],
-		subgraphs: true,
+	// Open a turn-level root span inside the ambient context so LLM spans,
+	// skill spans, and auto-instrumented HTTP spans nest under it instead of
+	// being orphans. The span is ended when the turn settles.
+	const turnSpan = tracer.startSpan("agent.turn", {
+		kind: SpanKind.INTERNAL,
+		attributes: { "mz.turn.provider": providerName },
 	});
-	// A detected loop abandons the stream; the caller (the TUI) sends the silent
-	// nudge, the same way it sends the reasoning-only "Continue".
-	const { content, reasoning, interrupted, lastEventType, loopDetected, silentViolation } =
-		await consumeStream(stream, streamingCallback, {
-			showToolResults,
-			loopDetector,
-			subagent: loopConfig.subagent !== false,
-			toolCalls: loopConfig.toolCallsEnabled !== false,
-			silent: config.agent?.silent === true,
-		});
-	return {
-		provider: providerName,
-		content,
-		reasoning: reasoning || undefined,
-		tokens: { input: 0, output: 0 },
-		interrupted,
-		lastEventType,
-		loopDetected,
-		silentViolation,
-	};
+	return context.with(trace.setSpan(context.active(), turnSpan), async () => {
+		try {
+			const stream = await agent.stream(input, {
+				configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
+				maxTokens: providerConfig.maxTokens,
+				signal,
+				recursionLimit: config.agent?.recursionLimit,
+				streamMode: ["messages", "tools", "values"],
+				subgraphs: true,
+			});
+			// A detected loop abandons the stream; the caller (the TUI) sends the silent
+			// nudge, the same way it sends the reasoning-only "Continue".
+			const { content, reasoning, interrupted, lastEventType, loopDetected, silentViolation } =
+				await consumeStream(stream, streamingCallback, {
+					showToolResults,
+					loopDetector,
+					subagent: loopConfig.subagent !== false,
+					toolCalls: loopConfig.toolCallsEnabled !== false,
+					silent: config.agent?.silent === true,
+				});
+			turnSpan.setStatus({ code: SpanStatusCode.OK });
+			return {
+				provider: providerName,
+				content,
+				reasoning: reasoning || undefined,
+				tokens: { input: 0, output: 0 },
+				interrupted,
+				lastEventType,
+				loopDetected,
+				silentViolation,
+			};
+		} catch (err) {
+			turnSpan.recordException(err);
+			turnSpan.setStatus({ code: SpanStatusCode.ERROR });
+			throw err;
+		} finally {
+			turnSpan.end();
+		}
+	});
 }
 
 /**
@@ -471,7 +495,31 @@ async function runIndexCode() {
 	const { createVectorStore } = await import("./src/vector/store.js");
 	const { createEmbedder } = await import("./src/vector/embedder.js");
 	const { reindex } = await import("./src/vector/indexer.js");
+	const { context, trace, SpanKind, SpanStatusCode } = await import("@opentelemetry/api");
 
+	// Root span for the indexing run so the work is traced, not orphaned.
+	const indexSpan = tracer.startSpan("agent.index", { kind: SpanKind.INTERNAL });
+	return context.with(trace.setSpan(context.active(), indexSpan), async () => {
+		try {
+			const code = await indexProjects({ createVectorStore, createEmbedder, reindex });
+			indexSpan.setStatus({ code: SpanStatusCode.OK });
+			return code;
+		} catch (err) {
+			indexSpan.recordException(err);
+			indexSpan.setStatus({ code: SpanStatusCode.ERROR });
+			throw err;
+		} finally {
+			indexSpan.end();
+		}
+	});
+}
+
+/**
+ * Index every configured vector project.
+ * @param {Object} deps - Injected factories (kept out of the span wrapper)
+ * @returns {Promise<number>} Exit code
+ */
+async function indexProjects({ createVectorStore, createEmbedder, reindex }) {
 	const vectorConfig = config.vector || {};
 	const embedder = createEmbedder({ model: vectorConfig.model || "local" });
 	const projects = vectorConfig.projects || {};
@@ -589,6 +637,18 @@ async function main() {
 	if (args.indexCode) {
 		// Indexing only needs the config, not the full agent bootstrap.
 		config = loadConfig();
+		// Initialize telemetry before indexing so indexing runs are traced.
+		if (config.telemetry?.enabled) {
+			try {
+				const { initTelemetry, getTracer, shutdownTelemetry } =
+					await import("./src/telemetry/provider.js");
+				await initTelemetry(config.telemetry);
+				tracer = getTracer();
+				shutdownFn = shutdownTelemetry;
+			} catch (err) {
+				logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
+			}
+		}
 		let code = 1;
 		try {
 			code = await runIndexCode();

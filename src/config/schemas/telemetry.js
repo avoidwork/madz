@@ -13,9 +13,11 @@ export const TelemetrySchema = z.object({
 		endpoint: "http://localhost:4318",
 		timeoutMs: 10000,
 	}),
+	// The harness is an interactive CLI: sampling would discard agent traces.
+	// 1.0 is the correct default (see src/telemetry/sampler.js).
 	sampling: z
 		.object({
-			ratio: z.number().min(0).max(1).default(0.1),
+			ratio: z.number().min(0).max(1).default(1.0),
 		})
-		.default({ ratio: 0.1 }),
+		.default({ ratio: 1.0 }),
 });
