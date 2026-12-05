@@ -103,3 +103,69 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 		assert.ok(provider instanceof LangChainOAuthClientProvider);
 	});
 });
+
+describe("MCP device OAuth2 flow (integration)", () => {
+	it("completes the device flow against a mock authorization server advertising a device endpoint", async () => {
+		// Mock authorization server that advertises a device authorization
+		// endpoint and a token endpoint, and issues a device code.
+		const authServer = createServer((req, res) => {
+			const url = new URL(req.url, "http://localhost");
+			if (url.pathname === "/.well-known/oauth-authorization-server") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(
+					JSON.stringify({
+						issuer: `http://localhost:${authServer.address().port}`,
+						authorization_endpoint: `http://localhost:${authServer.address().port}/authorize`,
+						token_endpoint: `http://localhost:${authServer.address().port}/token`,
+						device_authorization_endpoint: `http://localhost:${authServer.address().port}/device`,
+					}),
+				);
+				return;
+			}
+			if (url.pathname === "/.well-known/oauth-protected-resource") {
+				res.writeHead(404);
+				res.end();
+				return;
+			}
+			if (url.pathname === "/device") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(
+					JSON.stringify({
+						device_code: "device-code-int",
+						user_code: "ABCD-EFGH",
+						verification_uri: `http://localhost:${authServer.address().port}/device`,
+						expires_in: 600,
+						interval: 1,
+					}),
+				);
+				return;
+			}
+			if (url.pathname === "/token") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ access_token: "access-token", token_type: "Bearer" }));
+				return;
+			}
+			res.writeHead(404);
+			res.end();
+		});
+		await new Promise((resolve) => authServer.listen(0, "127.0.0.1", resolve));
+		const serverUrl = `http://localhost:${authServer.address().port}`;
+
+		const provider = await createAuthProvider(
+			{ flow: "device", clientId: "my-client" },
+			{ serverUrl },
+		);
+		let surfaced;
+		provider.onDeviceCode((info) => {
+			surfaced = info;
+		});
+
+		const params = await provider.prepareTokenRequest("app:mcp");
+		assert.strictEqual(params.get("grant_type"), "urn:ietf:params:oauth:grant-type:device_code");
+		assert.strictEqual(params.get("device_code"), "device-code-int");
+		assert.strictEqual(surfaced.verificationUri, `${serverUrl}/device`);
+		assert.strictEqual(surfaced.userCode, "ABCD-EFGH");
+
+		await new Promise((resolve) => authServer.close(resolve));
+	});
+});

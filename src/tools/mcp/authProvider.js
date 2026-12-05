@@ -4,6 +4,7 @@ import { Client as LangChainAuthClient } from "@langchain/auth";
 import { logger } from "../../shared/logger.js";
 import { get, set } from "./tokenStore.js";
 import { pollForAuthorization } from "./authPoll.js";
+import { discoverMetadata, requestDeviceCode, pollDeviceToken } from "../poppy/oauth.js";
 
 /**
  * Default port for the OAuth callback server when none is configured.
@@ -130,6 +131,24 @@ export class LangChainOAuthClientProvider {
 	 */
 	get _isBrowserFlow() {
 		return this.options.flow === "browser";
+	}
+
+	/**
+	 * Whether the provider is configured for the device flow.
+	 * @returns {boolean} True when `flow` is `"device"`.
+	 */
+	get _isDeviceFlow() {
+		return this.options.flow === "device";
+	}
+
+	/**
+	 * Register a callback invoked to surface the device-flow verification URI
+	 * and user code to the user. When no callback is set, the provider falls
+	 * back to printing the verification URI and user code via the logger.
+	 * @param {(info: {verificationUri: string, userCode: string, verificationUriComplete?: string}) => void} callback - The callback to invoke.
+	 */
+	onDeviceCode(callback) {
+		this._deviceCodeCallback = callback;
 	}
 
 	/**
@@ -493,12 +512,18 @@ export class LangChainOAuthClientProvider {
 	 *
 	 * For the browser flow this returns a `URLSearchParams` with
 	 * `grant_type=authorization_code`, `code`, `code_verifier`, and
-	 * `redirect_uri`. For the non-interactive flow it returns `undefined` so the
-	 * SDK falls back to its default behavior.
+	 * `redirect_uri`. For the device flow it runs the OAuth 2.0 Device
+	 * Authorization Grant (RFC 8628) and returns a `Promise` resolving to a
+	 * `URLSearchParams` with `grant_type=urn:ietf:params:oauth:grant-type:device_code`
+	 * and `device_code`. For the non-interactive flow it returns `undefined` so
+	 * the SDK falls back to its default behavior.
 	 * @param {string} [scope] - The requested scope.
-	 * @returns {URLSearchParams|undefined} The token request parameters.
+	 * @returns {URLSearchParams|Promise<URLSearchParams>|undefined} The token request parameters.
 	 */
 	prepareTokenRequest(scope) {
+		if (this._isDeviceFlow) {
+			return this._prepareDeviceTokenRequest(scope);
+		}
 		if (!this._isBrowserFlow) return undefined;
 		// Prefer the code captured on the instance, then fall back to the
 		// response store entry keyed by `_responseKey`. If no code is
@@ -516,6 +541,136 @@ export class LangChainOAuthClientProvider {
 		params.set("redirect_uri", this.redirectUrl);
 		if (scope) params.set("scope", scope);
 		return params;
+	}
+
+	/**
+	 * Run the OAuth 2.0 Device Authorization Grant (RFC 8628) flow and return
+	 * the token request parameters for the device-code exchange.
+	 *
+	 * This discovers authorization server metadata from the MCP server URL
+	 * (RFC 9728 protected-resource metadata then RFC 8414 authorization-server
+	 * metadata), fails loudly if no `device_authorization_endpoint` is
+	 * advertised, requests a device code, surfaces the verification URI and
+	 * user code to the user, polls until approved/denied/expired, and returns
+	 * `URLSearchParams` with `grant_type=urn:ietf:params:oauth:grant-type:device_code`
+	 * and `device_code`.
+	 * @param {string} [scope] - The requested scope.
+	 * @returns {Promise<URLSearchParams>} The device-code token request parameters.
+	 */
+	async _prepareDeviceTokenRequest(scope) {
+		const serverUrl = this.options.serverUrl;
+		if (!serverUrl) {
+			throw new Error(
+				"[mcp] Device flow requires the MCP server URL to discover authorization server metadata; no serverUrl was provided.",
+			);
+		}
+
+		// Discover authorization server metadata. `discoverMetadata` fetches
+		// RFC 8414 authorization-server metadata from the server URL and
+		// best-effort RFC 9728 protected-resource metadata.
+		const metadata = await discoverMetadata(serverUrl);
+		if (!metadata.ok) {
+			throw new Error(`[mcp] Device flow metadata discovery failed: ${metadata.error}`);
+		}
+
+		// When RFC 9728 protected-resource metadata advertises multiple
+		// authorization servers, select the one that advertises the device
+		// authorization endpoint rather than naively picking the first.
+		const selected = await this._selectDeviceAuthorizationServer(metadata.data);
+		if (!selected.deviceAuthorizationEndpoint) {
+			throw new Error(
+				"[mcp] Device flow requested but the MCP server does not advertise a device_authorization_endpoint; cannot complete device authorization.",
+			);
+		}
+
+		const clientId = this.options.clientId || "madz-mcp";
+		const deviceResult = await requestDeviceCode({
+			deviceAuthorizationEndpoint: selected.deviceAuthorizationEndpoint,
+			clientId,
+			scope: scope || this.options.scopes?.join(" ") || "",
+		});
+		if (!deviceResult.ok) {
+			throw new Error(`[mcp] Device code request failed: ${deviceResult.error}`);
+		}
+		const device = deviceResult.data;
+
+		// Surface the verification URI and user code to the user via the
+		// registered callback, defaulting to a logger print.
+		const info = {
+			verificationUri: device.verification_uri,
+			userCode: device.user_code,
+			...(device.verification_uri_complete
+				? { verificationUriComplete: device.verification_uri_complete }
+				: {}),
+		};
+		if (this._deviceCodeCallback) {
+			this._deviceCodeCallback(info);
+		} else {
+			logger.info(
+				{ serverUrl, ...info },
+				`[mcp] MCP server requires device authorization; open ${device.verification_uri} and enter code ${device.user_code}`,
+			);
+		}
+
+		// Poll the token endpoint until approved, denied, or expired.
+		const pollResult = await pollDeviceToken({
+			tokenEndpoint: selected.tokenEndpoint,
+			clientId,
+			deviceCode: device.device_code,
+			interval: device.interval,
+			expiresIn: device.expires_in,
+		});
+		if (!pollResult.ok) {
+			throw new Error(`[mcp] Device flow failed: ${pollResult.error}`);
+		}
+
+		const params = new URLSearchParams();
+		params.set("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
+		params.set("device_code", device.device_code);
+		return params;
+	}
+
+	/**
+	 * Select the authorization server that advertises a device authorization
+	 * endpoint from the discovered metadata, returning its device and token
+	 * endpoints.
+	 *
+	 * When RFC 9728 protected-resource metadata advertises multiple
+	 * `authorization_servers`, each is checked for a `device_authorization_endpoint`;
+	 * the first one that advertises it is selected. When no protected-resource
+	 * metadata is present, the RFC 8414 metadata's own
+	 * `deviceAuthorizationEndpoint` is used.
+	 * @param {object} metadata - The discovered metadata.
+	 * @returns {Promise<{deviceAuthorizationEndpoint: string|undefined, tokenEndpoint: string|undefined}>} The selected endpoints.
+	 */
+	async _selectDeviceAuthorizationServer(metadata) {
+		const resource = metadata.resource;
+		if (resource?.authorization_servers?.length) {
+			for (const server of resource.authorization_servers) {
+				if (server === metadata.issuer) {
+					if (metadata.deviceAuthorizationEndpoint) {
+						return {
+							deviceAuthorizationEndpoint: metadata.deviceAuthorizationEndpoint,
+							tokenEndpoint: metadata.tokenEndpoint,
+						};
+					}
+					continue;
+				}
+				// For a non-issuer authorization server, discover its metadata
+				// to check for a device authorization endpoint.
+				const candidate = await discoverMetadata(server);
+				if (candidate.ok && candidate.data.deviceAuthorizationEndpoint) {
+					return {
+						deviceAuthorizationEndpoint: candidate.data.deviceAuthorizationEndpoint,
+						tokenEndpoint: candidate.data.tokenEndpoint,
+					};
+				}
+			}
+		}
+		return {
+			deviceAuthorizationEndpoint: metadata.deviceAuthorizationEndpoint,
+			tokenEndpoint: metadata.tokenEndpoint,
+		};
 	}
 }
 
