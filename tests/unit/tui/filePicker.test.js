@@ -210,14 +210,14 @@ describe("replaceToken", () => {
 });
 
 describe("sortFiles", () => {
-	it("sorts by length (shortest first), then locale", () => {
+	it("sorts alphabetically by locale collation", () => {
 		const result = sortFiles(["src/very-long.js", "src/a.js", "src/mid.js"]);
 		assert.deepStrictEqual(result, ["src/a.js", "src/mid.js", "src/very-long.js"]);
 	});
 
-	it("uses locale collation as a tiebreaker for equal lengths", () => {
-		const result = sortFiles(["src/z.js", "src/a.js", "src/m.js"]);
-		assert.deepStrictEqual(result, ["src/a.js", "src/m.js", "src/z.js"]);
+	it("ignores path length and orders purely alphabetically", () => {
+		const result = sortFiles(["src/b.js", "src/aaaaaaaa.js"]);
+		assert.deepStrictEqual(result, ["src/aaaaaaaa.js", "src/b.js"]);
 	});
 
 	it("returns a new array without mutating the input", () => {
@@ -227,7 +227,7 @@ describe("sortFiles", () => {
 		assert.deepStrictEqual(input, ["src/z.js", "src/a.js"]);
 	});
 
-	it("handles case and accents naturally as a tiebreaker", () => {
+	it("handles case and accents naturally", () => {
 		const result = sortFiles(["src/é.js", "src/E.js", "src/a.js"]);
 		assert.deepStrictEqual(result, ["src/a.js", "src/E.js", "src/é.js"]);
 	});

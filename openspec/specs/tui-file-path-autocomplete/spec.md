@@ -62,12 +62,12 @@ The system SHALL glob the current working directory for files and directories us
 - **WHEN** the cwd contains an empty directory
 - **THEN** the empty directory is listed with its trailing `/` marker
 
-### Requirement: Results sorted by length then locale
-The system SHALL sort the file list by length (shortest first), then by locale collation as a tiebreaker, so the list is human-friendly.
+### Requirement: Results sorted alphabetically by locale
+The system SHALL sort the file list alphabetically by locale collation, so the list is human-friendly and reads in a predictable order.
 
-#### Scenario: Results are sorted by length then locale
+#### Scenario: Results are sorted alphabetically by locale
 - **WHEN** the picker lists files
-- **THEN** the files are sorted by length (shortest first), then by locale collation
+- **THEN** the files are sorted alphabetically by locale collation, regardless of path length
 
 ### Requirement: Filter is substring match only
 The system SHALL treat the filter as a case-insensitive substring match against file paths, never interpolating it into a glob pattern.
