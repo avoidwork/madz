@@ -263,7 +263,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 			} catch {
 				// stdout may be closed
 			}
-			process.stderr.write(`Uncaught error: ${err?.stack || err?.message || String(err)}\n`);
+			logger.error(`Uncaught error: ${err?.stack || err?.message || String(err)}`);
 			process.exit(1);
 		}
 		function onUnhandled(reason) {
