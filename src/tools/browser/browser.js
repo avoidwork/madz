@@ -32,17 +32,59 @@ export function resolveChromiumPath() {
 	return null;
 }
 
+/** Schemes accepted for a remote DevTools Protocol WebSocket endpoint. */
+const WS_SCHEMES = new Set(["ws:", "wss:"]);
+
+/**
+ * Resolve the remote browser WebSocket endpoint from the `BROWSER_WS_ENDPOINT`
+ * env var. Returns `null` when unset, and throws when the value is not a
+ * `ws://` or `wss://` URL. The endpoint is read from the process environment
+ * only — never persisted to config files or logged.
+ * @returns {string|null} The validated WebSocket endpoint, or null when unset
+ */
+export function resolveBrowserWSEndpoint() {
+	const endpoint = process.env.BROWSER_WS_ENDPOINT;
+	if (!endpoint) return null;
+
+	let url;
+	try {
+		url = new URL(endpoint);
+	} catch {
+		throw new Error("BROWSER_WS_ENDPOINT is not a valid URL.");
+	}
+	if (!WS_SCHEMES.has(url.protocol)) {
+		throw new Error("BROWSER_WS_ENDPOINT must use the ws:// or wss:// scheme.");
+	}
+	return endpoint;
+}
+
 /**
  * Launch a headless Chromium browser via puppeteer-core against the system
- * Chromium. Applies the container-required `--no-sandbox --disable-dev-shm-usage`
+ * Chromium, or connect to a remote browser when `BROWSER_WS_ENDPOINT` is set.
+ * Applies the container-required `--no-sandbox --disable-dev-shm-usage`
  * flags and a per-call timeout. Callers MUST close the returned browser.
  * @param {object} [options] - Launch options
  * @param {number} [options.timeout] - Per-call timeout in milliseconds (default: `browser.timeoutMs`)
- * @returns {Promise<import("puppeteer-core").Browser>} The launched browser
+ * @param {object} [options.puppeteer] - Puppeteer module for tests (defaults to `puppeteer-core`)
+ * @returns {Promise<import("puppeteer-core").Browser>} The launched or connected browser
  */
 export async function launchBrowser(options = {}) {
-	const { timeout = loadConfig().browser.timeoutMs } = options;
-	const { default: puppeteer } = await import("puppeteer-core");
+	const { timeout = loadConfig().browser.timeoutMs, puppeteer: injected } = options;
+	const puppeteer = injected ?? (await import("puppeteer-core")).default;
+
+	const wsEndpoint = resolveBrowserWSEndpoint();
+	if (wsEndpoint) {
+		try {
+			return await puppeteer.connect({ browserWSEndpoint: wsEndpoint, timeout });
+		} catch (err) {
+			logger.debug(`browser: remote connect failed: ${err.message}`);
+			throw new Error(
+				`Failed to connect to BROWSER_WS_ENDPOINT: ${err.message}. ` +
+					"Verify the endpoint is reachable (Chrome binds --remote-debugging-port " +
+					"to 127.0.0.1 only, so a socat forwarder or SSH tunnel is needed).",
+			);
+		}
+	}
 
 	const executablePath = resolveChromiumPath();
 	if (!executablePath) {
