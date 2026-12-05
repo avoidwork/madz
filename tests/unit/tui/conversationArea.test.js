@@ -29,6 +29,24 @@ describe("ConversationArea module", () => {
 		assert.strictEqual(getContextInputTokens(), null);
 	});
 
+	it("should log uncaught exceptions via logger.error rather than raw stderr", async () => {
+		// The uncaught-exception handler must route through the structured
+		// logger so output is leveled, redacted, and routed to the log sinks.
+		const { readFile } = await import("node:fs/promises");
+		const source = await readFile(
+			new URL("../../../src/tui/conversationArea.js", import.meta.url),
+			"utf-8",
+		);
+		assert.ok(
+			source.includes("logger.error(`Uncaught error:"),
+			"uncaught handler must use logger.error",
+		);
+		assert.ok(
+			!source.includes("process.stderr.write(`Uncaught error:"),
+			"uncaught handler must not write raw stderr",
+		);
+	});
+
 	it("should no longer register the silent OAuth poller", async () => {
 		// The MCP OAuth browser flow no longer pauses the agent graph via the
 		// clarify/interrupt bridge, so the silent poller that watched the

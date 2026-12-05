@@ -6,6 +6,7 @@
 
 import { basename, extname } from "node:path";
 import { loadConfig } from "../config/loader.js";
+import { logger } from "../shared/logger.js";
 
 /** Default glob patterns for files to include during indexing. */
 export const DEFAULT_INCLUDE = ["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs"];
@@ -137,19 +138,19 @@ export function getDefaultMaxFileSize() {
 }
 
 /**
- * Log a warning to stderr.
+ * Log a warning through the structured logger.
  * @param {string} msg - Message
  */
 export function warn(msg) {
-	process.stderr.write(`[vector] warn: ${msg}\n`);
+	logger.warn(msg);
 }
 
 /**
- * Log a debug message to stderr when DEBUG includes "vector".
+ * Log a debug message through the structured logger when DEBUG includes "vector".
  * @param {string} msg - Message
  */
 export function debug(msg) {
 	if ((process.env.DEBUG ?? "").includes("vector")) {
-		process.stderr.write(`[vector] debug: ${msg}\n`);
+		logger.debug(msg);
 	}
 }
