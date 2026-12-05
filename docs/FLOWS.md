@@ -16,12 +16,14 @@ This is a reference for **how the code actually runs** — the call chains and d
 - [Config Loading](#config-loading)
 - [Telemetry Initialization](#telemetry-initialization)
 - [Skill Registry Discovery & Validation](#skill-registry-discovery--validation)
+- [Skill Execution Telemetry Boundary](#skill-execution-telemetry-boundary)
 - [Tool Configuration Building](#tool-configuration-building)
 - [Deep Agents Orchestration Flow](#deep-agents-orchestration-flow)
 - [Backend Routing Flow](#backend-routing-flow)
 - [Session Creation](#session-creation)
 - [Chat Flow (CLI Chat Mode)](#chat-flow-cli-chat-mode)
 - [Chat Model Creation](#chat-model-creation)
+- [LLM Provider Telemetry Boundary](#llm-provider-telemetry-boundary)
 - [Tool Permission Enforcement](#tool-permission-enforcement)
 - [Web Tool Execution Flow](#web-tool-execution-flow)
 - [Process Tool Execution Flow](#process-tool-execution-flow)
@@ -48,6 +50,11 @@ index.js (main)
 ├── yargs parse → { mode, session, indexCode, message }
 ├── config = loadConfig()
 │   └── [see Config Loading]
+├── if config.telemetry.enabled:            // BEFORE the fallible subsystems
+│   ├── initTelemetry(config.telemetry)     // so bootstrap failures are traced
+│   ├── tracer = getTracer()
+│   └── shutdownFn = shutdownTelemetry
+│       // failure is caught and logged; bootstrap continues (graceful degradation)
 ├── writeEnvCron(process.cwd()) → dumps process.env to .env.cron (for cron-fired processes)
 ├── if config.schedules.syncOnInit !== false:
 │   └── Cron.sync(schedulesDir) → reconciles memory/schedules/*.json with system crontab
@@ -56,10 +63,6 @@ index.js (main)
 ├── ensureToolsDir(config.cwd + "/memory/tools/")
 ├── if !(await hasProfile()):
 │   └── onboardingInstance = createOnboarding(ATTRIBUTES, { onSave })
-├── if config.telemetry.enabled:
-│   ├── initTelemetry(config.telemetry)
-│   ├── tracer = getTracer()
-│   └── shutdownFn = shutdownTelemetry
 ├── registry = new SkillRegistry(); ensureSkillsDir(); registry.discover()
 │   └── [see Skill Registry Discovery & Validation]
 ├── { readMemoryFile, loadContext, expireEphemeralMemories } from "./src/memory/index.js"
@@ -82,7 +85,9 @@ index.js (main)
 ├── registerShutdownHandler(runShutdown)
 ├── isMain = process.argv[1] === fileURLToPath(import.meta.url)
 ├── if isMain:
-│   ├── if --index-code: vector reindex all config.vector.projects → process.exit(0)
+│   ├── if --index-code:
+│   │   ├── config = loadConfig(); initTelemetry(config.telemetry) BEFORE indexing
+│   │   └── runIndexCode() → agent.index root span → indexProjects() → process.exit(code)
 │   ├── mode = --mode flag ("chat" default | "interactive")
 │   ├── if mode === "chat":
 │   │   ├── message = first non-flag argv arg (default "Hello")
@@ -198,6 +203,31 @@ registry.discover(scope = defaultScope, options = {})
 │   └── #skills.set(name, { path, name, metadata, validated: true, errors, warnings, disabled })
 └── return results: [{ name, errors[], warnings[] }] for each discovered skill
 ```
+
+## Skill Execution Telemetry Boundary
+
+**Entry:** `src/tools/skills/index.js` → `skillImpl(input, options)`
+
+```
+skillImpl({ name }, { registry })
+├── guard clauses return early WITHOUT opening a span:
+│   ├── registry missing / not a function → { error: "Skill registry is unavailable." }
+│   ├── registry.get(name) falsy          → { error: `Skill "<name>" not found.` }
+│   └── skill.disabled                    → { error: `Skill "<name>" is disabled.` }
+├── startedAt = Date.now()
+├── { result, name, attributes } = await withSkillExecutionSpan({ skillName: name, fn })
+│   ├── handle = instrumentSkillExecution({ skillName })
+│   │   └── tracer.startSpan(`skill:<name>`, { kind: SpanKind.INTERNAL, attributes })
+│   │       └── attributes: mz.skill.name, mz.skill.status, mz.skill.exit_code
+│   ├── context.with(trace.setSpan(context.active(), handle.span), fn)
+│   │   └── fn loads the SKILL.md body and enumerates scripts/ references/ assets/
+│   └── on settle: handle.end(OK | ERROR); failures recordException and re-throw
+├── skillDurationHistogram.record(Date.now() - startedAt)
+│   └── gen_ai.server.request.duration (ms)
+└── return result.result   // unwrapped — callers get the tool's own payload
+```
+
+`skillDurationHistogram` is created once at module load so every call records against the same instrument.
 
 ## Tool Configuration Building
 
@@ -358,9 +388,19 @@ handleConversation(message, sessionId = "")
 │       └── conversation.forEach(msg → sessionState.addExchange(msg))
 ├── response = await callProvider(null, null, message, chunk → stdout.write(chunk.text))
 │   ├── config = { thread_id: sessionId, isNewThread: conversation.length === 0 }
-│   ├── agent.stream(input, config)   ← [see Deep Agents Orchestration Flow]
-│   ├── collect content + reasoning from message chunks
-│   └── return { provider: providerName, content, reasoning, tokens: { input: 0, output: 0 } }
+│   ├── runAgent(input, threadExtras, streamingCallback, signal)
+│   │   ├── turnSpan = getSpanTracer().startSpan("agent.turn", { kind: SpanKind.INTERNAL })
+│   │   │   └── attributes: { "mz.turn.provider": providerName }
+│   │   │       // getSpanTracer() falls back to the no-op tracer when telemetry
+│   │   │       // is disabled, so spans are inert rather than throwing on null
+│   │   ├── context.with(trace.setSpan(context.active(), turnSpan), async () => {
+│   │   │   ├── agent.stream(input, config)   ← [see Deep Agents Orchestration Flow]
+│   │   │   │   // LLM spans, skill spans, and auto-instrumented HTTP spans
+│   │   │   │   // nest under turnSpan instead of being orphans
+│   │   │   ├── collect content + reasoning from message chunks
+│   │   │   ├── turnSpan.setStatus(OK) on success, recordException + ERROR on failure
+│   │   │   └── finally turnSpan.end() — the result is returned unchanged
+│   │   └── return { provider: providerName, content, reasoning, tokens: { input: 0, output: 0 } }
 ├── sessionState.addExchange({ role: "user", content: message })
 ├── sessionState.addExchange({ role: "assistant", content, reasoningContent })
 ├── saveSession("memory/sessions/", conversation, sessionId)
@@ -387,6 +427,28 @@ createChatModel(config)
 ```
 
 `createChatModel()` deliberately does not patch `invoke`/`stream` on the instance — `ChatOpenAI.bindTools()` constructs a new object and would orphan such patches. `rateLimit.maxTokensMinute` enforcement lives in `createTokenBudgetMiddleware()` (`src/provider/tokenBudgetMiddleware.js`), registered on `createDeepAgent`.
+
+## LLM Provider Telemetry Boundary
+
+**Entry:** `src/provider/openai.js` → `createInstrumentedChatModel(config)`
+
+```
+createInstrumentedChatModel(config)
+├── model = createChatModel(config)   ← [see Chat Model Creation]
+└── wrap model.invoke so each call runs inside a create-and-hold span:
+    ├── handle = instrumentLlmCall({ provider, model })
+    │   └── tracer.startSpan("llm.call", { kind: SpanKind.CLIENT, attributes })
+    │       └── attributes: gen_ai.provider.name, gen_ai.request.model,
+    │           gen_ai.usage.input_tokens, gen_ai.usage.output_tokens
+    │           (PII-redacted via redactAttributes before attachment)
+    ├── context.with(trace.setSpan(context.active(), handle.span), fn)
+    │   └── the span nests under the ambient parent (the agent.turn root)
+    ├── on settle: handle.end(SpanStatusCode.OK | SpanStatusCode.ERROR)
+    │   └── failures also call span.recordException(err) and re-throw unchanged
+    └── unwrap the envelope: callers of invoke receive the model's AIMessage
+```
+
+`createDeepAgent` builds the orchestrator and every per-agent override model through `createInstrumentedChatModel`, so this is the single LLM provider boundary. Token usage is recorded separately by `createTokenBudgetMiddleware()` against the `gen_ai.client.token.usage` counter, using the same `usage` object it reconciles the budget from.
 
 ## Tool Permission Enforcement
 
