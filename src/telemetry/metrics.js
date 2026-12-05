@@ -2,19 +2,23 @@ import { metrics } from "@opentelemetry/api";
 
 const METER_NAME = "madz-harness";
 
+// A single shared meter for the whole harness. Creating one per factory call
+// would spawn a fresh meter (and duplicate instruments) on every invocation.
+const meter = metrics.getMeter(METER_NAME);
+
 /**
  * Create a token usage counter backed by an OpenTelemetry counter.
  * @returns {{ record: Function, name: string, kind: string }} Counter wrapper
  */
 export function createTokenCounter() {
-	const name = "llm.usage.tokens";
-	const counter = metrics.getMeter(METER_NAME).createCounter(name, { unit: "{token}" });
+	const name = "gen_ai.client.token.usage";
+	const counter = meter.createCounter(name, { unit: "{token}" });
 	return {
 		name,
 		kind: "counter",
 		record: function (inputTokens, outputTokens) {
-			if (inputTokens) counter.add(inputTokens, { "llm.token.type": "input" });
-			if (outputTokens) counter.add(outputTokens, { "llm.token.type": "output" });
+			if (inputTokens) counter.add(inputTokens, { "gen_ai.token.type": "input" });
+			if (outputTokens) counter.add(outputTokens, { "gen_ai.token.type": "output" });
 			return {
 				inputTokens,
 				outputTokens,
@@ -29,8 +33,8 @@ export function createTokenCounter() {
  * @returns {{ record: Function, name: string, kind: string }} Histogram wrapper
  */
 export function createDurationHistogram() {
-	const name = "skill.execution.duration";
-	const histogram = metrics.getMeter(METER_NAME).createHistogram(name, { unit: "ms" });
+	const name = "gen_ai.server.request.duration";
+	const histogram = meter.createHistogram(name, { unit: "ms" });
 	return {
 		name,
 		kind: "histogram",

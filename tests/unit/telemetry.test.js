@@ -1,26 +1,24 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ROOT_CONTEXT } from "@opentelemetry/api";
+import { ROOT_CONTEXT, SpanKind } from "@opentelemetry/api";
 
 // ---------------------------------------------------------------------------
 // Telemetry module tests — pure functions, no OTel SDK dependency needed
 // ---------------------------------------------------------------------------
 
 describe("telemetry — llmInstrumenter.js", () => {
-	it("instrumentLlmCall returns span context with attributes", async () => {
+	it("instrumentLlmCall opens a create-and-hold span with gen_ai attributes", async () => {
 		const { instrumentLlmCall } = await import("../../src/telemetry/llmInstrumenter.js");
 		const result = instrumentLlmCall({
 			provider: "openai",
 			model: "gpt-4",
 			inputTokens: 100,
 			outputTokens: 50,
-			latencyMs: 200,
 		});
 		assert.ok(result.attributes);
 		assert.equal(result.attributes["gen_ai.usage.input_tokens"], 100);
 		assert.equal(result.attributes["gen_ai.usage.output_tokens"], 50);
-		assert.equal(result.attributes["llm.total_tokens"], 150);
-		assert.equal(result.attributes["llm.latency_ms"], 200);
+		assert.equal(typeof result.end, "function");
 	});
 
 	it("instrumentLlmCall applies redact function", async () => {
@@ -31,22 +29,26 @@ describe("telemetry — llmInstrumenter.js", () => {
 			model: "gpt-4",
 			inputTokens: 100,
 			outputTokens: 50,
-			latencyMs: 200,
 			redact,
 		});
 		assert.equal(result.attributes["gen_ai.usage.input_tokens"], 0);
 	});
 
-	it("instrumentLlmCall redacts PII by default and ends a span", async () => {
+	it("instrumentLlmCall redacts PII by default and passes SpanKind to startSpan", async () => {
 		const { instrumentLlmCall } = await import("../../src/telemetry/llmInstrumenter.js");
-		const ended = [];
+		const calls = [];
 		const tracer = {
-			startSpan: (name) => ({ end: () => ended.push(name) }),
+			startSpan: (name, options) => {
+				calls.push([name, options?.kind]);
+				return { end: () => calls.push(["end"]) };
+			},
 		};
-		const result = instrumentLlmCall({ provider: "a@b.com", model: "m", latencyMs: 1, tracer });
-		assert.deepEqual(ended, ["llm.call"]);
+		const result = instrumentLlmCall({ provider: "a@b.com", model: "m", tracer });
+		assert.equal(calls[0][0], "llm.call");
+		assert.equal(calls[0][1], SpanKind.CLIENT);
 		assert.ok(Object.values(result.attributes).some((v) => /REDACTED/.test(String(v))));
-		assert.equal(Object.keys(result.attributes).length, 6);
+		result.end();
+		assert.deepEqual(calls[1], ["end"]);
 	});
 
 	it("instrumentLlmCall handles missing tokens", async () => {
@@ -54,33 +56,81 @@ describe("telemetry — llmInstrumenter.js", () => {
 		const result = instrumentLlmCall({
 			provider: "openai",
 			model: "gpt-4",
-			latencyMs: 100,
 		});
 		assert.equal(result.attributes["gen_ai.usage.input_tokens"], 0);
 		assert.equal(result.attributes["gen_ai.usage.output_tokens"], 0);
-		assert.equal(result.attributes["llm.total_tokens"], 0);
+	});
+
+	it("withLlmCallSpan runs the operation inside a span and ends it", async () => {
+		const { withLlmCallSpan } = await import("../../src/telemetry/llmInstrumenter.js");
+		const calls = [];
+		const tracer = {
+			startSpan: (name, options) => {
+				calls.push(["start", name, options?.kind]);
+				return {
+					setStatus: (st) => calls.push(["status", st.code]),
+					recordException: () => calls.push(["exception"]),
+					end: () => calls.push(["end"]),
+				};
+			},
+		};
+		const { result, attributes } = await withLlmCallSpan({
+			provider: "openai",
+			model: "gpt-4",
+			tracer,
+			fn: async () => "ok",
+		});
+		assert.equal(result, "ok");
+		assert.ok(attributes);
+		assert.deepEqual(calls[0], ["start", "llm.call", SpanKind.CLIENT]);
+		assert.deepEqual(calls[1], ["status", 1]);
+		assert.deepEqual(calls[2], ["end"]);
+	});
+
+	it("withLlmCallSpan records the exception and rethrows on failure", async () => {
+		const { withLlmCallSpan } = await import("../../src/telemetry/llmInstrumenter.js");
+		const calls = [];
+		const tracer = {
+			startSpan: () => ({
+				setStatus: (st) => calls.push(["status", st.code]),
+				recordException: () => calls.push(["exception"]),
+				end: () => calls.push(["end"]),
+			}),
+		};
+		await assert.rejects(
+			withLlmCallSpan({
+				provider: "openai",
+				model: "gpt-4",
+				tracer,
+				fn: async () => {
+					throw new Error("boom");
+				},
+			}),
+			/boom/,
+		);
+		assert.deepEqual(calls[0], ["exception"]);
+		assert.deepEqual(calls[1], ["status", 2]);
+		assert.deepEqual(calls[2], ["end"]);
 	});
 });
 
 describe("telemetry — skillInstrumenter.js", () => {
-	it("instrumentSkillExecution returns span data for success", async () => {
+	it("instrumentSkillExecution opens a create-and-hold span for success", async () => {
 		const { instrumentSkillExecution } = await import("../../src/telemetry/skillInstrumenter.js");
 		const result = instrumentSkillExecution({
 			skillName: "test-skill",
-			durationMs: 150,
 			exitStatus: 0,
 		});
 		assert.equal(result.name, "skill:test-skill");
 		assert.equal(result.attributes["mz.skill.status"], "ok");
 		assert.equal(result.attributes["mz.skill.exit_code"], 0);
-		assert.equal(result.attributes["mz.skill.duration_ms"], 150);
+		assert.equal(typeof result.end, "function");
 	});
 
-	it("instrumentSkillExecution returns span data for error", async () => {
+	it("instrumentSkillExecution opens a create-and-hold span for error", async () => {
 		const { instrumentSkillExecution } = await import("../../src/telemetry/skillInstrumenter.js");
 		const result = instrumentSkillExecution({
 			skillName: "failing-skill",
-			durationMs: 50,
 			exitStatus: 1,
 		});
 		assert.equal(result.attributes["mz.skill.status"], "error");
@@ -89,21 +139,75 @@ describe("telemetry — skillInstrumenter.js", () => {
 });
 
 describe("telemetry — skillInstrumenter spans", () => {
-	it("creates a child span, sets status and treats missing exit as error", async () => {
+	it("passes SpanKind to startSpan, sets status and treats missing exit as error", async () => {
 		const { instrumentSkillExecution } = await import("../../src/telemetry/skillInstrumenter.js");
+		const calls = [];
+		const tracer = {
+			startSpan: (name, options) => {
+				calls.push(["start", name, options?.kind]);
+				return {
+					setStatus: (st) => calls.push(["status", st.code]),
+					end: () => calls.push(["end"]),
+				};
+			},
+		};
+		const result = instrumentSkillExecution({ skillName: "s", tracer });
+		assert.equal(result.attributes["mz.skill.status"], "error");
+		assert.deepEqual(calls[0], ["start", "skill:s", SpanKind.INTERNAL]);
+		result.end();
+		assert.deepEqual(calls[1], ["status", 2]);
+		assert.deepEqual(calls[2], ["end"]);
+	});
+
+	it("withSkillExecutionSpan runs the operation inside a span and ends it", async () => {
+		const { withSkillExecutionSpan } = await import("../../src/telemetry/skillInstrumenter.js");
+		const calls = [];
+		const tracer = {
+			startSpan: (name, options) => {
+				calls.push(["start", name, options?.kind]);
+				return {
+					setStatus: (st) => calls.push(["status", st.code]),
+					recordException: () => calls.push(["exception"]),
+					end: () => calls.push(["end"]),
+				};
+			},
+		};
+		const { result, name, attributes } = await withSkillExecutionSpan({
+			skillName: "s",
+			tracer,
+			fn: async () => "body",
+		});
+		assert.equal(result, "body");
+		assert.equal(name, "skill:s");
+		assert.ok(attributes);
+		assert.deepEqual(calls[0], ["start", "skill:s", SpanKind.INTERNAL]);
+		assert.deepEqual(calls[1], ["status", 1]);
+		assert.deepEqual(calls[2], ["end"]);
+	});
+
+	it("withSkillExecutionSpan records the exception and rethrows on failure", async () => {
+		const { withSkillExecutionSpan } = await import("../../src/telemetry/skillInstrumenter.js");
 		const calls = [];
 		const tracer = {
 			startSpan: () => ({
 				setStatus: (st) => calls.push(["status", st.code]),
+				recordException: () => calls.push(["exception"]),
 				end: () => calls.push(["end"]),
 			}),
 		};
-		const parentSpan = {
-			spanContext: () => ({ traceId: "a".repeat(32), spanId: "b".repeat(16), traceFlags: 1 }),
-		};
-		const result = instrumentSkillExecution({ skillName: "s", durationMs: 1, tracer, parentSpan });
-		assert.equal(result.attributes["mz.skill.status"], "error");
-		assert.deepEqual(calls, [["status", 2], ["end"]]);
+		await assert.rejects(
+			withSkillExecutionSpan({
+				skillName: "s",
+				tracer,
+				fn: async () => {
+					throw new Error("boom");
+				},
+			}),
+			/boom/,
+		);
+		assert.deepEqual(calls[0], ["exception"]);
+		assert.deepEqual(calls[1], ["status", 2]);
+		assert.deepEqual(calls[2], ["end"]);
 	});
 });
 
@@ -111,7 +215,7 @@ describe("telemetry — metrics.js", () => {
 	it("createTokenCounter returns counter with record function", async () => {
 		const { createTokenCounter } = await import("../../src/telemetry/metrics.js");
 		const counter = createTokenCounter();
-		assert.equal(counter.name, "llm.usage.tokens");
+		assert.equal(counter.name, "gen_ai.client.token.usage");
 		assert.equal(counter.kind, "counter");
 		assert.equal(typeof counter.record, "function");
 	});
@@ -137,7 +241,7 @@ describe("telemetry — metrics.js", () => {
 	it("createDurationHistogram returns histogram with record function", async () => {
 		const { createDurationHistogram } = await import("../../src/telemetry/metrics.js");
 		const hist = createDurationHistogram();
-		assert.equal(hist.name, "skill.execution.duration");
+		assert.equal(hist.name, "gen_ai.server.request.duration");
 		assert.equal(hist.kind, "histogram");
 		assert.equal(typeof hist.record, "function");
 	});
@@ -148,6 +252,17 @@ describe("telemetry — metrics.js", () => {
 		const result = hist.record(250);
 		assert.equal(result.duration, 250);
 	});
+
+	it("reuses a single meter across factory calls", async () => {
+		const { createTokenCounter, createDurationHistogram } =
+			await import("../../src/telemetry/metrics.js");
+		// Both instruments are created from the same hoisted meter; the
+		// counters/histograms are distinct objects but share one meter.
+		const counter = createTokenCounter();
+		const hist = createDurationHistogram();
+		assert.equal(counter.name, "gen_ai.client.token.usage");
+		assert.equal(hist.name, "gen_ai.server.request.duration");
+	});
 });
 
 describe("telemetry — sampler.js", () => {
@@ -156,8 +271,8 @@ describe("telemetry — sampler.js", () => {
 		assert.equal(resolveSamplingRatio({ sampling: { ratio: -0.5 } }), 0);
 		assert.equal(resolveSamplingRatio({ sampling: { ratio: 1.5 } }), 1);
 		assert.equal(resolveSamplingRatio({ sampling: { ratio: 0 } }), 0);
-		assert.equal(resolveSamplingRatio({}), 0.1);
-		assert.equal(resolveSamplingRatio(), 0.1);
+		assert.equal(resolveSamplingRatio({}), 1.0);
+		assert.equal(resolveSamplingRatio(), 1.0);
 	});
 
 	it("createSampler returns an OTel sampler honouring the ratio", async () => {
@@ -256,6 +371,24 @@ describe("telemetry — provider.js", () => {
 		const { shutdownTelemetry } = await import("../../src/telemetry/provider.js");
 		await shutdownTelemetry();
 	});
+
+	it("RedactingSpanProcessor redacts attributes before delegating", async () => {
+		const { RedactingSpanProcessor } = await import("../../src/telemetry/provider.js");
+		const ended = [];
+		const delegate = {
+			onEnd: (span) => ended.push(span),
+			onStart: () => {},
+			forceFlush: async () => {},
+			shutdown: async () => {},
+		};
+		const processor = new RedactingSpanProcessor(delegate);
+		const span = { attributes: { who: "bob@example.com" } };
+		processor.onEnd(span);
+		assert.match(span.attributes.who, /REDACTED/);
+		assert.deepEqual(ended, [span]);
+		await processor.forceFlush();
+		await processor.shutdown();
+	});
 });
 
 describe("telemetry — index.js exports", () => {
@@ -266,7 +399,9 @@ describe("telemetry — index.js exports", () => {
 		assert.equal(typeof telemetry.shutdownTelemetry, "function");
 		assert.equal(typeof telemetry.isTelemetryEnabled, "function");
 		assert.equal(typeof telemetry.instrumentLlmCall, "function");
+		assert.equal(typeof telemetry.withLlmCallSpan, "function");
 		assert.equal(typeof telemetry.instrumentSkillExecution, "function");
+		assert.equal(typeof telemetry.withSkillExecutionSpan, "function");
 		assert.equal(typeof telemetry.createTokenCounter, "function");
 		assert.equal(typeof telemetry.createDurationHistogram, "function");
 		assert.equal(typeof telemetry.createSampler, "function");

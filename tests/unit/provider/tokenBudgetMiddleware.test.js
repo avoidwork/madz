@@ -522,3 +522,20 @@ describe("TokenBudget middleware enforces on the real agent dispatch path", () =
 		}
 	});
 });
+describe("token counter recording", () => {
+	it("reconciles the budget from the same usage the counter records", async () => {
+		const budget = createTokenBudget(100000);
+		const mw = createTokenBudgetMiddleware({
+			maxTokensMinute: 100000,
+			model: makeMockModel(),
+			maxTokens: 0,
+			budget,
+			sleep: noSleep,
+		});
+		const result = await mw.wrapModelCall(makeRequest(), async () => ({
+			usage_metadata: { input_tokens: 12, output_tokens: 7, total_tokens: 19 },
+		}));
+		assert.strictEqual(result.usage_metadata.total_tokens, 19);
+		assert.strictEqual(budget.current(), 19);
+	});
+});

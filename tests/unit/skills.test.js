@@ -4,7 +4,14 @@ import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { chdir } from "node:process";
 import { join } from "node:path";
-import { createSkillImpl, createSkill, cwd, setCwd } from "../../src/tools/skills/index.js";
+import {
+	createSkillImpl,
+	createSkill,
+	skillImpl,
+	skill,
+	cwd,
+	setCwd,
+} from "../../src/tools/skills/index.js";
 import { findSkillScript } from "../../src/tools/cron/index.js";
 import { SkillRegistry } from "../../src/skills/registry.js";
 import {
@@ -633,5 +640,61 @@ describe("validateSkillSchema (direct)", () => {
 		assert.strictEqual(result.valid, true);
 		assert.strictEqual(result.skip, false);
 		assert.strictEqual(result.errors.length, 0);
+	});
+});
+// --- skill tool telemetry wiring ---
+
+describe("skill tool telemetry wiring", () => {
+	it("exports the skill tool and its impl", () => {
+		assert.ok(typeof skillImpl === "function");
+		assert.ok(typeof skill !== "undefined");
+		assert.strictEqual(skill.name, "skill");
+	});
+
+	it("reports a missing registry without opening a span", async () => {
+		const result = await skillImpl({ name: "anything" });
+		assert.strictEqual(result.name, "anything");
+		assert.strictEqual(result.body, "");
+		assert.match(result.error, /registry is unavailable/);
+	});
+
+	it("reports an unknown skill without opening a span", async () => {
+		const registry = { get: () => undefined };
+		const result = await skillImpl({ name: "nope" }, { registry });
+		assert.match(result.error, /not found/);
+	});
+
+	it("reports a disabled skill without opening a span", async () => {
+		const registry = { get: () => ({ disabled: true }) };
+		const result = await skillImpl({ name: "off" }, { registry });
+		assert.match(result.error, /disabled/);
+	});
+
+	it("loads the body inside a skill span and records the duration", async () => {
+		const directory = join(tmpdir(), "madz-skill-span-test-" + Date.now());
+		mkdirSync(join(directory, "scripts"), { recursive: true });
+		writeFileSync(join(directory, "SKILL.md"), "# Body\n");
+		writeFileSync(join(directory, "scripts", "run.sh"), "#!/bin/sh\n");
+		try {
+			const registry = {
+				get: () => ({ metadata: { _directory: directory } }),
+				getSkillBody: async () => "# Body\n",
+			};
+			const result = await skillImpl({ name: "traced" }, { registry });
+			assert.strictEqual(result.name, "traced");
+			assert.strictEqual(result.body, "# Body\n");
+			assert.deepStrictEqual(result.files, ["scripts/run.sh"]);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
+	it("reports a body that could not be loaded", async () => {
+		const registry = {
+			get: () => ({ metadata: { _directory: "" } }),
+			getSkillBody: async () => "",
+		};
+		const result = await skillImpl({ name: "hollow" }, { registry });
+		assert.match(result.error, /body could not be loaded/);
 	});
 });

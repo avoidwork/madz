@@ -6,6 +6,7 @@ import { AIMessageChunk } from "@langchain/core/messages";
 import { logger } from "../shared/logger.js";
 import { createTokenBudget } from "./tokenBudget.js";
 import { createCopilotFetch, base } from "./copilotAuth.js";
+import { withLlmCallSpan } from "../telemetry/llmInstrumenter.js";
 
 /** Default retry delay (ms) when a 429 carries no `retry-after` hint. */
 export const DEFAULT_RETRY_AFTER_MS = 60_000;
@@ -298,6 +299,35 @@ export function createChatModel(config, options = {}) {
 		}
 	}
 
+	return model;
+}
+
+/**
+ * Create a ChatOpenAI model instance whose invocations are wrapped in an
+ * OpenTelemetry LLM call span at the provider boundary. The span nests under
+ * the ambient context (the turn root span) and carries provider/model
+ * attributes. This is the single LLM provider boundary consumed by the
+ * orchestrator and subagents.
+ * @param {ProviderConfig} config - Provider configuration object
+ * @param {Object} [options] - Extra options
+ * @param {string} [options.memoryDir] - Memory directory holding `auth.json` (Copilot)
+ * @returns {ChatOpenAI} A configured ChatOpenAI instance with telemetry wiring
+ */
+export function createInstrumentedChatModel(config, options = {}) {
+	const model = createChatModel(config, options);
+	const provider = config.type || "openai";
+	const modelName = config.model;
+	const origInvoke = model.invoke.bind(model);
+	model.invoke = async function (...args) {
+		// Unwrap the span envelope: callers of `invoke` expect the model's
+		// AIMessage, not the telemetry handle.
+		const { result } = await withLlmCallSpan({
+			provider,
+			model: modelName,
+			fn: () => origInvoke(...args),
+		});
+		return result;
+	};
 	return model;
 }
 

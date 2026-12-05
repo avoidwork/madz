@@ -2,9 +2,14 @@ import { createMiddleware, countTokensApproximately } from "langchain";
 import { Command } from "@langchain/langgraph";
 import { getSharedTokenBudget, getRetryDelayMs, DEFAULT_RETRY_AFTER_MS } from "./openai.js";
 import { logger } from "../shared/logger.js";
+import { createTokenCounter } from "../telemetry/metrics.js";
 
 /** Number of dispatch-level retries on a 429 when the token budget is enabled. */
 const RATE_LIMIT_RETRIES = 1;
+
+// A single shared token counter. Created once at module load so every
+// dispatch records against the same instrument.
+const tokenCounter = createTokenCounter();
 
 /** Number of re-sends after a context-window compaction. */
 const CONTEXT_RETRIES = 1;
@@ -20,22 +25,32 @@ const DEFAULT_OUTPUT_RESERVE = 4096;
  * @returns {number} Actual prompt + completion tokens, or 0 when absent
  */
 export function readUsageTokens(result) {
-	// The handler may return an AIMessage directly or a ModelResponse
-	// (`{ result: [AIMessage, ...] }`); read usage from whichever is present.
-	const last = Array.isArray(result?.result) ? result.result[result.result.length - 1] : undefined;
-	const usage =
-		result?.usage_metadata ??
-		last?.usage_metadata ??
-		result?.usage ??
-		result?.llmOutput?.usage ??
-		last?.response_metadata?.usage ??
-		last?.response_metadata?.tokenUsage;
+	const usage = readUsage(result);
 	if (!usage) return 0;
 	const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 	const prompt = num(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens);
 	const completion = num(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens);
 	const total = num(usage.total_tokens ?? usage.totalTokens);
 	return total > 0 ? total : prompt + completion;
+}
+
+/**
+ * Locate the raw `usage` object on a dispatch response, if any.
+ * @param {Object} result - The model response from the wrapped handler
+ * @returns {Object|undefined} The usage object, when present
+ */
+function readUsage(result) {
+	// The handler may return an AIMessage directly or a ModelResponse
+	// (`{ result: [AIMessage, ...] }`); read usage from whichever is present.
+	const last = Array.isArray(result?.result) ? result.result[result.result.length - 1] : undefined;
+	return (
+		result?.usage_metadata ??
+		last?.usage_metadata ??
+		result?.usage ??
+		result?.llmOutput?.usage ??
+		last?.response_metadata?.usage ??
+		last?.response_metadata?.tokenUsage
+	);
 }
 
 /**
@@ -132,6 +147,15 @@ export function createTokenBudgetMiddleware(options = {}) {
 					// Reconcile the reserved entry to the actual usage reported by the API.
 					const actual = readUsageTokens(result);
 					if (actual > 0) budget.reconcile(handle, actual);
+					// Record the same usage on the telemetry counter, split by dimension.
+					const usage = readUsage(result);
+					if (usage) {
+						const num = (v) => (Number.isFinite(v) && v > 0 ? v : undefined);
+						tokenCounter.record(
+							num(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens),
+							num(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens),
+						);
+					}
 					if (stateUpdate) return new Command({ update: stateUpdate });
 					return result;
 				} catch (err) {

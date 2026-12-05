@@ -1,6 +1,8 @@
 import { ParentBasedSampler, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
 
-const DEFAULT_RATIO = 0.1;
+// The harness is an interactive CLI, not a high-throughput service: ratio
+// sampling would discard 90% of agent traces. 1.0 is the correct default.
+const DEFAULT_RATIO = 1.0;
 
 /**
  * Resolve the sampling ratio from telemetry config. A ratio of 0 is honoured.

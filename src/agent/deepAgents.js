@@ -13,7 +13,7 @@ import { isCancelledToolMessage } from "../shared/cancelledToolMessage.js";
 import { loadConfig } from "../config/loader.js";
 import { loadSystemPrompt } from "../memory/prompts.js";
 import { SkillRegistry } from "../skills/registry.js";
-import { createChatModel, resolveCopilotModel } from "../provider/openai.js";
+import { createInstrumentedChatModel, resolveCopilotModel } from "../provider/openai.js";
 import { getModelContextLength } from "../provider/modelInfo.js";
 import { getActiveProviderConfig, getActiveProviderName } from "../provider/index.js";
 import { createTokenBudgetMiddleware } from "../provider/tokenBudgetMiddleware.js";
@@ -104,7 +104,7 @@ export async function createSubagentDefinitions(allTools, model, skillRegistry, 
 		// rate limits while applying the per-agent tuning.
 		let agentModel = model;
 		if (Object.keys(overrides).length > 0) {
-			agentModel = createChatModel(
+			agentModel = createInstrumentedChatModel(
 				{
 					...providerConfig,
 					...overrides,
@@ -382,7 +382,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	if (providerConfig.type === "github-copilot") {
 		providerConfig.model = await resolveCopilotModel(providerConfig, { memoryDir });
 	}
-	const model = createChatModel(providerConfig, { memoryDir });
+	const model = createInstrumentedChatModel(providerConfig, { memoryDir });
 
 	// Validate email provider config at startup (non-blocking)
 	if (config.email?.provider?.type) {
