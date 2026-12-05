@@ -241,6 +241,7 @@ browser:
 - **`maxContentChars`** truncates the text `extract` and `evaluate` return, and the result is flagged `truncated`.
 - **`networkIdleMs`** is the quiet time `waitFor` treats as network idle.
 - Chromium runs with `--no-sandbox` (needed in the container), so it has no process isolation of its own. Keep `allowlist` set if the model should not reach internal hosts.
+- **`BROWSER_WS_ENDPOINT`** (env var, not config) points the `browser` tool at a remote browser over the DevTools Protocol WebSocket. When set to a `ws://` or `wss://` URL, the tool connects via `puppeteer.connect()` instead of launching the container's local Chromium; when unset, behavior is unchanged. Chrome binds `--remote-debugging-port` to `127.0.0.1` only, so a forwarder (socat) or SSH tunnel is needed to reach a host browser from the container. The debug port is a full remote-control surface — never expose it unauthenticated on any interface. The endpoint is read from the process environment only and is never persisted to config files or logged.
 
 ### Rate Limiting
 
