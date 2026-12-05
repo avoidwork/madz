@@ -317,9 +317,9 @@ Set `baseUrl` to your local Ollama instance (e.g. `http://localhost:11434`) to e
 
 ### File Path Autocomplete
 
-While typing in the input bar, type `@` followed by a path fragment to open a live file picker. It globs the active project directory (excluding `node_modules`, `.git`, and `dist`), filters by a case-insensitive substring match, and lists matching files sorted by path length (shortest first), then by locale collation. A rotating window shows up to 3 options at a time with the `▸` indicator.
+While typing in the input bar, type `@` followed by a path fragment to open a live file picker. It globs the active project directory (excluding `node_modules`, `.git`, and `dist`), filters by a case-insensitive substring match, and lists matching files and directories sorted by path length (shortest first), then by locale collation. Directories are marked with a trailing `/` so they are distinguishable from files. A rotating window shows up to 3 options at a time with the `▸` indicator.
 
-The picker owns all input while open: printable characters refine the filter, backspace deletes, left/right move the cursor, up/down navigate the list, Enter inserts the selected path, and Escape closes without selecting. The filter is always a substring match — never interpolated into a glob pattern — so glob metacharacters are treated literally.
+The picker owns all input while open: printable characters refine the filter, backspace deletes, left/right move the cursor, up/down navigate the list, Enter inserts the selected path, and Escape closes without selecting. When a directory is selected, its path is inserted with the trailing `/` preserved so the agent receives an unambiguous directory path. The filter is always a substring match — never interpolated into a glob pattern — so glob metacharacters are treated literally.
 
 ### Command Autocomplete
 
