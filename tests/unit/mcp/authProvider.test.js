@@ -1,4 +1,4 @@
-import { test, describe } from "node:test";
+import { test, describe, mock } from "node:test";
 import assert from "node:assert";
 import {
 	LangChainOAuthClientProvider,
@@ -260,6 +260,235 @@ describe("LangChainOAuthClientProvider", () => {
 			const params = provider.prepareTokenRequest("app:mcp");
 			assert.strictEqual(params.get("code"), "store-code");
 			await provider._stopCallbackServer();
+		});
+	});
+
+	describe("device flow prepareTokenRequest", () => {
+		const SERVER_URL = "https://mcp.example.com";
+		const DEVICE_ENDPOINT = "https://mcp.example.com/device";
+		const TOKEN_ENDPOINT = "https://mcp.example.com/token";
+
+		test("returns device-code params after discovering metadata and requesting a device code", async () => {
+			const provider = await createAuthProvider(
+				{ flow: "device", clientId: "my-client" },
+				{ serverUrl: SERVER_URL },
+			);
+			// Mock the metadata discovery, device code request, and token poll.
+			let fetchCalls = 0;
+			mock.method(global, "fetch", async (url) => {
+				fetchCalls++;
+				if (url.includes("/.well-known/oauth-authorization-server")) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							issuer: SERVER_URL,
+							authorization_endpoint: "https://mcp.example.com/authorize",
+							token_endpoint: TOKEN_ENDPOINT,
+							device_authorization_endpoint: DEVICE_ENDPOINT,
+						}),
+					};
+				}
+				if (url.includes("/.well-known/oauth-protected-resource")) {
+					return { ok: false, status: 404, json: async () => ({}) };
+				}
+				if (url === DEVICE_ENDPOINT) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							device_code: "device-code-123",
+							user_code: "ABCD-EFGH",
+							verification_uri: "https://mcp.example.com/device",
+							expires_in: 600,
+							interval: 5,
+						}),
+					};
+				}
+				if (url === TOKEN_ENDPOINT) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({ access_token: "access-token", token_type: "Bearer" }),
+					};
+				}
+				return { ok: false, status: 404, json: async () => ({}) };
+			});
+
+			const params = await provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(params.get("grant_type"), "urn:ietf:params:oauth:grant-type:device_code");
+			assert.strictEqual(params.get("device_code"), "device-code-123");
+			assert.ok(fetchCalls >= 3, "metadata, device code, and token poll were fetched");
+		});
+
+		test("fails loudly when no device authorization endpoint is advertised", async () => {
+			const provider = await createAuthProvider(
+				{ flow: "device", clientId: "my-client" },
+				{ serverUrl: SERVER_URL },
+			);
+			mock.method(global, "fetch", async (url) => {
+				if (url.includes("/.well-known/oauth-authorization-server")) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							issuer: SERVER_URL,
+							authorization_endpoint: "https://mcp.example.com/authorize",
+							token_endpoint: TOKEN_ENDPOINT,
+						}),
+					};
+				}
+				return { ok: false, status: 404, json: async () => ({}) };
+			});
+
+			await assert.rejects(
+				() => provider.prepareTokenRequest("app:mcp"),
+				/does not advertise a device_authorization_endpoint/,
+			);
+		});
+
+		test("throws when no serverUrl is provided", async () => {
+			const provider = await createAuthProvider({ flow: "device", clientId: "my-client" });
+			await assert.rejects(
+				() => provider.prepareTokenRequest("app:mcp"),
+				/requires the MCP server URL/,
+			);
+		});
+
+		test("surfaces the verification URI and user code via the registered callback", async () => {
+			const provider = await createAuthProvider(
+				{ flow: "device", clientId: "my-client" },
+				{ serverUrl: SERVER_URL },
+			);
+			let surfaced;
+			provider.onDeviceCode((info) => {
+				surfaced = info;
+			});
+			mock.method(global, "fetch", async (url) => {
+				if (url.includes("/.well-known/oauth-authorization-server")) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							issuer: SERVER_URL,
+							authorization_endpoint: "https://mcp.example.com/authorize",
+							token_endpoint: TOKEN_ENDPOINT,
+							device_authorization_endpoint: DEVICE_ENDPOINT,
+						}),
+					};
+				}
+				if (url.includes("/.well-known/oauth-protected-resource")) {
+					return { ok: false, status: 404, json: async () => ({}) };
+				}
+				if (url === DEVICE_ENDPOINT) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							device_code: "device-code-123",
+							user_code: "ABCD-EFGH",
+							verification_uri: "https://mcp.example.com/device",
+							expires_in: 600,
+							interval: 5,
+						}),
+					};
+				}
+				if (url === TOKEN_ENDPOINT) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({ access_token: "access-token", token_type: "Bearer" }),
+					};
+				}
+				return { ok: false, status: 404, json: async () => ({}) };
+			});
+
+			await provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(surfaced.verificationUri, "https://mcp.example.com/device");
+			assert.strictEqual(surfaced.userCode, "ABCD-EFGH");
+		});
+
+		test("selects the authorization server advertising the device endpoint from multiple servers", async () => {
+			const provider = await createAuthProvider(
+				{ flow: "device", clientId: "my-client" },
+				{ serverUrl: SERVER_URL },
+			);
+			mock.method(global, "fetch", async (url) => {
+				if (
+					url.includes("mcp.example.com") &&
+					url.includes("/.well-known/oauth-authorization-server")
+				) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							issuer: SERVER_URL,
+							authorization_endpoint: "https://mcp.example.com/authorize",
+							token_endpoint: TOKEN_ENDPOINT,
+						}),
+					};
+				}
+				if (
+					url.includes("mcp.example.com") &&
+					url.includes("/.well-known/oauth-protected-resource")
+				) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							resource: "https://mcp.example.com/api",
+							authorization_servers: ["https://as1.example.com", "https://as2.example.com"],
+						}),
+					};
+				}
+				if (url === "https://as2.example.com/device") {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							device_code: "device-code-456",
+							user_code: "WXYZ-1234",
+							verification_uri: "https://as2.example.com/device",
+							expires_in: 600,
+							interval: 5,
+						}),
+					};
+				}
+				if (url === "https://as2.example.com/token") {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({ access_token: "access-token", token_type: "Bearer" }),
+					};
+				}
+				if (url.includes("as1.example.com")) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							issuer: "https://as1.example.com",
+							authorization_endpoint: "https://as1.example.com/authorize",
+							token_endpoint: "https://as1.example.com/token",
+						}),
+					};
+				}
+				if (url.includes("as2.example.com")) {
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({
+							issuer: "https://as2.example.com",
+							authorization_endpoint: "https://as2.example.com/authorize",
+							token_endpoint: "https://as2.example.com/token",
+							device_authorization_endpoint: "https://as2.example.com/device",
+						}),
+					};
+				}
+				return { ok: false, status: 404, json: async () => ({}) };
+			});
+
+			const params = await provider.prepareTokenRequest("app:mcp");
+			assert.strictEqual(params.get("device_code"), "device-code-456");
 		});
 	});
 
