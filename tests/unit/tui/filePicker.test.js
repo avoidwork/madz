@@ -7,6 +7,7 @@ import {
 	shouldOpenPicker,
 	replaceToken,
 	sortFiles,
+	markDirectories,
 	MAX_VISIBLE,
 	FilePicker,
 } from "../../../src/tui/filePicker.js";
@@ -209,14 +210,14 @@ describe("replaceToken", () => {
 });
 
 describe("sortFiles", () => {
-	it("sorts by length (shortest first), then locale", () => {
+	it("sorts alphabetically by locale collation", () => {
 		const result = sortFiles(["src/very-long.js", "src/a.js", "src/mid.js"]);
 		assert.deepStrictEqual(result, ["src/a.js", "src/mid.js", "src/very-long.js"]);
 	});
 
-	it("uses locale collation as a tiebreaker for equal lengths", () => {
-		const result = sortFiles(["src/z.js", "src/a.js", "src/m.js"]);
-		assert.deepStrictEqual(result, ["src/a.js", "src/m.js", "src/z.js"]);
+	it("ignores path length and orders purely alphabetically", () => {
+		const result = sortFiles(["src/b.js", "src/aaaaaaaa.js"]);
+		assert.deepStrictEqual(result, ["src/aaaaaaaa.js", "src/b.js"]);
 	});
 
 	it("returns a new array without mutating the input", () => {
@@ -226,9 +227,53 @@ describe("sortFiles", () => {
 		assert.deepStrictEqual(input, ["src/z.js", "src/a.js"]);
 	});
 
-	it("handles case and accents naturally as a tiebreaker", () => {
+	it("handles case and accents naturally", () => {
 		const result = sortFiles(["src/é.js", "src/E.js", "src/a.js"]);
 		assert.deepStrictEqual(result, ["src/a.js", "src/E.js", "src/é.js"]);
+	});
+});
+
+describe("markDirectories", () => {
+	it("marks directory entries with a trailing slash", async () => {
+		const fs = await import("node:fs/promises");
+		const os = await import("node:os");
+		const path = await import("node:path");
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "filepicker-"));
+		try {
+			await fs.mkdir(path.join(dir, "subdir"));
+			await fs.writeFile(path.join(dir, "file.txt"), "x");
+			const marked = await markDirectories(["subdir", "file.txt"], dir);
+			assert.deepStrictEqual(marked, ["subdir/", "file.txt"]);
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("leaves entries that cannot be stat'd unmarked", async () => {
+		const fs = await import("node:fs/promises");
+		const os = await import("node:os");
+		const path = await import("node:path");
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "filepicker-"));
+		try {
+			const marked = await markDirectories(["missing"], dir);
+			assert.deepStrictEqual(marked, ["missing"]);
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("marks empty directories", async () => {
+		const fs = await import("node:fs/promises");
+		const os = await import("node:os");
+		const path = await import("node:path");
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "filepicker-"));
+		try {
+			await fs.mkdir(path.join(dir, "empty"));
+			const marked = await markDirectories(["empty"], dir);
+			assert.deepStrictEqual(marked, ["empty/"]);
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
 	});
 });
 

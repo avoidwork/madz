@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Box, Text, useInput } from "ink";
 import fg from "fast-glob";
+import { stat } from "node:fs/promises";
 
 /** Maximum number of visible options in the picker list. */
 export const MAX_VISIBLE = 3;
@@ -103,14 +104,35 @@ export function replaceToken(value, tokenStart, tokenEnd, path) {
 }
 
 /**
- * Sort file paths by length (shortest first), then by locale collation as a
- * tiebreaker so the list is human-friendly (accents and case handled
- * naturally). Returns a new sorted array.
+ * Sort file paths alphabetically by locale collation so the list is
+ * human-friendly (accents and case handled naturally). Returns a new sorted
+ * array.
  * @param {string[]} files - The file paths to sort
  * @returns {string[]} The sorted file paths
  */
 export function sortFiles(files) {
-	return [...files].sort((a, b) => a.length - b.length || a.localeCompare(b));
+	return [...files].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Mark directory entries with a trailing `/` so they are distinguishable from
+ * files in the picker listing. Entries that cannot be stat'd (e.g., broken
+ * symlinks) are left unmarked. Returns a new array.
+ * @param {string[]} entries - The globbed paths (relative to cwd)
+ * @param {string} cwd - The directory the glob was rooted at
+ * @returns {Promise<string[]>} The entries with directories marked by `/`
+ */
+export async function markDirectories(entries, cwd) {
+	const marked = [];
+	for (const entry of entries) {
+		try {
+			const stats = await stat(`${cwd}/${entry}`);
+			marked.push(stats.isDirectory() ? `${entry}/` : entry);
+		} catch (_err) {
+			marked.push(entry);
+		}
+	}
+	return marked;
 }
 
 /**
@@ -143,7 +165,7 @@ export function FilePicker({ value, onChange, onClose, cwd }) {
 			try {
 				const results = await fg("**/*", {
 					cwd,
-					onlyFiles: true,
+					onlyFiles: false,
 					ignore: EXCLUDED_DIRS,
 					dot: false,
 					deep: 10,
@@ -151,10 +173,13 @@ export function FilePicker({ value, onChange, onClose, cwd }) {
 					suppressErrors: true,
 				});
 				if (!cancelled) {
-					// Sort once at cache time using locale collation so the list
-					// is human-friendly (accents and case handled naturally).
-					// Cap the cached list so huge repos stay responsive.
-					const sorted = sortFiles(results.slice(0, MAX_FILES));
+					// Mark directories with a trailing `/` so they are
+					// distinguishable from files, then sort once at cache time
+					// using locale collation so the list is human-friendly
+					// (accents and case handled naturally). Cap the cached list
+					// so huge repos stay responsive.
+					const marked = await markDirectories(results, cwd);
+					const sorted = sortFiles(marked.slice(0, MAX_FILES));
 					filesRef.current = sorted;
 					setFiles(sorted);
 					setLoaded(true);

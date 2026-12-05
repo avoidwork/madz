@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change tui-file-path-autocomplete. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Trigger file picker on @ token
 The system SHALL open the file picker only when the input contains an `@` token that is the trigger token at a word boundary (start of input or preceded by a space), the cursor is at the end of the token, and the token is followed by word characters. The trigger is validated with a regex using `\w`.
 
@@ -42,22 +44,30 @@ The system SHALL derive the filter from the token at the cursor, where the token
 - **THEN** the file picker closes
 
 ### Requirement: File list from cwd
-The system SHALL glob the current working directory for files using a fixed pattern, excluding `node_modules`, `.git`, and `dist`, with `onlyFiles: true`.
+The system SHALL glob the current working directory for files and directories using a fixed pattern, excluding `node_modules`, `.git`, and `dist`, with `onlyFiles: false`. Directory entries SHALL be marked with a trailing `/` so they are distinguishable from files in the listing.
 
 #### Scenario: Files are listed from cwd
 - **WHEN** the picker opens
 - **THEN** the picker lists matching files from the current working directory
 
+#### Scenario: Directories are listed from cwd
+- **WHEN** the picker opens and the cwd contains directories
+- **THEN** the picker lists matching directories from the current working directory, each marked with a trailing `/`
+
 #### Scenario: Excluded directories are not listed
 - **WHEN** the cwd contains `node_modules`, `.git`, or `dist` directories
-- **THEN** files in those directories are not listed
+- **THEN** files in those directories are not listed and the excluded directories themselves are not listed
 
-### Requirement: Results sorted by length then locale
-The system SHALL sort the file list by length (shortest first), then by locale collation as a tiebreaker, so the list is human-friendly.
+#### Scenario: Empty directories are listed
+- **WHEN** the cwd contains an empty directory
+- **THEN** the empty directory is listed with its trailing `/` marker
 
-#### Scenario: Results are sorted by length then locale
+### Requirement: Results sorted alphabetically by locale
+The system SHALL sort the file list alphabetically by locale collation, so the list is human-friendly and reads in a predictable order.
+
+#### Scenario: Results are sorted alphabetically by locale
 - **WHEN** the picker lists files
-- **THEN** the files are sorted by length (shortest first), then by locale collation
+- **THEN** the files are sorted alphabetically by locale collation, regardless of path length
 
 ### Requirement: Filter is substring match only
 The system SHALL treat the filter as a case-insensitive substring match against file paths, never interpolating it into a glob pattern.
@@ -109,11 +119,15 @@ The system SHALL have the picker own all input while it is open, handling printa
 - **THEN** the picker closes without selecting
 
 ### Requirement: Selection replaces @ token
-The system SHALL replace the `@` token (from token start to token end) with the full selected path on Enter.
+The system SHALL replace the `@` token (from token start to token end) with the full selected path on Enter. When the selected entry is a directory, the inserted path SHALL retain its trailing `/` separator so the agent receives an unambiguous directory path.
 
 #### Scenario: Path replaces token
 - **WHEN** the user selects a path
 - **THEN** the `@` token is replaced with the path as-is
+
+#### Scenario: Directory path retains trailing separator
+- **WHEN** the user selects a directory entry
+- **THEN** the `@` token is replaced with the directory path including its trailing `/`
 
 ### Requirement: InputPanel unfocused while picker open
 The system SHALL set the `InputPanel` to `focus={false}` while the picker is open, and the App-level `useInput` SHALL bail when the picker is open.
@@ -125,4 +139,3 @@ The system SHALL set the `InputPanel` to `focus={false}` while the picker is ope
 #### Scenario: App-level handler bails when picker open
 - **WHEN** the picker is open and the user presses up/down or Escape
 - **THEN** the App-level `useInput` does not handle those keys (history nav / interrupt)
-

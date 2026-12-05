@@ -512,7 +512,7 @@ app.js ─────├── onboardingPanel.js (state machine: INIT → ATTR
            ├── messageList.js ───────┤ (coalesces segments, memoized list)
            ├── messageBubble.js ─────┤ (role-colored bubble, markdown, tool display; React.memo)
            ├── markdownText.js ──────┘ (uses marked)
-           ├── filePicker.js ─────── (fast-glob file autocomplete, `@` trigger)
+           ├── filePicker.js ─────── (fast-glob file + directory autocomplete, `@` trigger; directories marked with trailing `/`)
            ├── commandPicker.js ──── (command autocomplete, `/` trigger)
            ├── scrollView.js ─────── (homegrown VirtualScrollView, useBoxMetrics)
            ├── useMouseScroll.js ─── (SGR mouse sequence parsing, wheel/drag/click)
