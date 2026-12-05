@@ -89,6 +89,10 @@ let config;
 let sessionState;
 let registry;
 let tracer = null;
+// The no-op tracer. `getTracer()` is only meaningful after the SDK starts;
+// before that (or when telemetry is disabled) spans must be inert rather than
+// throw on a null tracer.
+let noopTracer = null;
 let scheduleManager;
 let loadContext;
 let readMemoryFile;
@@ -110,6 +114,18 @@ let compactContext;
 let getContextMessages;
 
 let bootstrapPromise = null;
+
+/**
+ * Resolve the tracer used to open harness spans. Falls back to the no-op
+ * tracer so a span opened before the SDK starts (or with telemetry disabled)
+ * is inert instead of throwing on a null tracer.
+ * @returns {import("@opentelemetry/api").Tracer} The tracer
+ */
+function getSpanTracer() {
+	if (tracer) return tracer;
+	noopTracer ??= trace.getTracer("madz-harness");
+	return noopTracer;
+}
 
 /** Resolve a (possibly relative) config path against the configured cwd. */
 function fromCwd(path) {
@@ -338,7 +354,7 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 	// Open a turn-level root span inside the ambient context so LLM spans,
 	// skill spans, and auto-instrumented HTTP spans nest under it instead of
 	// being orphans. The span is ended when the turn settles.
-	const turnSpan = tracer.startSpan("agent.turn", {
+	const turnSpan = getSpanTracer().startSpan("agent.turn", {
 		kind: SpanKind.INTERNAL,
 		attributes: { "mz.turn.provider": providerName },
 	});
@@ -498,7 +514,7 @@ async function runIndexCode() {
 	const { context, trace, SpanKind, SpanStatusCode } = await import("@opentelemetry/api");
 
 	// Root span for the indexing run so the work is traced, not orphaned.
-	const indexSpan = tracer.startSpan("agent.index", { kind: SpanKind.INTERNAL });
+	const indexSpan = getSpanTracer().startSpan("agent.index", { kind: SpanKind.INTERNAL });
 	return context.with(trace.setSpan(context.active(), indexSpan), async () => {
 		try {
 			const code = await indexProjects({ createVectorStore, createEmbedder, reindex });

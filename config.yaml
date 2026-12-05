@@ -276,7 +276,7 @@ telemetry:
     protocol: console
     timeoutMs: 10000
   sampling:
-    ratio: 0.1
+    ratio: 1.0
 tui:
   mouseScrollLines: 3
   name: Madz
