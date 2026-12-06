@@ -104,8 +104,8 @@ Please add the "approved" label before requesting implementation.
 Check whether an open PR already references this issue.
 
 ```bash
-# Query GitHub for open PRs whose body references this issue
-EXISTING_PR=$(gh pr list --state open --search "#$ISSUE_NUM in:body" --json number,url --repo "$REPO" --jq '.[0] // empty')
+# Query GitHub for open PRs referencing this issue (title or body)
+EXISTING_PR=$(gh pr list --state open --search "#$ISSUE_NUM" --json number,url --repo "$REPO" --jq '.[0] // empty')
 
 if [ -n "$EXISTING_PR" ]; then
   PR_NUM=$(echo "$EXISTING_PR" | jq -r '.number')
@@ -124,15 +124,13 @@ If an open PR is found, stop and report it. Do not proceed to Step 5.
 After Step 4 passes (no open PR found), mark the issue as being worked on:
 
 ```bash
-gh issue edit "$ISSUE_NUM" --add-label "in progress" --repo "$REPO"
+gh issue edit "$ISSUE_NUM" --add-label "in progress" --repo "$REPO" || true
 
 # Verify the label was added successfully
 LABEL_CHECK=$(gh issue view "$ISSUE_NUM" --json labels --jq '.labels[].name' --repo "$REPO" 2>/dev/null || true)
 if ! echo "$LABEL_CHECK" | grep -q 'in progress'; then
-  echo "ERROR: Failed to add 'in progress' label to issue #$ISSUE_NUM."
-  exit 1
+  echo "WARNING: Failed to add 'in progress' label to issue #$ISSUE_NUM. Continuing."
 fi
-echo "Label 'in progress' verified on issue #$ISSUE_NUM."
 ```
 
 ### Step 6: Categorize the Work
@@ -240,24 +238,14 @@ If `SKIP_OPENSPEC` was set in Step 7, include `SKIP_OPENSPEC=true` in the chain 
 
 **Read the `PR_NUMBER` from the structured output printed by `create-feature`.** Do not attempt to grep a shell variable — the value is in the conversation history.
 
-Add a reusable capture pattern to extract `PR_NUMBER` from the conversation history after `create-feature` completes:
-
-```bash
-# Capture PR_NUMBER from the conversation history (last occurrence wins)
-# The chained skill prints lines like: PR_NUMBER=42 or PR_URL=https://...
-# Use grep to find lines matching the pattern, take the last one
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | sed -n 's/^PR_NUMBER=\([0-9]\{1,\}\)$/\1/p' | tail -1)
-if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: Could not capture PR_NUMBER from create-feature output. Conversation history:"
-  echo "$CONVERSATION_HISTORY" | tail -20
-  exit 1
-fi
-echo "PR_NUMBER=$PR_NUMBER"
-```
-
 **Do NOT create todo items in this skill.** Todo management is the sole responsibility of `create-feature`.
 
-**If create-feature fails:** Log the error, skip Step 9 (commenting), and report the failure in the final summary. Do not attempt to recover.
+**If create-feature fails:** Remove the `in progress` label, log the error, skip Step 9 (commenting), and report the failure in the final summary. Do not attempt to recover.
+
+```bash
+# Roll back the in-progress label so the issue is not permanently locked
+gh issue edit "$ISSUE_NUM" --remove-label "in progress" --repo "$REPO" || true
+```
 
 ### Step 9: Comment on Issue
 
@@ -267,12 +255,6 @@ Use the `PR_NUMBER` from the structured output printed by `create-feature` in St
 
 ```bash
 gh issue comment "$ISSUE_NUM" --repo "$REPO" --body "Fixed in #${PR_NUMBER}."
-
-# Verify the comment was posted successfully
-COMMENT_CHECK=$(gh issue view "$ISSUE_NUM" --json comments --jq '.comments[-1].body' --repo "$REPO" 2>/dev/null || true)
-if ! echo "$COMMENT_CHECK" | grep -q "Fixed in #${PR_NUMBER}"; then
-  echo "WARNING: Failed to verify comment on issue #$ISSUE_NUM."
-fi
 ```
 
 If the comment fails, note it in the final report but do not stop.
@@ -282,7 +264,7 @@ If the comment fails, note it in the final report but do not stop.
 - **Issue not found:** Report the error clearly with the provided ID.
 - **Not authenticated:** Suggest running `gh auth login`.
 - **Network error:** Retry once, then report the failure.
-- **`/create-feature` failure:** Report the specific failure and continue with what was accomplished. Never leave the queue half-done.
+- **`/create-feature` failure:** Remove the `in progress` label, report the specific failure, and continue with what was accomplished. Never leave the queue half-done.
 
 ## Gotchas
 
@@ -290,6 +272,7 @@ If the comment fails, note it in the final report but do not stop.
 - **Step 4 is the re-entry gate.** If an open PR referencing the issue is found, stop — do not proceed to Step 5 or create a duplicate PR.
 - **PR number comes from create-feature output.** The `create-feature` skill prints `PR_NUMBER=<number>` as structured output. Read it from the conversation history.
 - **Todo management is delegated.** The `create-feature` skill owns todo items. Do not create todos in this skill.
+- **Label rollback on failure.** If `create-feature` fails, remove the `in progress` label so the issue is not permanently locked out of future scans.
 
 ## Example
 
