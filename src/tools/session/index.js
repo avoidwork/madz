@@ -1,236 +1,106 @@
+/**
+ * Session domain tool — dispatches on an `action` enum.
+ * `search` retrieves or searches past conversations; `reflection` extracts
+ * user messages from recent sessions.
+ * @module tools/session
+ */
+
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { readdir, readFile, access, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { parseFrontmatter } from "../../memory/reader.js";
-import { loadConfig } from "../../config/loader.js";
+import { searchImpl } from "./search.js";
+import { reflectionImpl } from "./reflection.js";
 
-const execFileAsync = promisify(execFile);
-const FS = Object.freeze({ MODE_RDONLY: 0 });
+export { searchImpl } from "./search.js";
+export { reflectionImpl } from "./reflection.js";
 
-/**
- * Check if a path exists.
- * @param {string} path - Filesystem path
- * @returns {Promise<boolean>}
- */
-async function exists(path) {
-	try {
-		await access(path, FS.MODE_RDONLY);
-		return true;
-	} catch (_err) {
-		return false;
-	}
-}
+// ---------------------------------------------------------------------------
+// Action dispatch
+// ---------------------------------------------------------------------------
 
 /**
- * Search past conversations. Supports query keyword search,
- * full conversation retrieval by ID, or browsing all sessions.
- * @param {z.infer<typeof SessionSearchSchema>} input - The tool input
- * @param {object} [options] - Runtime options for test injection
- * @param {string} [options.cwd] - Working directory (overrides config)
- * @param {string} [options.sessionsDir] - Sessions subdirectory (overrides config)
- * @returns {Promise<{ ok: boolean, conversation?: string, snippets?: string, conversations?: Array<{ file: string, date: string, sessionId: string, preview: string }>, error?: string }>} Structured search results or conversation content
+ * Valid actions for the session domain tool.
+ * @type {string[]}
  */
-export async function searchSessionImpl(input, options = {}) {
-	const config = loadConfig();
-	const cwd = options.cwd || config.appPath;
-	const memory = config.memory || {};
-	const sessionsDir = join(cwd, options.sessionsDir || memory.sessionsDir || "memory/sessions/");
-
-	if (input.conversationId) {
-		return getFullConversation(sessionsDir, input.conversationId);
-	}
-
-	if (input.query) {
-		return searchConversations(sessionsDir, input.query, input.limit || 10);
-	}
-
-	return browseConversations(sessionsDir);
-}
-
-export const searchSession = tool(searchSessionImpl, {
-	name: "searchSession",
-	description:
-		"Search past conversations. Use query for keyword search, conversationId for full retrieval, or call without arguments to browse available conversations.",
-	schema: z.object({
-		query: z.string().optional().describe("Search query to find matching conversations"),
-		conversationId: z.string().optional().describe("Get full conversation by ID"),
-		limit: z.number().int().positive().default(10).describe("Maximum number of search results"),
-	}),
-});
+export const SESSION_ACTIONS = ["search", "reflection"];
 
 /**
- * Get full conversation by ID.
- * @param {string} sessionsDir - Sessions directory
- * @param {string} conversationId - Session/ID to find
- * @returns {Promise<{ ok: boolean, conversation?: string, error?: string }>} Full conversation content
+ * Dispatch the `session` domain tool on its `action` field.
+ * @param {object} input - Tool input with action and action-specific fields
+ * @param {string} input.action - Action to perform: search or reflection
+ * @param {object} [options] - Runtime options
+ * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
  */
-async function getFullConversation(sessionsDir, conversationId) {
-	if (!(await exists(sessionsDir))) {
-		return { ok: false, error: `No conversations directory found: ${sessionsDir}` };
+export async function sessionImpl(input, options = {}) {
+	const { action, ...actionInput } = input;
+
+	if (!action || !SESSION_ACTIONS.includes(action)) {
+		return {
+			ok: false,
+			error: `Invalid action: ${action}. Must be one of: ${SESSION_ACTIONS.join(", ")}`,
+		};
 	}
 
-	const files = (await readdir(sessionsDir)).filter((f) => f.endsWith(".md"));
-	for (const file of files) {
-		const filepath = join(sessionsDir, file);
-		const content = await readFile(filepath, "utf-8");
-		const { frontmatter, content: body } = parseFrontmatter(content);
-
-		const sessionId =
-			frontmatter.sessionId || file.replace(/\.md$/, "").replace(/-[0-9T:._-]+/, "");
-		if (sessionId === conversationId || file.includes(conversationId)) {
-			return { ok: true, conversation: `Conversation (${file}):\n\n${body}` };
-		}
-	}
-	return { ok: false, error: `Conversation not found: ${conversationId}` };
-}
-
-/**
- * Search conversations by query using shell grep.
- * @param {string} sessionsDir - Sessions directory
- * @param {string} query - Search keyword
- * @param {number} limit - Max results
- * @returns {Promise<{ ok: boolean, snippets?: string, error?: string }>} Search results
- */
-async function searchConversations(sessionsDir, query, limit) {
-	if (!(await exists(sessionsDir))) {
-		return { ok: false, error: `No conversations directory found: ${sessionsDir}` };
-	}
-
-	// grep -rniIn: recursive, fixed-string, case-insensitive, numbered, skip binary.
-	// The `--` terminates option parsing so a query that begins with '-' is
-	// treated as a literal search term, not a grep flag (argument injection).
-	let stdout = "";
-	try {
-		const { stdout: out } = await execFileAsync(
-			"grep",
-			["-rI", "-niIn", "--", query, sessionsDir],
-			{ timeout: 10000, encoding: "utf-8" },
-		);
-		stdout = out;
-	} catch (err) {
-		// exit code 1 = no match (not an error)
-		if (err.code !== 1 && err.status !== 1) {
-			return { ok: false, error: `Search failed: ${err.message}` };
-		}
-	}
-
-	const output = stdout?.trim() ?? stdout;
-	if (!output) {
-		return { ok: false, error: `No conversations matched query "${query}"` };
-	}
-
-	// Parse grep output: "filepath:lineNum:content"
-	const matches = output.split("\n");
-	const byFile = new Map();
-	for (const line of matches) {
-		const idx = line.indexOf(":");
-		const numIdx = idx >= 0 ? line.indexOf(":", idx + 1) : -1;
-		if (idx < 0 || numIdx < 0) continue;
-		const file = line.slice(0, idx);
-		const lineNum = parseInt(line.slice(idx + 1, numIdx), 10);
-		const content = line.slice(numIdx + 1);
-		const arr = byFile.get(file) || [];
-		arr.push({ lineNum, content });
-		byFile.set(file, arr);
-	}
-
-	// For each file, use sed to extract context lines (±2). The file path is
-	// passed as an argument (not interpolated into a shell string), so shell
-	// metacharacters in the path cannot be interpreted.
-	const results = [];
-	for (const [file, lineMatches] of byFile) {
-		const startLine = Math.max(1, lineMatches[0].lineNum - 2);
-		const endLine = Math.max(lineMatches[lineMatches.length - 1].lineNum + 2, startLine);
-		let sedOutput = "";
-		try {
-			const { stdout: out } = await execFileAsync("sed", ["-n", `${startLine},${endLine}p`, file], {
-				timeout: 5000,
-				encoding: "utf-8",
+	switch (action) {
+		case "search":
+			return searchImpl(actionInput, options);
+		case "reflection":
+			return reflectionImpl(actionInput, {
+				sessionsDir: options.sessionsDir || "memory/sessions/",
 			});
-			sedOutput = out;
-		} catch (_err) {
-			sedOutput = "";
-		}
-
-		const sedLines = sedOutput.split("\n");
-		const matchLineSet = new Set(lineMatches.map((m) => m.lineNum));
-		for (const m of lineMatches) {
-			if (results.length >= limit) break;
-
-			const context = sedLines
-				.filter((_, i) => i < sedLines.length - 1) // skip trailing empty
-				.map((l, i) => {
-					const actualLine = startLine + i;
-					if (actualLine === m.lineNum) return `>> ${l}`;
-					if (matchLineSet.has(actualLine)) return `+  ${l}`;
-					return `   ${l}`;
-				})
-				.join("\n");
-			results.push(`File: ${file} (line ${m.lineNum})\n${context}`);
-		}
+		default:
+			return { ok: false, error: `Invalid action: ${action}` };
 	}
-
-	if (results.length === 0) {
-		return { ok: false, error: `No conversations matched query "${query}"` };
-	}
-
-	return {
-		ok: true,
-		snippets: `Found ${results.length} matching snippets:\n\n${results.join("\n---\n")}`,
-	};
 }
+
+// ---------------------------------------------------------------------------
+// Zod schema
+// ---------------------------------------------------------------------------
 
 /**
- * Browse and list available conversations.
- * @param {string} sessionsDir - Sessions directory
- * @returns {Promise<{ ok: boolean, conversations?: Array<{ file: string, date: string, sessionId: string, preview: string }>, error?: string }>} List of conversations with metadata
+ * Schema for the session domain tool.
+ *
+ * A single flat object with an `action` enum so the serialized JSON schema is
+ * a plain object rather than a top-level `oneOf`. Per-action field validity is
+ * enforced in `superRefine` against the action's own requirements.
  */
-async function browseConversations(sessionsDir) {
-	const conversations = [];
-
-	if (!(await exists(sessionsDir))) {
-		return { ok: false, error: `No conversations directory found: ${sessionsDir}` };
-	}
-
-	const files = (await readdir(sessionsDir)).filter((f) => f.endsWith(".md"));
-	for (const file of files) {
-		const filepath = join(sessionsDir, file);
-		const fileStat = await stat(filepath);
-		const content = await readFile(filepath, "utf-8");
-		const { frontmatter, content: body } = parseFrontmatter(content);
-
-		let preview = "";
-		try {
-			const parsed = JSON.parse(body);
-			if (Array.isArray(parsed) && parsed.length > 0) {
-				preview = parsed[0].content?.toString().slice(0, 100) || "Empty";
+export const sessionSchema = z
+	.object({
+		action: z.enum(SESSION_ACTIONS).describe("The session operation to perform"),
+		query: z.string().optional().describe("Search query (search action)"),
+		conversationId: z.string().optional().describe("Conversation ID (search action)"),
+		limit: z.number().optional().describe("Maximum search results (search action)"),
+		ignorePatterns: z.array(z.string()).optional().describe("Exclusion patterns (reflection)"),
+		windowDays: z.number().optional().describe("Days to look back (reflection action)"),
+	})
+	.superRefine((data, ctx) => {
+		const { action } = data;
+		// Reject fields that only apply to a different action.
+		const rejectField = (field, allowedActions) => {
+			if (data[field] !== undefined && !allowedActions.includes(action)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: [field],
+					message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
+				});
 			}
-		} catch (_err) {
-			preview = body.slice(0, 100).replace(/\n/g, " ");
-		}
+		};
+		rejectField("query", ["search"]);
+		rejectField("conversationId", ["search"]);
+		rejectField("limit", ["search"]);
+		rejectField("ignorePatterns", ["reflection"]);
+		rejectField("windowDays", ["reflection"]);
+	});
 
-		conversations.push({
-			file,
-			date: fileStat.mtime.toISOString().split("T")[0],
-			sessionId: frontmatter.sessionId || "unknown",
-			preview,
-		});
-	}
+// ---------------------------------------------------------------------------
+// LangChain Tool instance
+// ---------------------------------------------------------------------------
 
-	if (conversations.length === 0) {
-		return { ok: false, error: "No conversations found" };
-	}
-
-	return {
-		ok: true,
-		conversations: conversations.map((c) => ({
-			file: c.file,
-			date: c.date,
-			sessionId: c.sessionId,
-			preview: c.preview,
-		})),
-	};
-}
+/**
+ * LangChain Tool instance for the session domain.
+ */
+export const session = tool(sessionImpl, {
+	name: "session",
+	description:
+		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations) and `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data).",
+	schema: sessionSchema,
+});

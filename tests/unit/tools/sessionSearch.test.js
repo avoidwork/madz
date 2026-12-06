@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { searchSessionImpl } from "../../src/tools/session/index.js";
+import { searchImpl } from "../../../src/tools/session/search.js";
 
 const testDir = join(process.cwd(), "memory", "__test_search__");
 const testSubDir = join("memory", "__test_search__", "conv_sub");
@@ -16,18 +16,18 @@ function teardown() {
 	rmSync(testDir, { recursive: true, force: true });
 }
 
-describe("searchSession", () => {
+describe("search", () => {
 	before(setup);
 	after(teardown);
 
 	it("browse with no conversations directory returns ok:false error", async () => {
-		const result = await searchSessionImpl({}, { sessionsDir: "nonexistent_path/" });
+		const result = await searchImpl({}, { sessionsDir: "nonexistent_path/" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("No conversations directory found"));
 	});
 
 	it("browse empty directory lists sessions", async () => {
-		const result = await searchSessionImpl({}, { sessionsDir: testSubDir });
+		const result = await searchImpl({}, { sessionsDir: testSubDir });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("No conversations found"));
 	});
@@ -37,7 +37,7 @@ describe("searchSession", () => {
 			join(testDir, "conv_sub", "session1.md"),
 			"---\nsessionId: abc123\n---\nUser: Hello\nAssistant: Welcome to the session.",
 		);
-		const result = await searchSessionImpl({ query: "Welcome" }, { sessionsDir: testSubDir });
+		const result = await searchImpl({ query: "Welcome" }, { sessionsDir: testSubDir });
 		assert.strictEqual(result.ok, true);
 		assert.ok(
 			typeof result.snippets === "string" &&
@@ -46,7 +46,7 @@ describe("searchSession", () => {
 	});
 
 	it("searches with no matching query", async () => {
-		const result = await searchSessionImpl(
+		const result = await searchImpl(
 			{ query: "xyz_not_in_any_file_123" },
 			{ sessionsDir: testSubDir },
 		);
@@ -63,7 +63,7 @@ describe("searchSession", () => {
 			join(testDir, "conv_sub", "dash-query.md"),
 			"---\nsessionId: dash-query\n---\nUser: -r flag-like text\nAssistant: response",
 		);
-		const result = await searchSessionImpl({ query: "-r" }, { sessionsDir: testSubDir });
+		const result = await searchImpl({ query: "-r" }, { sessionsDir: testSubDir });
 		assert.strictEqual(result.ok, true);
 		assert.ok(result.snippets.includes("-r"), `Got: ${result.snippets}`);
 	});
@@ -73,10 +73,7 @@ describe("searchSession", () => {
 			join(testDir, "conv_sub", "abc123.md"),
 			"---\nsessionId: abc123\n---\nUser: Test\nAssistant: Response",
 		);
-		const result = await searchSessionImpl(
-			{ conversationId: "abc123" },
-			{ sessionsDir: testSubDir },
-		);
+		const result = await searchImpl({ conversationId: "abc123" }, { sessionsDir: testSubDir });
 		assert.strictEqual(result.ok, true);
 		assert.ok(
 			typeof result.conversation === "string" &&
@@ -85,7 +82,7 @@ describe("searchSession", () => {
 	});
 
 	it("returns not found when conversation id does not match", async () => {
-		const result = await searchSessionImpl(
+		const result = await searchImpl(
 			{ conversationId: "does_not_match_anything_123_xyz" },
 			{ sessionsDir: testSubDir },
 		);
@@ -98,7 +95,7 @@ describe("searchSession", () => {
 			join(testDir, "conv_sub", "browse-test.md"),
 			"---\nsessionId: browse-123\n---\ntest content browse",
 		);
-		const result = await searchSessionImpl({}, { sessionsDir: testSubDir });
+		const result = await searchImpl({}, { sessionsDir: testSubDir });
 		assert.strictEqual(result.ok, true);
 		assert.ok(Array.isArray(result.conversations));
 		assert.ok(result.conversations.length > 0);
@@ -113,7 +110,7 @@ describe("searchSession", () => {
 			join(testDir, "conv_sub", "json-body.md"),
 			'---\nsessionId: json-sess\n---\n[{"role": "user", "content": "Hello world"}]',
 		);
-		const result = await searchSessionImpl({}, { sessionsDir: testSubDir });
+		const result = await searchImpl({}, { sessionsDir: testSubDir });
 		assert.strictEqual(result.ok, true);
 		const jsonEntry = result.conversations.find((c) => c.file === "json-body.md");
 		assert.ok(jsonEntry);

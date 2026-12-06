@@ -271,7 +271,7 @@ describe("Agent Definitions", () => {
 				searchWeb: {},
 				grep: {},
 				glob: {},
-				searchSession: {},
+				session: {},
 				executeCode: {},
 				shell: {},
 			});

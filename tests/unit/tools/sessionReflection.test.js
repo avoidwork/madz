@@ -1,6 +1,6 @@
 import { describe, it, after, beforeEach } from "node:test";
 import assert from "node:assert";
-import { reflectionImpl } from "../../src/tools/reflection/index.js";
+import { reflectionImpl } from "../../../src/tools/session/reflection.js";
 import { mkdir, writeFile, rm, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -506,41 +506,41 @@ describe("reflection tool - structured response shape", () => {
 	});
 });
 
-describe("reflectionSessions tool - singleton export", () => {
+describe("session tool - singleton export", () => {
 	it("exports a LangChain Tool with correct name", async () => {
-		const { reflectionSessions } = await import("../../src/tools/reflection/index.js");
-		assert.strictEqual(reflectionSessions.name, "reflectionSessions");
+		const { session } = await import("../../../src/tools/session/index.js");
+		assert.strictEqual(session.name, "session");
 	});
 
 	it("exports a LangChain Tool with description", async () => {
-		const { reflectionSessions } = await import("../../src/tools/reflection/index.js");
-		assert.ok(reflectionSessions.description.length > 10, "Expected a descriptive description");
+		const { session } = await import("../../../src/tools/session/index.js");
+		assert.ok(session.description.length > 10, "Expected a descriptive description");
 	});
 
 	it("exports a LangChain Tool with a zod schema", async () => {
-		const { reflectionSessions } = await import("../../src/tools/reflection/index.js");
-		assert.ok(reflectionSessions.schema, "Expected a schema to be defined");
+		const { session } = await import("../../../src/tools/session/index.js");
+		assert.ok(session.schema, "Expected a schema to be defined");
 	});
 });
 
-describe("reflectionSessions tool - buildToolConfig", () => {
-	it("registers reflectionSessions tool with filesystem:read permission", async () => {
-		const { buildToolConfig } = await import("../../src/tools/index.js");
+describe("session tool - buildToolConfig", () => {
+	it("registers session tool with filesystem:read permission", async () => {
+		const { buildToolConfig } = await import("../../../src/tools/index.js");
 		const tools = await buildToolConfig({ permissions: ["filesystem:read"] });
 		const toolNames = tools.map((t) => t.name);
 		assert.ok(
-			toolNames.includes("reflectionSessions"),
-			`Expected 'reflectionSessions' tool to be registered, got: ${toolNames.join(", ")}`,
+			toolNames.includes("session"),
+			`Expected 'session' tool to be registered, got: ${toolNames.join(", ")}`,
 		);
 	});
 
-	it("does not register reflectionSessions tool without filesystem:read permission", async () => {
-		const { buildToolConfig } = await import("../../src/tools/index.js");
+	it("does not register session tool without filesystem:read permission", async () => {
+		const { buildToolConfig } = await import("../../../src/tools/index.js");
 		const tools = await buildToolConfig({ permissions: [] });
 		const toolNames = tools.map((t) => t.name);
 		assert.ok(
-			!toolNames.includes("reflectionSessions"),
-			`Expected 'reflectionSessions' tool NOT to be registered, got: ${toolNames.join(", ")}`,
+			!toolNames.includes("session"),
+			`Expected 'session' tool NOT to be registered, got: ${toolNames.join(", ")}`,
 		);
 	});
 });

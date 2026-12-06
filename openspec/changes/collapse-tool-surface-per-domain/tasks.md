@@ -38,10 +38,10 @@
 
 ## 6. The session merge
 
-- [ ] 6.1 Move `src/tools/session/index.js` to `src/tools/session/search.js` and `src/tools/reflection/index.js` to `src/tools/session/reflection.js`, exporting impl functions, and verify both impls are reachable from the session module
-- [ ] 6.2 Add an `action` enum (`search` | `reflection`) with a dispatcher, registering one `session` tool and retiring `searchSession` and `reflectionSessions`, and verify unit tests cover both actions plus unknown-action rejection
-- [ ] 6.3 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `session` with the union classification, and verify `buildToolConfig()` registers `session` and not either former name
-- [ ] 6.4 Update `.skills/reflection/SKILL.md` lines 14 and 16 to reference the `session` tool's `reflection` action, and verify no retired tool name remains in that file
+- [x] 6.1 Move `src/tools/session/index.js` to `src/tools/session/search.js` and `src/tools/reflection/index.js` to `src/tools/session/reflection.js`, exporting impl functions, and verify both impls are reachable from the session module
+- [x] 6.2 Add an `action` enum (`search` | `reflection`) with a dispatcher, registering one `session` tool and retiring `searchSession` and `reflectionSessions`, and verify unit tests cover both actions plus unknown-action rejection
+- [x] 6.3 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `session` with the union classification, and verify `buildToolConfig()` registers `session` and not either former name
+- [x] 6.4 Update `.skills/reflection/SKILL.md` lines 14 and 16 to reference the `session` tool's `reflection` action, and verify no retired tool name remains in that file
 
 ## 7. The web and dns merges
 

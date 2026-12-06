@@ -6,7 +6,7 @@ describe("tools - buildToolConfig", () => {
 		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
 		const expectedTools = [
 			"process",
-			"searchSession",
+			"session",
 			"clarify",
 			"searchWeb",
 			"image",
@@ -82,13 +82,13 @@ describe("tools - buildToolConfig", () => {
 		});
 		const toolNames = tools.map((t) => t.name);
 		// filesystem:read enables: clarify, sampling, process (exempt), agents,
-		// searchSession, date
+		// session, date
 		assert.ok(toolNames.includes("clarify"));
 		assert.ok(toolNames.includes("sampling"));
 		assert.ok(toolNames.includes("process"), "process should register (exempt)");
 		assert.ok(toolNames.includes("date"));
 		assert.ok(toolNames.includes("agents"));
-		assert.ok(toolNames.includes("searchSession"));
+		assert.ok(toolNames.includes("session"));
 	});
 
 	it("returns clarify + filesystem tools when filesystem:read and filesystem:write enabled", async () => {
@@ -103,10 +103,7 @@ describe("tools - buildToolConfig", () => {
 			toolNames.includes("memory"),
 			"memory should register with filesystem:read + filesystem:write",
 		);
-		assert.ok(
-			toolNames.includes("searchSession"),
-			"searchSession should register with filesystem:read",
-		);
+		assert.ok(toolNames.includes("session"), "session should register with filesystem:read");
 		assert.ok(toolNames.includes("sampling"), "sampling should register (no perms needed)");
 		assert.ok(toolNames.includes("process"), "process should register (exempt)");
 	});
@@ -124,7 +121,7 @@ describe("tools - buildToolConfig", () => {
 			maxReadSize: 1024 * 1024,
 		});
 		const toolNames = tools.map((t) => t.name);
-		// Tier 1: 6 tools (terminal, process, searchSession, clarify, agents)
+		// Tier 1: 6 tools (terminal, process, session, clarify, agents)
 		// Tier 2: cronJob, sampling, date (no perms or network:outbound)
 		// No API keys: searchWeb/audio won't register (image registers with filesystem:read)
 		assert.ok(toolNames.length >= 9, "All tier 1 + tier 2 tools should register");
@@ -132,7 +129,7 @@ describe("tools - buildToolConfig", () => {
 		assert.ok(toolNames.includes("cronJob"), "cronJob should register");
 	});
 
-	it("returns clarify and searchSession with filesystem:read-only", async () => {
+	it("returns clarify and session with filesystem:read-only", async () => {
 		const { buildToolConfig } = await import("../../src/tools/index.js");
 		const tools = await buildToolConfig({
 			permissions: ["filesystem:read"],
@@ -140,7 +137,7 @@ describe("tools - buildToolConfig", () => {
 		});
 		const toolNames = tools.map((t) => t.name);
 		assert.ok(toolNames.includes("clarify"));
-		assert.ok(toolNames.includes("searchSession"));
+		assert.ok(toolNames.includes("session"));
 		// tools requiring write permissions should NOT register
 		assert.ok(!toolNames.includes("memory"), "memory should NOT register with only read");
 	});
@@ -167,13 +164,12 @@ describe("tools - buildToolConfig", () => {
 		});
 		const toolNames = tools.map((t) => t.name);
 		// filesystem:read + filesystem:write + network:outbound enables: clarify, sampling, process (exempt), agents,
-		// searchSession, date, reflectionSessions, docx, pptx, xlsx, pdf, api, graphql, webhook, data, json, yaml
+		// session, date, docx, pptx, xlsx, pdf, api, graphql, webhook, data, json, yaml
 		assert.ok(toolNames.includes("clarify"));
 		assert.ok(toolNames.includes("sampling"));
 		assert.ok(toolNames.includes("date"));
 		assert.ok(toolNames.includes("agents"));
-		assert.ok(toolNames.includes("searchSession"));
-		assert.ok(toolNames.includes("reflectionSessions"));
+		assert.ok(toolNames.includes("session"));
 		assert.ok(toolNames.includes("docx"));
 		assert.ok(toolNames.includes("pptx"));
 		assert.ok(toolNames.includes("xlsx"));

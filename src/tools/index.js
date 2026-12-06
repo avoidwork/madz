@@ -5,14 +5,13 @@ import { agents } from "./agents/index.js";
 import { image, imageImpl } from "./image/index.js";
 import { memory } from "./memory/index.js";
 import { sampling } from "./sampling/index.js";
-import { searchSession } from "./session/index.js";
+import { session } from "./session/index.js";
 import { processTool } from "./process/index.js";
 import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
 import { audio, audioImpl } from "./audio/index.js";
 import { searchWeb } from "./web/index.js";
 import { browser } from "./browser/index.js";
-import { reflectionSessions } from "./reflection/index.js";
 import { email } from "./email/tools.js";
 import { spreadsheet } from "./spreadsheet/index.js";
 import { calendar } from "./calendar/index.js";
@@ -71,14 +70,13 @@ export const TOOL_PERMISSIONS = {
 	process: ["filesystem:exec", "process:spawn"],
 	sampling: ["filesystem:write"],
 	agents: ["filesystem:read"],
-	searchSession: ["filesystem:read"],
+	session: ["filesystem:read"],
 	audio: ["filesystem:read", "network:outbound"],
 	searchWeb: ["network:outbound"],
 	browser: ["network:outbound"],
 	docx: ["filesystem:read"],
 	pptx: ["filesystem:read"],
 	xlsx: ["filesystem:read"],
-	reflectionSessions: ["filesystem:read"],
 	email: ["network:outbound"],
 	spreadsheet: ["filesystem:read", "filesystem:write"],
 	calendar: ["network:outbound"],
@@ -206,14 +204,13 @@ export const TOOL_CLASSIFICATIONS = {
 	],
 	sampling: ["documentation"],
 	agents: ["security-audit", "code-review", "coding"],
-	searchSession: ["search", "research"],
+	session: ["search", "research", "orchestrator"],
 	audio: ["documentation", "search", "research", "coding", "debug"],
 	searchWeb: ["search", "research", "coding"],
 	browser: ["search", "research", "coding"],
 	docx: ["search", "research", "coding", "documentation", "debug"],
 	pptx: ["search", "research", "coding", "documentation", "debug"],
 	xlsx: ["search", "research", "coding", "documentation", "debug"],
-	reflectionSessions: ["orchestrator"],
 	email: ["search", "research", "coding", "documentation", "debug"],
 	spreadsheet: ["search", "research", "coding", "documentation", "debug"],
 	calendar: ["search", "research", "coding", "documentation", "debug", "performance"],
@@ -342,9 +339,8 @@ export const ORCHESTRATOR_TOOLS = [
 	"process",
 	"poppy",
 	"image",
-	"reflectionSessions",
 	"sampling",
-	"searchSession",
+	"session",
 	"searchWeb",
 	"skill",
 	"sql",
@@ -373,14 +369,13 @@ export const TOOLS = {
 	poppy,
 	sampling,
 	agents,
-	searchSession,
+	session,
 	audio,
 	searchWeb,
 	browser,
 	docx: docxTool,
 	pptx: pptxTool,
 	xlsx: xlsxTool,
-	reflectionSessions,
 	email,
 	spreadsheet,
 	calendar,

@@ -1,4 +1,3 @@
-import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -189,31 +188,19 @@ export async function reflectionImpl(input, options) {
 }
 
 /**
- * ReflectionSessions tool: reads session files, filters by date window and ignore patterns,
- * extracts user messages, returns structured JSON data.
+ * Zod schema for the reflection action.
  */
-export const reflectionSessions = tool(
-	(input) =>
-		reflectionImpl(input, {
-			sessionsDir: "memory/sessions/",
-		}),
-	{
-		name: "reflectionSessions",
-		description:
-			"Read session files, filter by date window and ignore patterns, extract user messages, return structured data.",
-		schema: z.object({
-			ignorePatterns: z
-				.array(z.string())
-				.optional()
-				.describe(
-					"Patterns to exclude sessions containing. Supports * as a wildcard (e.g., 'Run the * skill'). If a session's content (frontmatter or body) matches any pattern, the session is excluded.",
-				),
-			windowDays: z
-				.number()
-				.int()
-				.min(1)
-				.optional()
-				.describe("How far back to look in days (default 7)"),
-		}),
-	},
-);
+export const reflectionSchema = z.object({
+	ignorePatterns: z
+		.array(z.string())
+		.optional()
+		.describe(
+			"Patterns to exclude sessions containing. Supports * as a wildcard (e.g., 'Run the * skill'). If a session's content (frontmatter or body) matches any pattern, the session is excluded.",
+		),
+	windowDays: z
+		.number()
+		.int()
+		.min(1)
+		.optional()
+		.describe("How far back to look in days (default 7)"),
+});
