@@ -89,22 +89,14 @@ If the issue does not exist or is inaccessible, report the error and stop.
 
 Inspect the `labels` array from the issue JSON.
 
-- **If `in progress` label is present:** Stop. Inform the user that the issue is already being worked on. Provide the issue URL.
 - **If `approved` label is present:** Proceed.
-- **If neither `in progress` nor `approved` is present:** Stop. Inform the user that the issue is not approved for work. Provide the issue URL and suggest they add the label before proceeding.
+- **If `approved` is not present:** Stop. Inform the user that the issue is not approved for work. Provide the issue URL and suggest they add the label before proceeding.
 
 ```
 Issue #<ID> is not approved for work.
 Label "approved" not found.
 URL: <url>
 Please add the "approved" label before requesting implementation.
-```
-
-```
-Issue #<ID> is already being worked on.
-Label "in progress" found.
-URL: <url>
-No action taken.
 ```
 
 ### Step 4: Set In-Progress Label
@@ -277,7 +269,6 @@ If the comment fails, note it in the final report but do not stop.
 ## Gotchas
 
 - **Approval is mandatory.** The skill stops immediately if the issue lacks the `approved` label. Do not attempt to bypass this check.
-- **`in progress` label prevents re-processing.** If the label is present, the skill reports and exits — the issue is already being worked on.
 - **PR number comes from create-feature output.** The `create-feature` skill prints `PR_NUMBER=<number>` as structured output. Read it from the conversation history.
 - **Todo management is delegated.** The `create-feature` skill owns todo items. Do not create todos in this skill.
 
