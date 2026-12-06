@@ -1,31 +1,21 @@
 /**
- * PPTX file extraction tool.
- * Extracts content from PowerPoint presentations (.pptx) to markdown.
- * @module fileExtract/pptx
+ * PPTX read implementation — extracts content from PowerPoint presentations
+ * (.pptx) to markdown.
+ * @module tools/pptx/read
  */
 
-import { z } from "zod";
-import { tool } from "@langchain/core/tools";
 import { readFile } from "node:fs/promises";
-import { extractZipXml } from "./zipExtractor.js";
+import { extractZipXml, validateFormat } from "../common.js";
 import { pptxToMarkdown } from "./pptxParser.js";
-import { validateFormat } from "./formatValidator.js";
-
-/**
- * Input schema for the pptx tool.
- */
-export const pptxSchema = z.object({
-	filePath: z.string().describe("Absolute path to the .pptx file"),
-});
 
 /**
  * Extract content from a PPTX file.
- * @param {object} input - Tool input
+ * @param {object} input - Action input
  * @param {string} input.filePath - Path to the PPTX file
  * @returns {Promise<{ ok: boolean, format?: string, content?: string, error?: string }>} Structured result
  */
-export async function pptxExtract(input) {
-	const { filePath } = pptxSchema.parse(input);
+export async function pptxReadImpl(input) {
+	const { filePath } = input;
 
 	// Validate format
 	const validation = validateFormat(filePath);
@@ -57,13 +47,3 @@ export async function pptxExtract(input) {
 		content: markdown || "(empty presentation)",
 	};
 }
-
-/**
- * LangChain Tool instance for PPTX extraction.
- */
-export const pptxTool = tool(pptxExtract, {
-	name: "pptx",
-	description:
-		"Extract content from a PowerPoint (.pptx) file to markdown. Returns slide titles, bullet points, and speaker notes.",
-	schema: pptxSchema,
-});

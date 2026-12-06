@@ -8,7 +8,7 @@ import { z } from "zod";
 import { tool } from "@langchain/core/tools";
 import { readFile } from "node:fs/promises";
 import { pdfToMarkdown, PdfExtractionError } from "./pdfParser.js";
-import { validateFormat } from "./formatValidator.js";
+import { validateFormat } from "../common.js";
 
 /**
  * Input schema for the pdf tool.

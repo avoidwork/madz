@@ -1,6 +1,7 @@
 /**
- * PPTX presentation creation tool.
- * Creates PowerPoint presentations (.pptx) from structured content using pptxgenjs.
+ * PPTX domain tool — dispatches on an `action` enum.
+ * `read` extracts a presentation to markdown; `create` builds one from
+ * structured content.
  * @module tools/pptx
  */
 
@@ -8,8 +9,9 @@ import { z } from "zod";
 import { tool } from "@langchain/core/tools";
 import PptxGenJS from "pptxgenjs";
 import { resolve, dirname, join } from "node:path";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { loadConfig } from "../../config/loader.js";
+import { pptxReadImpl } from "./read.js";
 
 // ---------------------------------------------------------------------------
 // Error class
@@ -113,12 +115,11 @@ const slideSchema = z.object({
 /**
  * Full presentation input schema.
  */
-export const generatePptxSchema = z.object({
+export const pptxCreateSchema = z.object({
 	outputPath: z
 		.string()
 		.optional()
 		.describe("Absolute path for the output .pptx file (defaults to config.memory.toolsDir)"),
-	templatePath: z.string().optional().describe("Path to an existing .pptx template file"),
 	slideWidth: z
 		.number()
 		.min(9)
@@ -202,27 +203,6 @@ export function validateOutputPath(outputPath, allowedDir) {
 	}
 
 	return { valid: true };
-}
-
-/**
- * Validate that a template file is a valid PPTX (ZIP structure check).
- * @param {string} templatePath - Path to the template file
- * @returns {Promise<boolean>}
- */
-export async function validateTemplatePath(templatePath) {
-	try {
-		const buf = await readFile(templatePath);
-
-		// PPTX files are ZIP archives starting with PK\x03\x04
-		if (buf[0] !== 0x50 || buf[1] !== 0x4b) {
-			return false;
-		}
-	} catch {
-		// File doesn't exist or can't be read
-		return false;
-	}
-
-	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -466,43 +446,37 @@ export function createSlide(slide, slideDef) {
 }
 
 // ---------------------------------------------------------------------------
-// Template loading
-// ---------------------------------------------------------------------------
-
-/**
- * Load a template presentation and return the PptxGenJS instance.
- * @param {string} templatePath - Path to the template .pptx file
- * @returns {Promise<PptxGenJS>} PptxGenJS instance with template loaded
- */
-export async function loadTemplate(templatePath) {
-	const pptx = new PptxGenJS();
-	await pptx.load(templatePath);
-	return pptx;
-}
-
-// ---------------------------------------------------------------------------
-// Main function
+// Create implementation
 // ---------------------------------------------------------------------------
 
 /**
  * Create a PowerPoint presentation from structured content.
- * @param {object} input - Tool input matching generatePptxSchema
+ * @param {object} input - Action input matching pptxCreateSchema
  * @param {string} [input.outputPath] - Output file path (defaults to config.memory.toolsDir)
- * @param {string} [input.templatePath] - Optional template file path
  * @param {number} [input.slideWidth] - Slide width in inches
  * @param {number} [input.slideHeight] - Slide height in inches
  * @param {Array} input.slides - Slide definitions
- * @returns {Promise<string>} JSON result string
+ * @param {object} [options] - Runtime options
+ * @param {boolean} [options.filesystemWrite] - Whether `filesystem:write` is enabled
+ * @returns {Promise<{ ok: boolean, message?: string, filePath?: string, slideCount?: number, error?: string }>} Structured result
  */
-export async function createPptx(input) {
-	const validated = generatePptxSchema.safeParse(input);
+export async function pptxCreateImpl(input, options = {}) {
+	const validated = pptxCreateSchema.safeParse(input);
 	if (!validated.success) {
 		return {
 			ok: false,
 			error: `Invalid input: ${validated.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`).join(", ")}`,
 		};
 	}
-	const { templatePath, slideWidth, slideHeight, slides } = validated.data;
+
+	if (options.filesystemWrite === false) {
+		return {
+			ok: false,
+			error: "The create action requires the filesystem:write permission",
+		};
+	}
+
+	const { slideWidth, slideHeight, slides } = validated.data;
 	const config = loadConfig();
 	const toolsDir = config.memory?.toolsDir || "memory/tools/";
 	const outputPath =
@@ -512,11 +486,6 @@ export async function createPptx(input) {
 	const pathValidation = validateOutputPath(outputPath, config.appPath);
 	if (!pathValidation.valid) {
 		return { ok: false, error: pathValidation.error };
-	}
-
-	// Validate template if provided
-	if (templatePath && !(await validateTemplatePath(templatePath))) {
-		return { ok: false, error: `${templatePath} is not a valid PPTX file` };
 	}
 
 	// Validate all image paths
@@ -536,11 +505,6 @@ export async function createPptx(input) {
 	const pptx = new PptxGenJS();
 	pptx.defineLayout({ name: "CUSTOM", width: slideWidth || 13.33, height: slideHeight || 7.5 });
 	pptx.layout = "CUSTOM";
-
-	// Load template if provided
-	if (templatePath) {
-		await loadTemplate(templatePath);
-	}
 
 	// Create slides
 	if (slides.length === 0) {
@@ -578,15 +542,121 @@ export async function createPptx(input) {
 }
 
 // ---------------------------------------------------------------------------
+// Action dispatch
+// ---------------------------------------------------------------------------
+
+/**
+ * Valid actions for the pptx domain tool.
+ * @type {string[]}
+ */
+export const PPTX_ACTIONS = ["read", "create"];
+
+/**
+ * Dispatch the `pptx` domain tool on its `action` field.
+ * @param {object} input - Tool input with action and action-specific fields
+ * @param {string} input.action - Action to perform: read or create
+ * @param {object} [options] - Runtime options
+ * @param {boolean} [options.filesystemWrite] - Whether `filesystem:write` is enabled
+ * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
+ */
+export async function pptxImpl(input, options = {}) {
+	const { action, ...actionInput } = input;
+
+	if (!action || !PPTX_ACTIONS.includes(action)) {
+		return {
+			ok: false,
+			error: `Invalid action: ${action}. Must be one of: ${PPTX_ACTIONS.join(", ")}`,
+		};
+	}
+
+	switch (action) {
+		case "read":
+			return pptxReadImpl(actionInput);
+		case "create":
+			return pptxCreateImpl(actionInput, options);
+		default:
+			return { ok: false, error: `Invalid action: ${action}` };
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Zod schema
+// ---------------------------------------------------------------------------
+
+/**
+ * Schema for the pptx domain tool.
+ *
+ * A single flat object with an `action` enum so the serialized JSON schema is
+ * a plain object rather than a top-level `oneOf`. Per-action field validity is
+ * enforced in `superRefine` against the action's own requirements.
+ */
+export const pptxSchema = z
+	.object({
+		action: z.enum(PPTX_ACTIONS).describe("The pptx operation to perform"),
+		filePath: z.string().optional().describe("Absolute path to the .pptx file (read action)"),
+		outputPath: z
+			.string()
+			.optional()
+			.describe("Absolute path for the output .pptx file (create action)"),
+		slideWidth: z
+			.number()
+			.min(9)
+			.max(20)
+			.optional()
+			.describe("Slide width in inches (create action)"),
+		slideHeight: z
+			.number()
+			.min(7.5)
+			.max(15)
+			.optional()
+			.describe("Slide height in inches (create action)"),
+		slides: z.array(slideSchema).min(0).optional().describe("Slide definitions (create action)"),
+	})
+	.superRefine((data, ctx) => {
+		const { action } = data;
+		// Reject fields that only apply to a different action.
+		const rejectField = (field, allowedActions) => {
+			if (data[field] !== undefined && !allowedActions.includes(action)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: [field],
+					message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
+				});
+			}
+		};
+		rejectField("filePath", ["read"]);
+		rejectField("outputPath", ["create"]);
+		rejectField("slideWidth", ["create"]);
+		rejectField("slideHeight", ["create"]);
+		rejectField("slides", ["create"]);
+
+		if (action === "read" && !data.filePath) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ["filePath"],
+				message: "filePath is required for the 'read' action",
+			});
+		}
+
+		if (action === "create" && data.slides === undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ["slides"],
+				message: "slides is required for the 'create' action",
+			});
+		}
+	});
+
+// ---------------------------------------------------------------------------
 // LangChain Tool instance
 // ---------------------------------------------------------------------------
 
 /**
- * LangChain Tool instance for PPTX creation.
+ * LangChain Tool instance for the pptx domain.
  */
-export const generatePptxTool = tool(createPptx, {
-	name: "generatePptx",
+export const pptxTool = tool(pptxImpl, {
+	name: "pptx",
 	description:
-		"Create a PowerPoint (.pptx) presentation from structured content. Supports multiple slide layouts (title, content, two-column, comparison, quote, image-only), text formatting, image embedding, tables, and template loading. Returns the output file path.",
-	schema: generatePptxSchema,
+		"PowerPoint (.pptx) domain tool. Dispatches on an `action` enum: `read` (extract a presentation to markdown, returning slide titles, bullet points, and speaker notes) and `create` (build a presentation from structured content, supporting multiple slide layouts, text formatting, image embedding, and tables). The create action requires the filesystem:write permission.",
+	schema: pptxSchema,
 });

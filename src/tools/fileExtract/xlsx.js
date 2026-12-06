@@ -7,10 +7,9 @@
 import { z } from "zod";
 import { tool } from "@langchain/core/tools";
 import { readFile } from "node:fs/promises";
-import { extractZipXml } from "./zipExtractor.js";
+import { extractZipXml, validateFormat } from "../common.js";
 import { xlsxToMarkdown } from "./xlsxParser.js";
 import { xlsxToJson } from "./xlsxJson.js";
-import { validateFormat } from "./formatValidator.js";
 
 /**
  * Input schema for the xlsx tool.

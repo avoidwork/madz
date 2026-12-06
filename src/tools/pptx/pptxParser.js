@@ -1,7 +1,7 @@
 /**
  * PPTX to Markdown parser.
  * Converts PowerPoint presentations to structured markdown.
- * @module fileExtract/pptxParser
+ * @module tools/pptx/pptxParser
  */
 
 import { parseStringPromise } from "xml2js";

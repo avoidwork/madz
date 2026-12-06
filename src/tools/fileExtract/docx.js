@@ -7,9 +7,8 @@
 import { z } from "zod";
 import { tool } from "@langchain/core/tools";
 import { readFile } from "node:fs/promises";
-import { extractZipXml } from "./zipExtractor.js";
+import { extractZipXml, validateFormat } from "../common.js";
 import { docxToMarkdown, extractDocxTables } from "./docxParser.js";
-import { validateFormat } from "./formatValidator.js";
 
 /**
  * Input schema for the docx tool.

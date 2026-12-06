@@ -13,14 +13,14 @@ import { textToSpeech } from "./tts/index.js";
 import { transcribeAudio } from "./audio/index.js";
 import { searchWeb } from "./web/index.js";
 import { browser } from "./browser/index.js";
-import { docxTool, pdfTool, pptxTool, xlsxTool } from "./fileExtract/index.js";
+import { docxTool, pdfTool, xlsxTool } from "./fileExtract/index.js";
 import { reflectionSessions } from "./reflection/index.js";
 import { email } from "./email/tools.js";
 import { spreadsheet } from "./spreadsheet/index.js";
 import { calendar } from "./calendar/index.js";
 import { generatePdfTool } from "./pdf/index.js";
 import { namecom } from "./dns/index.js";
-import { generatePptxTool } from "./pptx/index.js";
+import { pptxTool, pptxImpl } from "./pptx/index.js";
 import { createApiTool } from "./api/index.js";
 import { jira } from "./jira/index.js";
 import { confluence } from "./confluence/index.js";
@@ -87,7 +87,6 @@ export const TOOL_PERMISSIONS = {
 	calendar: ["network:outbound"],
 	generatePdf: ["filesystem:read", "filesystem:write", "network:outbound"],
 	namecom: ["network:outbound"],
-	generatePptx: ["filesystem:write"],
 	api: ["network:outbound"],
 	jira: ["network:outbound"],
 	confluence: ["network:outbound"],
@@ -226,7 +225,6 @@ export const TOOL_CLASSIFICATIONS = {
 	calendar: ["search", "research", "coding", "documentation", "debug", "performance"],
 	generatePdf: ["search", "research", "coding", "documentation", "debug"],
 	namecom: ["search", "research", "coding", "documentation", "debug"],
-	generatePptx: ["search", "research", "coding", "documentation", "debug"],
 	api: ["search", "research", "coding", "documentation", "debug"],
 	jira: ["search", "research", "coding", "documentation", "debug"],
 	confluence: ["search", "research", "coding", "documentation", "debug"],
@@ -398,7 +396,6 @@ export const TOOLS = {
 	calendar,
 	generatePdf: generatePdfTool,
 	namecom,
-	generatePptx: generatePptxTool,
 	api: createApiTool,
 	jira,
 	confluence,
@@ -550,6 +547,25 @@ export async function buildToolConfig(options) {
 					{ name: "image", description: TOOLS.image.description, schema: TOOLS.image.schema },
 				);
 				tools.push(imageTool);
+				continue;
+			}
+
+			case "pptx": {
+				if (!hasAllPerms) continue;
+				// The `pptx` tool registers with only `filesystem:read` so the
+				// `read` action is available in read-only sandboxes. The `create`
+				// action additionally needs `filesystem:write`; gate it at runtime
+				// by injecting the permission flag into the tool's options so the
+				// impl can reject `create` when it is absent.
+				const pptxToolInstance = tool(
+					(input, options = {}) =>
+						pptxImpl(input, {
+							...options,
+							filesystemWrite: enabledSet.has("filesystem:write"),
+						}),
+					{ name: "pptx", description: TOOLS.pptx.description, schema: TOOLS.pptx.schema },
+				);
+				tools.push(pptxToolInstance);
 				continue;
 			}
 

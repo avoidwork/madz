@@ -3,15 +3,14 @@ import assert from "node:assert";
 import { mkdir, writeFile, rm, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import {
-	createPptx,
+	pptxCreateImpl,
 	createSlide,
 	createTextRuns,
 	shrinkToFit,
 	validateImagePath,
 	validateOutputPath,
-	validateTemplatePath,
 	PptxError,
-	generatePptxSchema,
+	pptxCreateSchema,
 } from "../../src/tools/pptx/index.js";
 import PptxGenJS from "pptxgenjs";
 
@@ -30,9 +29,9 @@ async function cleanTmp() {
 // Zod schema
 // ---------------------------------------------------------------------------
 
-describe("generatePptxSchema", () => {
+describe("pptxCreateSchema", () => {
 	it("accepts minimal valid input", () => {
-		const result = generatePptxSchema.parse({
+		const result = pptxCreateSchema.parse({
 			outputPath: join(TMP, "test.pptx"),
 			slides: [],
 		});
@@ -41,12 +40,12 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("accepts missing outputPath (defaults to config.memory.toolsDir)", () => {
-		const result = generatePptxSchema.safeParse({ slides: [] });
+		const result = pptxCreateSchema.safeParse({ slides: [] });
 		assert.strictEqual(result.success, true);
 	});
 
 	it("rejects missing slides", () => {
-		assert.throws(() => generatePptxSchema.parse({ outputPath: join(TMP, "test.pptx") }), {
+		assert.throws(() => pptxCreateSchema.parse({ outputPath: join(TMP, "test.pptx") }), {
 			message: /slides/,
 		});
 	});
@@ -54,7 +53,7 @@ describe("generatePptxSchema", () => {
 	it("rejects invalid slide layout", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ layout: "foobar" }],
 				}),
@@ -65,7 +64,7 @@ describe("generatePptxSchema", () => {
 	it("accepts valid slide layouts", () => {
 		const layouts = ["title", "content", "two-column", "comparison", "quote", "image-only"];
 		for (const layout of layouts) {
-			const result = generatePptxSchema.parse({
+			const result = pptxCreateSchema.parse({
 				outputPath: join(TMP, "test.pptx"),
 				slides: [{ layout }],
 			});
@@ -76,7 +75,7 @@ describe("generatePptxSchema", () => {
 	it("rejects invalid background color", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ backgroundColor: "not-a-color" }],
 				}),
@@ -85,7 +84,7 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("accepts valid background color", () => {
-		const result = generatePptxSchema.parse({
+		const result = pptxCreateSchema.parse({
 			outputPath: join(TMP, "test.pptx"),
 			slides: [{ backgroundColor: "#FF5733" }],
 		});
@@ -95,7 +94,7 @@ describe("generatePptxSchema", () => {
 	it("rejects title exceeding 200 chars", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ title: "a".repeat(201) }],
 				}),
@@ -106,7 +105,7 @@ describe("generatePptxSchema", () => {
 	it("rejects content exceeding 5000 chars", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ content: "a".repeat(5001) }],
 				}),
@@ -117,7 +116,7 @@ describe("generatePptxSchema", () => {
 	it("rejects quote exceeding 2000 chars", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ quote: "a".repeat(2001) }],
 				}),
@@ -128,7 +127,7 @@ describe("generatePptxSchema", () => {
 	it("rejects subtitle exceeding 500 chars", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ subtitle: "a".repeat(501) }],
 				}),
@@ -139,7 +138,7 @@ describe("generatePptxSchema", () => {
 	it("rejects quoteAttribution exceeding 200 chars", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ quote: "a quote", quoteAttribution: "a".repeat(201) }],
 				}),
@@ -150,7 +149,7 @@ describe("generatePptxSchema", () => {
 	it("rejects slideWidth below 9", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [],
 					slideWidth: 8,
@@ -162,7 +161,7 @@ describe("generatePptxSchema", () => {
 	it("rejects slideWidth above 20", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [],
 					slideWidth: 21,
@@ -174,7 +173,7 @@ describe("generatePptxSchema", () => {
 	it("rejects slideHeight below 7.5", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [],
 					slideHeight: 7,
@@ -186,7 +185,7 @@ describe("generatePptxSchema", () => {
 	it("rejects slideHeight above 15", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [],
 					slideHeight: 16,
@@ -196,7 +195,7 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("accepts valid slideWidth and slideHeight", () => {
-		const result = generatePptxSchema.parse({
+		const result = pptxCreateSchema.parse({
 			outputPath: join(TMP, "test.pptx"),
 			slides: [],
 			slideWidth: 13.33,
@@ -215,7 +214,7 @@ describe("generatePptxSchema", () => {
 	it("rejects image with missing path", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ images: [{ x: 0 }] }],
 				}),
@@ -226,7 +225,7 @@ describe("generatePptxSchema", () => {
 	it("rejects image with negative dimensions", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ images: [{ path: "/tmp/test.png", w: -1 }] }],
 				}),
@@ -237,7 +236,7 @@ describe("generatePptxSchema", () => {
 	it("rejects image with zero width", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ images: [{ path: "/tmp/test.png", w: 0 }] }],
 				}),
@@ -246,7 +245,7 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("accepts image with minimal valid dimensions", () => {
-		const result = generatePptxSchema.parse({
+		const result = pptxCreateSchema.parse({
 			outputPath: join(TMP, "test.pptx"),
 			slides: [{ images: [{ path: "/tmp/test.png", w: 0.1, h: 0.1 }] }],
 		});
@@ -256,7 +255,7 @@ describe("generatePptxSchema", () => {
 	it("rejects table with non-string row values", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ tables: [{ rows: [[1, 2, 3]] }] }],
 				}),
@@ -267,7 +266,7 @@ describe("generatePptxSchema", () => {
 	it("rejects table with invalid fill color", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [{ tables: [{ options: { fill: { color: "red" } } }] }],
 				}),
@@ -278,7 +277,7 @@ describe("generatePptxSchema", () => {
 	it("rejects table with invalid border color", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [
 						{
@@ -293,7 +292,7 @@ describe("generatePptxSchema", () => {
 	it("rejects table border pt above 50", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [
 						{
@@ -308,7 +307,7 @@ describe("generatePptxSchema", () => {
 	it("rejects table border pt below 0", () => {
 		assert.throws(
 			() =>
-				generatePptxSchema.parse({
+				pptxCreateSchema.parse({
 					outputPath: join(TMP, "test.pptx"),
 					slides: [
 						{
@@ -321,7 +320,7 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("accepts table with valid options", () => {
-		const result = generatePptxSchema.parse({
+		const result = pptxCreateSchema.parse({
 			outputPath: join(TMP, "test.pptx"),
 			slides: [
 				{
@@ -429,27 +428,6 @@ describe("validateOutputPath", () => {
 	it("respects custom allowedDir", () => {
 		const result = validateOutputPath("/home/jason/test.pptx", "/home/jason");
 		assert.strictEqual(result.valid, true);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// validateTemplatePath
-// ---------------------------------------------------------------------------
-
-describe("validateTemplatePath", () => {
-	it("accepts valid PPTX template (PK magic bytes)", async () => {
-		const result = await validateTemplatePath(join(FIXTURES, "template.pptx"));
-		assert.strictEqual(result, true);
-	});
-
-	it("rejects non-PPTX file", async () => {
-		const result = await validateTemplatePath(join(FIXTURES, "not-a-pptx.txt"));
-		assert.strictEqual(result, false);
-	});
-
-	it("rejects non-existent file", async () => {
-		const result = await validateTemplatePath("/tmp/nonexistent.pptx");
-		assert.strictEqual(result, false);
 	});
 });
 
@@ -697,16 +675,16 @@ describe("createSlide", () => {
 });
 
 // ---------------------------------------------------------------------------
-// createPptx (integration)
+// pptxCreateImpl (integration)
 // ---------------------------------------------------------------------------
 
-describe("createPptx", () => {
+describe("pptxCreateImpl", () => {
 	before(ensureTmp);
 	after(cleanTmp);
 
 	it("creates a minimal presentation with no slides", async () => {
 		const outputPath = join(TMP, "minimal.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [],
 		});
@@ -721,7 +699,7 @@ describe("createPptx", () => {
 	});
 
 	it("defaults outputPath to config.memory.toolsDir when omitted", async () => {
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			slides: [],
 		});
 		assert.strictEqual(result.ok, true);
@@ -731,7 +709,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with a single content slide", async () => {
 		const outputPath = join(TMP, "single-slide.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -747,7 +725,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with multiple slides", async () => {
 		const outputPath = join(TMP, "multi-slide.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{ layout: "title", title: "Title Slide", subtitle: "Subtitle" },
@@ -761,7 +739,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with tables", async () => {
 		const outputPath = join(TMP, "with-tables.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -783,7 +761,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with custom slide dimensions", async () => {
 		const outputPath = join(TMP, "custom-dimensions.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slideWidth: 10,
 			slideHeight: 10,
@@ -793,7 +771,7 @@ describe("createPptx", () => {
 	});
 
 	it("rejects output path outside allowed directory", async () => {
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath: "/tmp/evil.pptx",
 			slides: [],
 		});
@@ -801,18 +779,8 @@ describe("createPptx", () => {
 		assert.ok(result.error.includes("outside allowed directory"));
 	});
 
-	it("rejects invalid template path", async () => {
-		const result = await createPptx({
-			outputPath: join(TMP, "with-template.pptx"),
-			templatePath: join(FIXTURES, "not-a-pptx.txt"),
-			slides: [],
-		});
-		assert.strictEqual(result.ok, false);
-		assert.ok(result.error.includes("not a valid PPTX"));
-	});
-
 	it("rejects unsupported image format", async () => {
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath: join(TMP, "with-image.pptx"),
 			slides: [{ images: [{ path: "/tmp/test.webp" }] }],
 		});
@@ -822,7 +790,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with valid image", async () => {
 		const outputPath = join(TMP, "with-image.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -836,7 +804,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with background color", async () => {
 		const outputPath = join(TMP, "bg-color.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [{ backgroundColor: "#1A1A2E", title: "Dark Slide" }],
 		});
@@ -845,7 +813,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with two-column layout", async () => {
 		const outputPath = join(TMP, "two-column.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -860,7 +828,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with comparison layout", async () => {
 		const outputPath = join(TMP, "comparison.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -875,7 +843,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with image-only layout", async () => {
 		const outputPath = join(TMP, "image-only.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -889,7 +857,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with quote layout", async () => {
 		const outputPath = join(TMP, "quote.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -904,7 +872,7 @@ describe("createPptx", () => {
 
 	it("creates presentation with mixed slide types", async () => {
 		const outputPath = join(TMP, "mixed.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{ layout: "title", title: "Cover", subtitle: "A presentation" },
@@ -923,7 +891,7 @@ describe("createPptx", () => {
 
 	it("creates parent directories for output path", async () => {
 		const outputPath = join(TMP, "nested", "deep", "presentation.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [{ title: "Nested" }],
 		});
@@ -935,7 +903,7 @@ describe("createPptx", () => {
 		await mkdir(join(TMP, "write-fail-dir"), { recursive: true });
 		await assert.rejects(
 			async () =>
-				await createPptx({
+				await pptxCreateImpl({
 					outputPath: join(TMP, "write-fail-dir"),
 					slides: [],
 				}),

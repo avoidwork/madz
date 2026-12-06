@@ -1,11 +1,11 @@
 /**
  * Tests for the PPTX parser.
- * @see {@link src/tools/fileExtract/pptxParser.js}
+ * @see {@link src/tools/pptx/pptxParser.js}
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { pptxToMarkdown } from "../../../../src/tools/fileExtract/pptxParser.js";
+import { pptxToMarkdown } from "../../../src/tools/pptx/pptxParser.js";
 
 const P_NS = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
 const A_NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';

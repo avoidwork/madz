@@ -2,12 +2,12 @@
 
 ## 1. Shared helpers and the pptx merge
 
-- [ ] 1.1 Move `zipExtractor.js` and `formatValidator.js` into `src/tools/common.js` unchanged, and verify `npm run test` passes with the existing `zipExtractor` and `formatValidator` suites still green against the new import paths
-- [ ] 1.2 Move `src/tools/fileExtract/pptx.js` to `src/tools/pptx/read.js` and `pptxParser.js` to `src/tools/pptx/pptxParser.js`, exporting impl functions rather than `tool()` instances, and verify the moved extract logic is reachable from the pptx module
-- [ ] 1.3 Delete `templatePath` from the pptx schema, `loadTemplate()`, `validateTemplatePath()`, and their tests, and verify no reference to any of the three remains in `src/` or `tests/`
-- [ ] 1.4 Add an `action` enum (`read` | `create`) to the pptx schema with a dispatcher in `src/tools/pptx/index.js`, keeping the tool name `pptx`, and verify unit tests cover both actions plus unknown-action rejection
-- [ ] 1.5 Gate the `create` action at runtime on `filesystem:write` following the `image` pattern, and verify a test asserts the structured error and that no file is written when the permission is absent
-- [ ] 1.6 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` in `src/tools/index.js` to register `pptx` and retire `generatePptx`, and verify `buildToolConfig()` registers `pptx` and not `generatePptx`
+- [x] 1.1 Move `zipExtractor.js` and `formatValidator.js` into `src/tools/common.js` unchanged, and verify `npm run test` passes with the existing `zipExtractor` and `formatValidator` suites still green against the new import paths
+- [x] 1.2 Move `src/tools/fileExtract/pptx.js` to `src/tools/pptx/read.js` and `pptxParser.js` to `src/tools/pptx/pptxParser.js`, exporting impl functions rather than `tool()` instances, and verify the moved extract logic is reachable from the pptx module
+- [x] 1.3 Delete `templatePath` from the pptx schema, `loadTemplate()`, `validateTemplatePath()`, and their tests, and verify no reference to any of the three remains in `src/` or `tests/`
+- [x] 1.4 Add an `action` enum (`read` | `create`) to the pptx schema with a dispatcher in `src/tools/pptx/index.js`, keeping the tool name `pptx`, and verify unit tests cover both actions plus unknown-action rejection
+- [x] 1.5 Gate the `create` action at runtime on `filesystem:write` following the `image` pattern, and verify a test asserts the structured error and that no file is written when the permission is absent
+- [x] 1.6 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` in `src/tools/index.js` to register `pptx` and retire `generatePptx`, and verify `buildToolConfig()` registers `pptx` and not `generatePptx`
 
 ## 2. The pdf merge
 
