@@ -1,30 +1,20 @@
 /**
- * PDF file extraction tool.
- * Extracts text content from PDF files to markdown.
- * @module fileExtract/pdf
+ * PDF read implementation — extracts text content from PDF files to markdown.
+ * @module tools/pdf/read
  */
 
-import { z } from "zod";
-import { tool } from "@langchain/core/tools";
 import { readFile } from "node:fs/promises";
 import { pdfToMarkdown, PdfExtractionError } from "./pdfParser.js";
 import { validateFormat } from "../common.js";
 
 /**
- * Input schema for the pdf tool.
- */
-export const pdfSchema = z.object({
-	filePath: z.string().describe("Absolute path to the .pdf file"),
-});
-
-/**
  * Extract content from a PDF file.
- * @param {object} input - Tool input
+ * @param {object} input - Action input
  * @param {string} input.filePath - Path to the PDF file
  * @returns {Promise<{ ok: boolean, format?: string, content?: string, reason?: string, error?: string }>} Structured result
  */
-export async function pdfExtract(input) {
-	const { filePath } = pdfSchema.parse(input);
+export async function pdfReadImpl(input) {
+	const { filePath } = input;
 
 	// Validate format
 	const validation = validateFormat(filePath);
@@ -68,13 +58,3 @@ export async function pdfExtract(input) {
 		content: markdown || "(no extractable text)",
 	};
 }
-
-/**
- * LangChain Tool instance for PDF extraction.
- */
-export const pdfTool = tool(pdfExtract, {
-	name: "pdf",
-	description:
-		"Extract text content from a PDF file to markdown. Handles multi-page documents, Unicode characters, and special characters. Returns an error for scanned/image-only PDFs.",
-	schema: pdfSchema,
-});

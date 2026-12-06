@@ -1,7 +1,7 @@
 /**
  * PDF to Markdown parser.
  * Extracts text content from PDF files and outputs markdown.
- * @module fileExtract/pdfParser
+ * @module tools/pdf/pdfParser
  */
 
 /**

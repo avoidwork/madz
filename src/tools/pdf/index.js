@@ -1,7 +1,7 @@
 /**
  * PDF generation and manipulation tools.
  * Uses puppeteer for HTML/markdown-to-PDF generation and pdf-lib for manipulation.
- * @module tools/generatePdf
+ * @module tools/pdf
  * @see {@link https://marked.js.org/} marked — markdown-to-HTML conversion
  */
 
@@ -14,6 +14,7 @@ import { PDFDocument, rgb, StandardFonts, degrees } from "pdf-lib";
 import { loadConfig } from "../../config/loader.js";
 import { validatePath } from "../common.js";
 import { getProjectCwd } from "../../workspace/project.js";
+import { pdfReadImpl } from "./read.js";
 
 // --- Constants ---
 
@@ -850,6 +851,7 @@ export async function addAnnotations(input) {
  * @type {string[]}
  */
 export const PDF_ACTIONS = [
+	"read",
 	"generateHtml",
 	"generateMarkdown",
 	"merge",
@@ -861,7 +863,7 @@ export const PDF_ACTIONS = [
 
 /**
  * Unified PDF tool that dispatches on action.
- * Actions: generateHtml, generateMarkdown, merge, split, watermark, signature, annotate
+ * Actions: read, generateHtml, generateMarkdown, merge, split, watermark, signature, annotate
  * @param {object} input - Tool input with action and action-specific fields
  * @param {string} input.action - Action to perform
  * @param {object} [input.options] - Action-specific options
@@ -890,6 +892,8 @@ export async function generatePdf(input) {
 
 	try {
 		switch (action) {
+			case "read":
+				return await pdfReadImpl(actionInput);
 			case "generateHtml":
 				return await generatePdfFromHtml(actionInput);
 			case "generateMarkdown":
@@ -921,7 +925,7 @@ export const generatePdfSchema = z.object({
 	action: z
 		.enum(PDF_ACTIONS)
 		.describe(
-			"Action to perform: generateHtml, generateMarkdown, merge, split, watermark, signature, annotate",
+			"Action to perform: read, generateHtml, generateMarkdown, merge, split, watermark, signature, annotate",
 		),
 	html: z.string().optional().describe("HTML string (required for generateHtml action)"),
 	markdown: z
@@ -1006,11 +1010,11 @@ export const generatePdfSchema = z.object({
 });
 
 /**
- * LangChain Tool instance for unified PDF generation/manipulation.
+ * LangChain Tool instance for the pdf domain.
  */
-export const generatePdfTool = tool(generatePdf, {
-	name: "generatePdf",
+export const pdfTool = tool(generatePdf, {
+	name: "pdf",
 	description:
-		"Generate PDFs from HTML or markdown, or manipulate existing PDFs (merge, split, watermark, signature, annotate). Use action to specify the operation.",
+		"PDF domain tool. Dispatches on an `action` enum: `read` (extract text content from a PDF to markdown, handling multi-page documents and Unicode), `generateHtml`, `generateMarkdown`, `merge`, `split`, `watermark`, `signature`, and `annotate`. Use action to specify the operation.",
 	schema: generatePdfSchema,
 });

@@ -1,6 +1,6 @@
 /**
  * Tests for the PDF parser.
- * @see {@link src/tools/fileExtract/pdfParser.js}
+ * @see {@link src/tools/pdf/pdfParser.js}
  */
 
 import { describe, it, before } from "node:test";
@@ -10,7 +10,7 @@ describe("pdfToMarkdown", () => {
 	let pdfToMarkdown, PdfExtractionError;
 
 	before(async () => {
-		const mod = await import("../../../../src/tools/fileExtract/pdfParser.js");
+		const mod = await import("../../../src/tools/pdf/pdfParser.js");
 		pdfToMarkdown = mod.pdfToMarkdown;
 		PdfExtractionError = mod.PdfExtractionError;
 	});

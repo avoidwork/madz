@@ -11,10 +11,10 @@
 
 ## 2. The pdf merge
 
-- [ ] 2.1 Move `src/tools/fileExtract/pdf.js` to `src/tools/pdf/read.js` and `pdfParser.js` to `src/tools/pdf/pdfParser.js`, exporting impl functions, and verify the moved extract logic is reachable from the pdf module
-- [ ] 2.2 Add `read` to `PDF_ACTIONS` and dispatch it in `src/tools/pdf/index.js`, keeping the tool name `pdf` and retiring `generatePdf`, and verify unit tests cover all eight actions plus unknown-action rejection
-- [ ] 2.3 Verify the `read` action performs no filesystem writes, and verify a test asserts no output file is created
-- [ ] 2.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `pdf` and retire `generatePdf`, and verify `buildToolConfig()` registers `pdf` and not `generatePdf`
+- [x] 2.1 Move `src/tools/fileExtract/pdf.js` to `src/tools/pdf/read.js` and `pdfParser.js` to `src/tools/pdf/pdfParser.js`, exporting impl functions, and verify the moved extract logic is reachable from the pdf module
+- [x] 2.2 Add `read` to `PDF_ACTIONS` and dispatch it in `src/tools/pdf/index.js`, keeping the tool name `pdf` and retiring `generatePdf`, and verify unit tests cover all eight actions plus unknown-action rejection
+- [x] 2.3 Verify the `read` action performs no filesystem writes, and verify a test asserts no output file is created
+- [x] 2.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `pdf` and retire `generatePdf`, and verify `buildToolConfig()` registers `pdf` and not `generatePdf`
 
 ## 3. The docx and xlsx moves
 

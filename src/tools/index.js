@@ -13,12 +13,12 @@ import { textToSpeech } from "./tts/index.js";
 import { transcribeAudio } from "./audio/index.js";
 import { searchWeb } from "./web/index.js";
 import { browser } from "./browser/index.js";
-import { docxTool, pdfTool, xlsxTool } from "./fileExtract/index.js";
+import { docxTool, xlsxTool } from "./fileExtract/index.js";
 import { reflectionSessions } from "./reflection/index.js";
 import { email } from "./email/tools.js";
 import { spreadsheet } from "./spreadsheet/index.js";
 import { calendar } from "./calendar/index.js";
-import { generatePdfTool } from "./pdf/index.js";
+import { pdfTool } from "./pdf/index.js";
 import { namecom } from "./dns/index.js";
 import { pptxTool, pptxImpl } from "./pptx/index.js";
 import { createApiTool } from "./api/index.js";
@@ -80,12 +80,11 @@ export const TOOL_PERMISSIONS = {
 	docx: ["filesystem:read"],
 	pptx: ["filesystem:read"],
 	xlsx: ["filesystem:read"],
-	pdf: ["filesystem:read"],
 	reflectionSessions: ["filesystem:read"],
 	email: ["network:outbound"],
 	spreadsheet: ["filesystem:read", "filesystem:write"],
 	calendar: ["network:outbound"],
-	generatePdf: ["filesystem:read", "filesystem:write", "network:outbound"],
+	pdf: ["filesystem:read", "filesystem:write", "network:outbound"],
 	namecom: ["network:outbound"],
 	api: ["network:outbound"],
 	jira: ["network:outbound"],
@@ -218,12 +217,11 @@ export const TOOL_CLASSIFICATIONS = {
 	docx: ["search", "research", "coding", "documentation", "debug"],
 	pptx: ["search", "research", "coding", "documentation", "debug"],
 	xlsx: ["search", "research", "coding", "documentation", "debug"],
-	pdf: ["search", "research", "coding", "documentation", "debug"],
 	reflectionSessions: ["orchestrator"],
 	email: ["search", "research", "coding", "documentation", "debug"],
 	spreadsheet: ["search", "research", "coding", "documentation", "debug"],
 	calendar: ["search", "research", "coding", "documentation", "debug", "performance"],
-	generatePdf: ["search", "research", "coding", "documentation", "debug"],
+	pdf: ["search", "research", "coding", "documentation", "debug"],
 	namecom: ["search", "research", "coding", "documentation", "debug"],
 	api: ["search", "research", "coding", "documentation", "debug"],
 	jira: ["search", "research", "coding", "documentation", "debug"],
@@ -389,12 +387,11 @@ export const TOOLS = {
 	docx: docxTool,
 	pptx: pptxTool,
 	xlsx: xlsxTool,
-	pdf: pdfTool,
 	reflectionSessions,
 	email,
 	spreadsheet,
 	calendar,
-	generatePdf: generatePdfTool,
+	pdf: pdfTool,
 	namecom,
 	api: createApiTool,
 	jira,
