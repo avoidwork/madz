@@ -1,8 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
-import { textToSpeechImpl } from "../../src/tools/tts/index.js";
+import { speakImpl } from "../../../src/tools/audio/speak.js";
 
-describe("textToSpeech", () => {
+describe("speak", () => {
 	let origFetch;
 	let savedOpenAiKey;
 
@@ -22,40 +22,37 @@ describe("textToSpeech", () => {
 	});
 
 	it("requires text", async () => {
-		const result = await textToSpeechImpl({});
+		const result = await speakImpl({});
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Text is required"));
 	});
 
 	it("rejects empty text", async () => {
-		const result = await textToSpeechImpl({ text: "" });
+		const result = await speakImpl({ text: "" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Text is required"));
 	});
 
 	it("rejects long text (>4096 chars)", async () => {
-		const result = await textToSpeechImpl({ text: "a".repeat(4097) });
+		const result = await speakImpl({ text: "a".repeat(4097) });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("4096 characters"));
 	});
 
 	it("requires openaiApiKey in options", async () => {
-		const result = await textToSpeechImpl({ text: "Hello" });
+		const result = await speakImpl({ text: "Hello" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("OPENAI_API_KEY"));
 	});
 
 	it("rejects invalid model", async () => {
-		const result = await textToSpeechImpl(
-			{ text: "Hello", model: "tts-99" },
-			{ openaiApiKey: "sk-test" },
-		);
+		const result = await speakImpl({ text: "Hello", model: "tts-99" }, { openaiApiKey: "sk-test" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Invalid model"));
 	});
 
 	it("rejects invalid voice", async () => {
-		const result = await textToSpeechImpl(
+		const result = await speakImpl(
 			{ text: "Hello", voice: "invalid-voice" },
 			{ openaiApiKey: "sk-test" },
 		);
@@ -77,7 +74,7 @@ describe("textToSpeech", () => {
 				arrayBuffer: async () => new Uint8Array([0x00]).buffer,
 			};
 		};
-		const result = await textToSpeechImpl(
+		const result = await speakImpl(
 			{ text: "test speech text", voice: "nova", model: "tts-1" },
 			{ openaiApiKey: "sk-test" },
 		);
@@ -91,7 +88,7 @@ describe("textToSpeech", () => {
 			ok: true,
 			arrayBuffer: async () => new Uint8Array([0x00]).buffer,
 		});
-		const result = await textToSpeechImpl(
+		const result = await speakImpl(
 			{ text: "test speech text", voice: "nova", model: "tts-1" },
 			{ openaiApiKey: "sk-test" },
 		);
@@ -108,7 +105,7 @@ describe("textToSpeech", () => {
 			status: 429,
 			text: async () => "Rate limit exceeded",
 		});
-		const result = await textToSpeechImpl({ text: "Hello" }, { openaiApiKey: "sk-test" });
+		const result = await speakImpl({ text: "Hello" }, { openaiApiKey: "sk-test" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("429") || result.error.includes("Rate"));
 		globalThis.fetch = origFetch;
@@ -118,26 +115,20 @@ describe("textToSpeech", () => {
 		globalThis.fetch = async () => {
 			throw new Error("ENOTFOUND");
 		};
-		const result = await textToSpeechImpl({ text: "Hello" }, { openaiApiKey: "sk-test" });
+		const result = await speakImpl({ text: "Hello" }, { openaiApiKey: "sk-test" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("TTS request failed"));
 		globalThis.fetch = origFetch;
 	});
 
 	it("rejects non-numeric speed", async () => {
-		const result = await textToSpeechImpl(
-			{ text: "Hello", speed: "fast" },
-			{ openaiApiKey: "sk-test" },
-		);
+		const result = await speakImpl({ text: "Hello", speed: "fast" }, { openaiApiKey: "sk-test" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Speed must be a finite number"));
 	});
 
 	it("rejects NaN speed", async () => {
-		const result = await textToSpeechImpl(
-			{ text: "Hello", speed: NaN },
-			{ openaiApiKey: "sk-test" },
-		);
+		const result = await speakImpl({ text: "Hello", speed: NaN }, { openaiApiKey: "sk-test" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Speed must be a finite number"));
 	});
@@ -147,7 +138,7 @@ describe("textToSpeech", () => {
 			ok: true,
 			arrayBuffer: async () => new Uint8Array(600000).buffer,
 		});
-		const result = await textToSpeechImpl({ text: "Hello" }, { openaiApiKey: "sk-test" });
+		const result = await speakImpl({ text: "Hello" }, { openaiApiKey: "sk-test" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("exceeds maximum allowed size"));
 		globalThis.fetch = origFetch;
@@ -159,7 +150,7 @@ describe("textToSpeech", () => {
 			arrayBuffer: async () => new Uint8Array([0x00]).buffer,
 		});
 		// Point outputPath at a location that cannot be created/written
-		const result = await textToSpeechImpl(
+		const result = await speakImpl(
 			{ text: "Hello", outputPath: "/proc/1/mem/tts-test.mp3" },
 			{ openaiApiKey: "sk-test", allowedPaths: ["/proc"] },
 		);
@@ -173,7 +164,7 @@ describe("textToSpeech", () => {
 			ok: true,
 			arrayBuffer: async () => new Uint8Array([0x00]).buffer,
 		});
-		const result = await textToSpeechImpl(
+		const result = await speakImpl(
 			{ text: "Hello", outputPath: "/etc/passwd" },
 			{ openaiApiKey: "sk-test", allowedPaths: ["/tmp"] },
 		);
@@ -187,7 +178,7 @@ describe("textToSpeech", () => {
 			ok: true,
 			arrayBuffer: async () => new Uint8Array([0x00]).buffer,
 		});
-		const result = await textToSpeechImpl(
+		const result = await speakImpl(
 			{ text: "Hello", outputPath: "/tmp/tts-test-output.mp3" },
 			{ openaiApiKey: "sk-test", allowedPaths: ["/tmp"] },
 		);

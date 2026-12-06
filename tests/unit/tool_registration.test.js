@@ -161,19 +161,19 @@ describe("tool registration - integration", () => {
 		assert.ok(!toolNames.includes("cronJob"));
 	});
 
-	it("registers text_to_speech with openai (no permission needed)", async () => {
+	it("registers audio with read and outbound permissions", async () => {
 		const tools = await buildToolConfig({
-			permissions: [],
+			permissions: ["filesystem:read", "network:outbound"],
 			config: {
 				providers: { openai: { credentials: { apiKey: "sk-test-openai" } } },
 				search: { exa: {} },
 			},
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(toolNames.includes("textToSpeech"));
+		assert.ok(toolNames.includes("audio"));
 	});
 
-	it("does not register text_to_speech without openai", async () => {
+	it("does not register audio without its permissions", async () => {
 		const tools = await buildToolConfig({
 			permissions: [],
 			config: {
@@ -182,6 +182,6 @@ describe("tool registration - integration", () => {
 			},
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(!toolNames.includes("textToSpeech"));
+		assert.ok(!toolNames.includes("audio"));
 	});
 });

@@ -9,8 +9,7 @@ import { searchSession } from "./session/index.js";
 import { processTool } from "./process/index.js";
 import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
-import { textToSpeech } from "./tts/index.js";
-import { transcribeAudio } from "./audio/index.js";
+import { audio, audioImpl } from "./audio/index.js";
 import { searchWeb } from "./web/index.js";
 import { browser } from "./browser/index.js";
 import { reflectionSessions } from "./reflection/index.js";
@@ -73,8 +72,7 @@ export const TOOL_PERMISSIONS = {
 	sampling: ["filesystem:write"],
 	agents: ["filesystem:read"],
 	searchSession: ["filesystem:read"],
-	textToSpeech: [],
-	transcribeAudio: ["filesystem:read", "network:outbound"],
+	audio: ["filesystem:read", "network:outbound"],
 	searchWeb: ["network:outbound"],
 	browser: ["network:outbound"],
 	docx: ["filesystem:read"],
@@ -209,8 +207,7 @@ export const TOOL_CLASSIFICATIONS = {
 	sampling: ["documentation"],
 	agents: ["security-audit", "code-review", "coding"],
 	searchSession: ["search", "research"],
-	textToSpeech: ["documentation"],
-	transcribeAudio: ["documentation", "search", "research", "coding", "debug"],
+	audio: ["documentation", "search", "research", "coding", "debug"],
 	searchWeb: ["search", "research", "coding"],
 	browser: ["search", "research", "coding"],
 	docx: ["search", "research", "coding", "documentation", "debug"],
@@ -377,8 +374,7 @@ export const TOOLS = {
 	sampling,
 	agents,
 	searchSession,
-	textToSpeech,
-	transcribeAudio,
+	audio,
 	searchWeb,
 	browser,
 	docx: docxTool,
@@ -581,15 +577,20 @@ export async function buildToolConfig(options) {
 				continue;
 			}
 
-			case "textToSpeech": {
-				if (!runtimeOptions.openaiApiKey) continue;
-				tools.push(TOOLS[toolName]);
-				continue;
-			}
-
-			case "transcribeAudio": {
+			case "audio": {
 				if (!hasAllPerms) continue;
-				tools.push(TOOLS[toolName]);
+				// The `speak` action needs the OpenAI key; inject the resolved key
+				// and the permission flag so the impl can reject `speak` when the
+				// key is absent, mirroring how `textToSpeech` was gated.
+				const audioTool = tool(
+					(input, options = {}) =>
+						audioImpl(input, {
+							...options,
+							openaiApiKey: runtimeOptions.openaiApiKey,
+						}),
+					{ name: "audio", description: TOOLS.audio.description, schema: TOOLS.audio.schema },
+				);
+				tools.push(audioTool);
 				continue;
 			}
 

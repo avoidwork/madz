@@ -31,10 +31,10 @@
 
 ## 5. The audio merge
 
-- [ ] 5.1 Move `src/tools/tts/index.js` to `src/tools/audio/speak.js` and `src/tools/audio/index.js` to `src/tools/audio/transcribe.js`, exporting impl functions, and verify both impls are reachable from the audio module
-- [ ] 5.2 Add an `action` enum (`transcribe` | `speak`) with a dispatcher, registering one `audio` tool and retiring `transcribeAudio` and `textToSpeech`, and verify unit tests cover both actions plus unknown-action rejection
-- [ ] 5.3 Gate the `speak` action on the OpenAI key as `textToSpeech` does today, and verify a test asserts the structured error when no key is available
-- [ ] 5.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `audio` and retire both former names, and verify `buildToolConfig()` registers `audio` and not `textToSpeech` or `transcribeAudio`
+- [x] 5.1 Move `src/tools/tts/index.js` to `src/tools/audio/speak.js` and `src/tools/audio/index.js` to `src/tools/audio/transcribe.js`, exporting impl functions, and verify both impls are reachable from the audio module
+- [x] 5.2 Add an `action` enum (`transcribe` | `speak`) with a dispatcher, registering one `audio` tool and retiring `transcribeAudio` and `textToSpeech`, and verify unit tests cover both actions plus unknown-action rejection
+- [x] 5.3 Gate the `speak` action on the OpenAI key as `textToSpeech` does today, and verify a test asserts the structured error when no key is available
+- [x] 5.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `audio` and retire both former names, and verify `buildToolConfig()` registers `audio` and not `textToSpeech` or `transcribeAudio`
 
 ## 6. The session merge
 

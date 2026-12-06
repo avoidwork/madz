@@ -1,4 +1,3 @@
-import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -73,7 +72,7 @@ async function callTtsApi(apiKey, text, model, voice, speed, timeout = DEFAULT_T
  * @param {string[]} [options.allowedPaths] - Sandbox-allowed paths
  * @returns {Promise<{ ok: boolean, path?: string, model?: string, voice?: string, error?: string }>}
  */
-export async function textToSpeechImpl(input, options = {}) {
+export async function speakImpl(input, options = {}) {
 	const { text, voice = "alloy", model = "tts-1", speed = 1, timeout, outputPath } = input;
 
 	if (!text || typeof text !== "string" || text.trim().length === 0) {
@@ -166,33 +165,26 @@ export async function textToSpeechImpl(input, options = {}) {
 }
 
 /**
- * @param {z.infer<typeof TtsSchema>} input
- * @param {object} _options - Runtime options
- * @returns {Promise<{ ok: boolean, path?: string, model?: string, voice?: string, error?: string }>}
+ * Zod schema for the speak action.
  */
-export const textToSpeech = tool(textToSpeechImpl, {
-	name: "textToSpeech",
-	description:
-		"Convert text to speech using OpenAI TTS (tts-1). Saves audio as MP3 to memory/tools/[timestamp]_[voice].mp3 and returns a MEDIA: path. Requires OPENAI_API_KEY environment variable.",
-	schema: z.object({
-		text: z.string().min(1).max(4096).describe("Text to convert to speech"),
-		voice: z
-			.enum(["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"])
-			.default("alloy")
-			.describe("Voice to use for speech synthesis"),
-		model: z.enum(["tts-1", "tts-1-hd"]).default("tts-1").describe("TTS model (default: tts-1)"),
-		speed: z.number().min(0.25).max(4).default(1).describe("Speaking speed (0.25-4.0)"),
-		timeout: z
-			.number()
-			.int()
-			.min(5000)
-			.max(60000)
-			.optional()
-			.describe("Request timeout in ms (default: 15000)"),
-		outputPath: z
-			.string()
-			.optional()
-			.describe("Absolute path for the output .mp3 file (defaults to config.memory.toolsDir)"),
-		openaiApiKey: z.string().optional().describe("OpenAI API key"),
-	}),
+export const speakSchema = z.object({
+	text: z.string().min(1).max(4096).describe("Text to convert to speech"),
+	voice: z
+		.enum(["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"])
+		.default("alloy")
+		.describe("Voice to use for speech synthesis"),
+	model: z.enum(["tts-1", "tts-1-hd"]).default("tts-1").describe("TTS model (default: tts-1)"),
+	speed: z.number().min(0.25).max(4).default(1).describe("Speaking speed (0.25-4.0)"),
+	timeout: z
+		.number()
+		.int()
+		.min(5000)
+		.max(60000)
+		.optional()
+		.describe("Request timeout in ms (default: 15000)"),
+	outputPath: z
+		.string()
+		.optional()
+		.describe("Absolute path for the output .mp3 file (defaults to config.memory.toolsDir)"),
+	openaiApiKey: z.string().optional().describe("OpenAI API key"),
 });

@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { transcribeAudio, transcribeAudioImpl } from "../../../src/tools/audio/index.js";
+import { audio, transcribeImpl } from "../../../src/tools/audio/index.js";
 
 let testDir;
 
@@ -16,33 +16,33 @@ after(() => {
 	rmSync(testDir, { recursive: true, force: true });
 });
 
-describe("transcribeAudio tool", () => {
+describe("audio tool", () => {
 	it("has correct tool metadata", () => {
-		assert.strictEqual(transcribeAudio.name, "transcribeAudio");
-		assert.ok(typeof transcribeAudio.description === "string");
-		assert.ok(transcribeAudio.description.length > 0);
+		assert.strictEqual(audio.name, "audio");
+		assert.ok(typeof audio.description === "string");
+		assert.ok(audio.description.length > 0);
 	});
 
 	it("rejects missing path", async () => {
-		const result = await transcribeAudioImpl({}, { allowedPaths: [testDir] });
+		const result = await transcribeImpl({}, { allowedPaths: [testDir] });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Path is required"));
 	});
 
 	it("rejects empty path", async () => {
-		const result = await transcribeAudioImpl({ path: "" }, { allowedPaths: [testDir] });
+		const result = await transcribeImpl({ path: "" }, { allowedPaths: [testDir] });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Path is required"));
 	});
 
 	it("rejects path outside sandbox allowlist", async () => {
-		const result = await transcribeAudioImpl({ path: "/etc/passwd" }, { allowedPaths: [testDir] });
+		const result = await transcribeImpl({ path: "/etc/passwd" }, { allowedPaths: [testDir] });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Access denied"));
 	});
 
 	it("rejects non-existent file", async () => {
-		const result = await transcribeAudioImpl(
+		const result = await transcribeImpl(
 			{ path: join(testDir, "missing.mp3") },
 			{ allowedPaths: [testDir] },
 		);
@@ -53,7 +53,7 @@ describe("transcribeAudio tool", () => {
 	it("rejects unsupported extension", async () => {
 		const filePath = join(testDir, "notes.txt");
 		writeFileSync(filePath, "hello world");
-		const result = await transcribeAudioImpl({ path: filePath }, { allowedPaths: [testDir] });
+		const result = await transcribeImpl({ path: filePath }, { allowedPaths: [testDir] });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Unsupported audio format"));
 	});
@@ -61,7 +61,7 @@ describe("transcribeAudio tool", () => {
 	it("rejects file exceeding size limit", async () => {
 		const filePath = join(testDir, "large.mp3");
 		writeFileSync(filePath, Buffer.alloc(30 * 1024 * 1024, 1));
-		const result = await transcribeAudioImpl({ path: filePath }, { allowedPaths: [testDir] });
+		const result = await transcribeImpl({ path: filePath }, { allowedPaths: [testDir] });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("exceeds max read size"));
 	});
@@ -83,7 +83,7 @@ describe("transcribeAudio tool", () => {
 		};
 
 		try {
-			const result = await transcribeAudioImpl(
+			const result = await transcribeImpl(
 				{ path: filePath },
 				{ allowedPaths: [testDir], openaiApiKey: "sk-test" },
 			);
@@ -108,7 +108,7 @@ describe("transcribeAudio tool", () => {
 		});
 
 		try {
-			const result = await transcribeAudioImpl(
+			const result = await transcribeImpl(
 				{ path: filePath },
 				{ allowedPaths: [testDir], openaiApiKey: "sk-test" },
 			);
@@ -120,14 +120,14 @@ describe("transcribeAudio tool", () => {
 	});
 });
 
-describe("transcribeAudio local backend", () => {
+describe("transcribe local backend", () => {
 	it("transcribes via local Whisper when no apiKey is provided", async () => {
 		const filePath = join(testDir, "sample.wav");
 		writeFileSync(filePath, Buffer.alloc(1024, 1));
 
 		const loadPipeline = async () => async (_path, _opts) => ({ text: "local transcription" });
 
-		const result = await transcribeAudioImpl(
+		const result = await transcribeImpl(
 			{ path: filePath },
 			{ allowedPaths: [testDir], openaiApiKey: "", loadPipeline },
 		);
@@ -146,7 +146,7 @@ describe("transcribeAudio local backend", () => {
 			return { text: "transcribed" };
 		};
 
-		const result = await transcribeAudioImpl(
+		const result = await transcribeImpl(
 			{ path: filePath, language: "en", prompt: "context" },
 			{ allowedPaths: [testDir], openaiApiKey: "", loadPipeline },
 		);
@@ -163,7 +163,7 @@ describe("transcribeAudio local backend", () => {
 			throw new Error("model download failed");
 		};
 
-		const result = await transcribeAudioImpl(
+		const result = await transcribeImpl(
 			{ path: filePath },
 			{ allowedPaths: [testDir], openaiApiKey: "", loadPipeline },
 		);
