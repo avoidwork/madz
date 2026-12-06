@@ -89,7 +89,7 @@ If the issue does not exist or is inaccessible, report the error and stop.
 
 Inspect the `labels` array from the issue JSON.
 
-- **If `approved` label is present:** Proceed to the PR-exists check below.
+- **If `approved` label is present:** Proceed to Step 3.5.
 - **If `approved` is not present:** Stop. Inform the user that the issue is not approved for work. Provide the issue URL and suggest they add the label before proceeding.
 
 ```
@@ -99,7 +99,9 @@ URL: <url>
 Please add the "approved" label before requesting implementation.
 ```
 
-**PR-exists check (the re-entry gate):** Before any work begins, check whether an open PR already references this issue. This is the gate that makes re-entry safe — it is evaluated against GitHub itself, not against state this skill wrote, so it is falsifiable and it bounds loops.
+### Step 3.5: Check for Existing PR (Re-Entry Gate)
+
+Before any work begins, check whether an open PR already references this issue. This is the gate that makes re-entry safe — it is evaluated against GitHub itself, not against state this skill wrote, so it is falsifiable and it bounds loops.
 
 ```bash
 # Query GitHub for open PRs whose body references this issue
@@ -119,7 +121,7 @@ If an open PR is found, stop and report it. Do not proceed to Step 4. This preve
 
 ### Step 4: Set In-Progress Label
 
-After the PR-exists check passes (no open PR found), mark the issue as being worked on:
+After Step 3.5 passes (no open PR found), mark the issue as being worked on:
 
 ```bash
 gh issue edit "$ISSUE_NUM" --add-label "in progress" --repo "$REPO"
@@ -287,7 +289,7 @@ If the comment fails, note it in the final report but do not stop.
 ## Gotchas
 
 - **Approval is mandatory.** The skill stops immediately if the issue lacks the `approved` label. Do not attempt to bypass this check.
-- **The PR-exists check is the re-entry gate.** It is evaluated against GitHub (open PRs referencing the issue), not against the `in progress` label this skill writes. If an open PR is found, stop — do not proceed to Step 4 or create a duplicate PR.
+- **Step 3.5 is the re-entry gate.** It is evaluated against GitHub (open PRs referencing the issue), not against the `in progress` label this skill writes. If an open PR is found, stop — do not proceed to Step 4 or create a duplicate PR.
 - **PR number comes from create-feature output.** The `create-feature` skill prints `PR_NUMBER=<number>` as structured output. Read it from the conversation history.
 - **Todo management is delegated.** The `create-feature` skill owns todo items. Do not create todos in this skill.
 
