@@ -135,8 +135,6 @@ fi
 echo "Label 'in progress' verified on issue #$ISSUE_NUM."
 ```
 
-This ensures the issue won't be picked up again by `scan-issues` and clearly marks it as being worked on. (Note: `--add-label` is idempotent — adding an already-present label is a no-op.)
-
 ### Step 5: Categorize the Work
 
 Inspect the labels for a categorization tag. Priority order:
