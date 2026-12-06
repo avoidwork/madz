@@ -4,9 +4,16 @@
  * completes. These stay in provider history but must not render as tool calls.
  */
 
-/** Single source of truth for the cancelled-tool-call text. */
-export const CANCELLED_TOOL_REGEX =
-	/was cancelled - another message came in before it could be completed\./;
+/**
+ * Single source of truth for the cancelled-tool-call text.
+ *
+ * deepagents' `patchDanglingToolCalls` middleware injects a synthetic
+ * ToolMessage for a tool call left without a result. The match is structural
+ * rather than a pinned literal: the trailing sentence has already been reworded
+ * once by the dependency, so keying on the stable `Tool call <name> with id
+ * <id> did not complete` form keeps the detector working across upgrades.
+ */
+export const CANCELLED_TOOL_REGEX = /^Tool call .+ with id .+ did not complete/;
 
 /**
  * Flatten message content (string or content blocks) to text.
