@@ -20,3 +20,4 @@ review-state-*.md
 memory/tools/webhooks.json
 !tests/unit/memory/
 !tests/unit/skills/
+.DS_Store
