@@ -15,7 +15,7 @@ describe("tools - buildToolConfig", () => {
 			"sampling",
 			"date",
 			"agents",
-			"createSkill",
+			"skill",
 			"memory",
 			"discovery",
 		];

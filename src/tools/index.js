@@ -7,7 +7,7 @@ import { memory } from "./memory/index.js";
 import { sampling } from "./sampling/index.js";
 import { searchSession } from "./session/index.js";
 import { processTool } from "./process/index.js";
-import { createSkill, skill, skillImpl } from "./skills/index.js";
+import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
 import { textToSpeech } from "./tts/index.js";
 import { transcribeAudio } from "./audio/index.js";
@@ -56,7 +56,6 @@ import { logger } from "../shared/logger.js";
 export const TOOL_PERMISSIONS = {
 	clarify: [],
 	cronJob: ["network:outbound"],
-	createSkill: ["filesystem:write"],
 	skill: ["filesystem:read"],
 	date: [],
 	image: ["filesystem:read"],
@@ -120,7 +119,6 @@ export const TOOL_CLASSIFICATIONS = {
 		"coding",
 	],
 	cronJob: ["orchestrator", "security-audit", "performance"],
-	createSkill: ["documentation"],
 	skill: [
 		"coding",
 		"search",
@@ -332,7 +330,6 @@ export const ORCHESTRATOR_TOOLS = [
 	"clarify",
 	"code",
 	"confluence",
-	"createSkill",
 	"cronJob",
 	"date",
 	"decision",
@@ -362,7 +359,6 @@ export const ORCHESTRATOR_TOOLS = [
 export const TOOLS = {
 	clarify,
 	cronJob,
-	createSkill,
 	skill,
 	date,
 	image,
@@ -637,10 +633,17 @@ export async function buildToolConfig(options) {
 			case "skill": {
 				if (!hasAllPerms) continue;
 				// Inject the SkillRegistry into the tool's runtime options so the
-				// impl can look up skills and read their bodies on demand.
+				// impl can look up skills and read their bodies on demand. The
+				// `create` action additionally needs `filesystem:write`; gate it at
+				// runtime by injecting the permission flag so the impl can reject
+				// `create` when it is absent.
 				const skillTool = tool(
 					(input, options = {}) =>
-						skillImpl(input, { ...options, registry: runtimeOptions.registry }),
+						skillImpl(input, {
+							...options,
+							registry: runtimeOptions.registry,
+							filesystemWrite: enabledSet.has("filesystem:write"),
+						}),
 					{ name: "skill", description: TOOLS.skill.description, schema: TOOLS.skill.schema },
 				);
 				tools.push(skillTool);

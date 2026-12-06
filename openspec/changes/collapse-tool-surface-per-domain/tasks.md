@@ -24,10 +24,10 @@
 
 ## 4. The skills merge
 
-- [ ] 4.1 Split `src/tools/skills/index.js` into `load.js` and `create.js` exporting impl functions, and verify both impls are reachable from the skills module
-- [ ] 4.2 Add an `action` enum (`load` | `create`) with a dispatcher, keeping the tool name `skill` and retiring `createSkill`, and verify unit tests cover both actions plus unknown-action rejection
-- [ ] 4.3 Gate the `create` action at runtime on `filesystem:write`, and verify a test asserts the structured error and that no skill directory is created when the permission is absent
-- [ ] 4.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `skill` and retire `createSkill`, and verify `buildToolConfig()` registers `skill` and not `createSkill`
+- [x] 4.1 Split `src/tools/skills/index.js` into `load.js` and `create.js` exporting impl functions, and verify both impls are reachable from the skills module
+- [x] 4.2 Add an `action` enum (`load` | `create`) with a dispatcher, keeping the tool name `skill` and retiring `createSkill`, and verify unit tests cover both actions plus unknown-action rejection
+- [x] 4.3 Gate the `create` action at runtime on `filesystem:write`, and verify a test asserts the structured error and that no skill directory is created when the permission is absent
+- [x] 4.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` to register `skill` and retire `createSkill`, and verify `buildToolConfig()` registers `skill` and not `createSkill`
 
 ## 5. The audio merge
 
