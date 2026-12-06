@@ -36,11 +36,19 @@ The `loadSystemPrompt` function in `src/memory/prompts.js` SHALL conditionally i
 - **THEN** it SHALL appear as a standalone, unnumbered block near the top of the prompt, and SHALL NOT be part of a numbered directive list
 
 ### Requirement: Tool output fallback directive
-The `SYSTEM_PROMPT.md` SHALL include a fallback directive instructing tools to save their outputs to `memory/tools/` when a tool does not handle the concern itself.
+The `SYSTEM_PROMPT.md` SHALL include a fallback directive instructing tools to save their outputs to the directory named by the `memory.toolsDir` config key when a tool does not handle the concern itself. The directive SHALL name the config key as the authoritative destination rather than asserting a literal path.
 
 #### Scenario: Fallback directive present
 - **WHEN** `SYSTEM_PROMPT.md` is loaded
-- **THEN** it contains a directive stating tool outputs should be saved to `memory/tools/` when a tool does not handle the concern itself
+- **THEN** it contains a directive stating tool outputs should be saved to the `memory.toolsDir` directory when a tool does not handle the concern itself
+
+#### Scenario: Directive names the config key
+- **WHEN** the fallback directive is read
+- **THEN** it names `memory.toolsDir` as the authoritative destination, and any literal path it mentions is identified as the default rather than the value
+
+#### Scenario: Directive holds under a non-default value
+- **WHEN** `memory.toolsDir` is configured to a value other than the schema default
+- **THEN** the directive still reads correctly and points at the configured directory
 
 ### Requirement: Todo tool directive for multi-step work planning
 The `SYSTEM_PROMPT.md` SHALL include a directive instructing the agent to use the `todo` tool for planning multi-step work and chained skills execution, with the following lifecycle semantics:
