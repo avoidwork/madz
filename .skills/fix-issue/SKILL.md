@@ -99,9 +99,9 @@ URL: <url>
 Please add the "approved" label before requesting implementation.
 ```
 
-### Step 3.5: Check for Existing PR (Re-Entry Gate)
+### Step 3.5: Check for Existing PR
 
-Before any work begins, check whether an open PR already references this issue. This is the gate that makes re-entry safe — it is evaluated against GitHub itself, not against state this skill wrote, so it is falsifiable and it bounds loops.
+Check whether an open PR already references this issue.
 
 ```bash
 # Query GitHub for open PRs whose body references this issue
@@ -117,7 +117,7 @@ if [ -n "$EXISTING_PR" ]; then
 fi
 ```
 
-If an open PR is found, stop and report it. Do not proceed to Step 4. This prevents duplicate PRs when `fix-issue` is re-entered (retries, re-dispatch, resume-after-interrupt, or an agent looping on the same issue).
+If an open PR is found, stop and report it. Do not proceed to Step 4.
 
 ### Step 4: Set In-Progress Label
 
@@ -287,7 +287,7 @@ If the comment fails, note it in the final report but do not stop.
 ## Gotchas
 
 - **Approval is mandatory.** The skill stops immediately if the issue lacks the `approved` label. Do not attempt to bypass this check.
-- **Step 3.5 is the re-entry gate.** It is evaluated against GitHub (open PRs referencing the issue), not against the `in progress` label this skill writes. If an open PR is found, stop — do not proceed to Step 4 or create a duplicate PR.
+- **Step 3.5 is the re-entry gate.** If an open PR referencing the issue is found, stop — do not proceed to Step 4 or create a duplicate PR.
 - **PR number comes from create-feature output.** The `create-feature` skill prints `PR_NUMBER=<number>` as structured output. Read it from the conversation history.
 - **Todo management is delegated.** The `create-feature` skill owns todo items. Do not create todos in this skill.
 
