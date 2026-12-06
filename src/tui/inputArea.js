@@ -12,7 +12,7 @@ import { InputPanel } from "./inputPanel.js";
 import { FilePicker, shouldOpenPicker } from "./filePicker.js";
 import { CommandPicker, shouldOpenCommandPicker } from "./commandPicker.js";
 import { QUOTES, getRandomQuoteIndex } from "./quotes.js";
-import { getSharedTokenBudget } from "../provider/openai.js";
+import { getSharedTokenBudget } from "../provider/shared.js";
 
 /** Border color of the input panel in the default (mouse) mode or while searching. */
 export const INPUT_BORDER_DEFAULT = "gray";

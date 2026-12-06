@@ -1,6 +1,6 @@
 import { createMiddleware, countTokensApproximately } from "langchain";
 import { Command } from "@langchain/langgraph";
-import { getSharedTokenBudget, getRetryDelayMs, DEFAULT_RETRY_AFTER_MS } from "./openai.js";
+import { getSharedTokenBudget, getRetryDelayMs, DEFAULT_RETRY_AFTER_MS } from "./shared.js";
 import { logger } from "../shared/logger.js";
 import { createTokenCounter } from "../telemetry/metrics.js";
 

@@ -1,5 +1,5 @@
 import { ChatBedrockConverse } from "@langchain/aws";
-import { getSharedTokenBudget } from "./openai.js";
+import { getSharedTokenBudget } from "./shared.js";
 
 /**
  * Configuration for creating an AWS Bedrock chat model.

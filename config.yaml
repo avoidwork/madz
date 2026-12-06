@@ -128,6 +128,17 @@ providers:
       effort: medium
     temperature: 0.4
     type: azure-openai
+  bedrock:
+    contextWindow: 200000
+    enabled: false
+    maxTokens: -1
+    model: us.anthropic.claude-sonnet-4-6
+    rateLimit:
+      maxConcurrency: 4
+      maxRetries: 6
+      maxTokensMinute: 0
+    temperature: 0.4
+    type: bedrock
   copilot:
     base_url: https://api.githubcopilot.com
     contextWindow: 128000

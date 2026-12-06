@@ -1,10 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import {
-	createChatModel,
-	getRetryDelayMs,
-	DEFAULT_RETRY_AFTER_MS,
-} from "../../src/provider/openai.js";
+import { createChatModel } from "../../src/provider/openai.js";
+import { getRetryDelayMs, DEFAULT_RETRY_AFTER_MS } from "../../src/provider/shared.js";
 
 describe("createChatModel", () => {
 	let savedEnv = {};
