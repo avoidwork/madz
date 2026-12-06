@@ -1129,13 +1129,15 @@ const ConversationArea = forwardRef(function ConversationArea(
 		addMessage,
 		/**
 		 * Bulk-load conversation exchanges into the message list.
-		 * Clears existing messages and repopulates from the array.
-		 * @param {Array<{ role: string, content: string }>} conversation
+		 * Clears existing messages and repopulates from the array. Exchanges
+		 * flagged `cancelled` are skipped, mirroring MessageList.setMessages.
+		 * @param {Array<{ role: string, content: string, cancelled?: boolean }>} conversation
 		 */
 		loadConversation: (conversation) => {
 			messageListRef.current?.clear();
 			if (Array.isArray(conversation)) {
 				for (const exchange of conversation) {
+					if (exchange.cancelled) continue;
 					if (exchange.role && exchange.content !== undefined) {
 						messageListRef.current?.addMessage(exchange.role, exchange.content, {
 							time: exchange.timestamp,

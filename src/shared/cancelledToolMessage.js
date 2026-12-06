@@ -4,9 +4,14 @@
  * completes. These stay in provider history but must not render as tool calls.
  */
 
-/** Single source of truth for the cancelled-tool-call text. */
-export const CANCELLED_TOOL_REGEX =
-	/was cancelled - another message came in before it could be completed\./;
+/**
+ * Single source of truth for the cancelled-tool-call text.
+ *
+ * deepagents reworded this message once already, so the match is structural —
+ * it keys on the stable `Tool call <name> with id <id> did not complete` form
+ * rather than the trailing sentence.
+ */
+export const CANCELLED_TOOL_REGEX = /^Tool call .+ with id .+ did not complete/;
 
 /**
  * Flatten message content (string or content blocks) to text.
