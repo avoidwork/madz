@@ -13,4 +13,4 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Run `npm run test`, `npm run lint`, and `npm run coverage`; verify all pass with no regressions
+- [x] 3.1 Run `npm run test`, `npm run lint`, and `npm run coverage`; verify all pass with no regressions
