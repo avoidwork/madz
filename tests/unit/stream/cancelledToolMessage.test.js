@@ -5,8 +5,9 @@ import {
 	isCancelledToolEvent,
 } from "../../../src/shared/cancelledToolMessage.js";
 
+// Wording emitted by deepagents 1.17.1's patchDanglingToolCalls.
 const CANCELLED =
-	"Tool call read_file with id abc was cancelled - another message came in before it could be completed.";
+	"Tool call process with id call_28d6su2l did not complete - no result was recorded. It may have been cancelled or interrupted.";
 
 describe("isCancelledToolMessage", () => {
 	it("returns false for a normal tool message", () => {

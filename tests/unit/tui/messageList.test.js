@@ -507,8 +507,9 @@ describe("MessageList — imperative API", () => {
 				{ role: "tool", content: "ok" },
 				{
 					role: "tool",
+					// Wording emitted by deepagents 1.17.1's patchDanglingToolCalls.
 					content:
-						"Tool call x with id 1 was cancelled - another message came in before it could be completed.",
+						"Tool call process with id call_28d6su2l did not complete - no result was recorded. It may have been cancelled or interrupted.",
 					cancelled: true,
 				},
 				{ role: "tool", content: "real failure" },
