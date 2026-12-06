@@ -15,7 +15,7 @@ Accepts a GitHub issue ID, validates it's approved for work, categorizes the eff
 
 ## Pipeline
 
-This is an automatic pipeline. Execute each step in order without stopping for confirmation or narration. When you reach step 6, chain to `/create-feature` and wait for it to complete. Do not describe the chain — execute it.
+This is an automatic pipeline. Execute each step in order without stopping for confirmation or narration. When you reach step 8, chain to `/create-feature` and wait for it to complete. Do not describe the chain — execute it.
 
 ### Step 1: Parse Input
 
@@ -89,7 +89,7 @@ If the issue does not exist or is inaccessible, report the error and stop.
 
 Inspect the `labels` array from the issue JSON.
 
-- **If `approved` label is present:** Proceed to Step 3.5.
+- **If `approved` label is present:** Proceed to Step 4.
 - **If `approved` is not present:** Stop. Inform the user that the issue is not approved for work. Provide the issue URL and suggest they add the label before proceeding.
 
 ```
@@ -99,7 +99,7 @@ URL: <url>
 Please add the "approved" label before requesting implementation.
 ```
 
-### Step 3.5: Check for Existing PR
+### Step 4: Check for Existing PR
 
 Check whether an open PR already references this issue.
 
@@ -117,11 +117,11 @@ if [ -n "$EXISTING_PR" ]; then
 fi
 ```
 
-If an open PR is found, stop and report it. Do not proceed to Step 4.
+If an open PR is found, stop and report it. Do not proceed to Step 5.
 
-### Step 4: Set In-Progress Label
+### Step 5: Set In-Progress Label
 
-After Step 3.5 passes (no open PR found), mark the issue as being worked on:
+After Step 4 passes (no open PR found), mark the issue as being worked on:
 
 ```bash
 gh issue edit "$ISSUE_NUM" --add-label "in progress" --repo "$REPO"
@@ -135,7 +135,7 @@ fi
 echo "Label 'in progress' verified on issue #$ISSUE_NUM."
 ```
 
-### Step 5: Categorize the Work
+### Step 6: Categorize the Work
 
 Inspect the labels for a categorization tag. Priority order:
 
@@ -164,7 +164,7 @@ Example answer: bug
 
 Interpret the returned label directly. Fall back to the priority order above if no decision tool is available.
 
-### Step 6: Check for OpenSpec / Package Manager / Build Process
+### Step 7: Check for OpenSpec / Package Manager / Build Process
 
 Before invoking `create-feature`, verify whether the project has the infrastructure that `create-feature` depends on:
 
@@ -208,7 +208,7 @@ Pass `SKIP_OPENSPEC=true` in the chain instruction to `create-feature`.
 
 **If any of the three are present**, proceed with the normal `create-feature` invocation (full pipeline with OpenSpec).
 
-### Step 7: Run create-feature
+### Step 8: Run create-feature
 
 **This is not a description. Execute it.**
 
@@ -224,9 +224,9 @@ Map the categorized type to a conventional commit prefix for the branch name:
 
 Invoke the `create-feature` skill as a chain instruction (text delegation), passing the branch type via `BRANCH_TYPE` and the `SKIP_OPENSPEC` flag if applicable. Keep the instruction under 300 characters.
 
-If `SKIP_OPENSPEC` was set in Step 6, include `SKIP_OPENSPEC=true` in the chain instruction. Otherwise, omit it.
+If `SKIP_OPENSPEC` was set in Step 7, include `SKIP_OPENSPEC=true` in the chain instruction. Otherwise, omit it.
 
-**Wait for the invocation to complete.** Do not proceed to Step 7 until the feature implementation, testing, PR creation, and archival are all done. The `create-feature` skill handles:
+**Wait for the invocation to complete.** Do not proceed to Step 9 until the feature implementation, testing, PR creation, and archival are all done. The `create-feature` skill handles:
 
 - Proposal generation
 - Spec design
@@ -257,13 +257,13 @@ echo "PR_NUMBER=$PR_NUMBER"
 
 **Do NOT create todo items in this skill.** Todo management is the sole responsibility of `create-feature`.
 
-**If create-feature fails:** Log the error, skip Step 8 (commenting), and report the failure in the final summary. Do not attempt to recover.
+**If create-feature fails:** Log the error, skip Step 9 (commenting), and report the failure in the final summary. Do not attempt to recover.
 
-### Step 8: Comment on Issue
+### Step 9: Comment on Issue
 
-**Skip this step if create-feature failed.** If create-feature failed (per Step 7 error handling), do not attempt to comment — the PR was never created.
+**Skip this step if create-feature failed.** If create-feature failed (per Step 8 error handling), do not attempt to comment — the PR was never created.
 
-Use the `PR_NUMBER` from the structured output printed by `create-feature` in Step 6. Do not attempt to extract it from a shell variable — it is in the conversation history.
+Use the `PR_NUMBER` from the structured output printed by `create-feature` in Step 8. Do not attempt to extract it from a shell variable — it is in the conversation history.
 
 ```bash
 gh issue comment "$ISSUE_NUM" --repo "$REPO" --body "Fixed in #${PR_NUMBER}."
@@ -287,7 +287,7 @@ If the comment fails, note it in the final report but do not stop.
 ## Gotchas
 
 - **Approval is mandatory.** The skill stops immediately if the issue lacks the `approved` label. Do not attempt to bypass this check.
-- **Step 3.5 is the re-entry gate.** If an open PR referencing the issue is found, stop — do not proceed to Step 4 or create a duplicate PR.
+- **Step 4 is the re-entry gate.** If an open PR referencing the issue is found, stop — do not proceed to Step 5 or create a duplicate PR.
 - **PR number comes from create-feature output.** The `create-feature` skill prints `PR_NUMBER=<number>` as structured output. Read it from the conversation history.
 - **Todo management is delegated.** The `create-feature` skill owns todo items. Do not create todos in this skill.
 
