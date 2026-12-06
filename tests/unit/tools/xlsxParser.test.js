@@ -1,11 +1,11 @@
 /**
  * Tests for the XLSX to Markdown parser.
- * @see {@link src/tools/fileExtract/xlsxParser.js}
+ * @see {@link src/tools/xlsx/xlsxParser.js}
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { xlsxToMarkdown } from "../../../../src/tools/fileExtract/xlsxParser.js";
+import { xlsxToMarkdown } from "../../../src/tools/xlsx/xlsxParser.js";
 
 const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
 

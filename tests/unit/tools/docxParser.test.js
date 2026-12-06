@@ -1,11 +1,11 @@
 /**
  * Tests for the DOCX parser.
- * @see {@link src/tools/fileExtract/docxParser.js}
+ * @see {@link src/tools/docx/docxParser.js}
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { docxToMarkdown, extractDocxTables } from "../../../../src/tools/fileExtract/docxParser.js";
+import { docxToMarkdown, extractDocxTables } from "../../../src/tools/docx/docxParser.js";
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 

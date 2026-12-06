@@ -1,7 +1,7 @@
 /**
  * DOCX to Markdown parser.
  * Converts DOCX document content to structured markdown.
- * @module fileExtract/docxParser
+ * @module tools/docx/docxParser
  */
 
 import { parseStringPromise } from "xml2js";

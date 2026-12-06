@@ -1,7 +1,7 @@
 /**
  * XLSX to JSON converter.
  * Converts Excel spreadsheets to structured JSON.
- * @module fileExtract/xlsxJson
+ * @module tools/xlsx/xlsxJson
  */
 
 import { parseStringPromise } from "xml2js";

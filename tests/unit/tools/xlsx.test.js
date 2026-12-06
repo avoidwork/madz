@@ -1,6 +1,6 @@
 /**
  * Unit tests for the XLSX extraction tool.
- * @module tests/unit/fileExtract/xlsx.test
+ * @module tests/unit/tools/xlsx.test
  */
 
 import { describe, it, before, after } from "node:test";
@@ -8,9 +8,9 @@ import assert from "node:assert";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
-import { xlsxExtract } from "../../../src/tools/fileExtract/xlsx.js";
+import { xlsxExtract } from "../../../src/tools/xlsx/index.js";
 
-const TMP_DIR = join(process.cwd(), "tmp", "fileExtract-xlsx");
+const TMP_DIR = join(process.cwd(), "tmp", "tools-xlsx");
 
 function xlsxPath(name) {
 	return join(TMP_DIR, name);
@@ -79,7 +79,7 @@ after(async () => {
 	await rm(TMP_DIR, { recursive: true, force: true });
 });
 
-describe("fileExtract/xlsx", () => {
+describe("tools/xlsx", () => {
 	describe("xlsxExtract", () => {
 		it("should return an error for non-existent files", async () => {
 			const result = await xlsxExtract({ filePath: "/nonexistent/file.xlsx" });

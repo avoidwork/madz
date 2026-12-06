@@ -1,7 +1,7 @@
 /**
  * XLSX file extraction tool.
  * Extracts content from Excel spreadsheets (.xlsx) to markdown tables and JSON.
- * @module fileExtract/xlsx
+ * @module tools/xlsx
  */
 
 import { z } from "zod";

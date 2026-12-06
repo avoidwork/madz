@@ -1,6 +1,6 @@
 /**
  * Unit tests for the DOCX extraction tool.
- * @module tests/unit/fileExtract/docx.test
+ * @module tests/unit/tools/docx.test
  */
 
 import { describe, it, before, after } from "node:test";
@@ -8,9 +8,9 @@ import assert from "node:assert";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
-import { docxExtract } from "../../../src/tools/fileExtract/docx.js";
+import { docxExtract } from "../../../src/tools/docx/index.js";
 
-const TMP_DIR = join(process.cwd(), "tmp", "fileExtract-docx");
+const TMP_DIR = join(process.cwd(), "tmp", "tools-docx");
 
 function docxPath(name) {
 	return join(TMP_DIR, name);
@@ -53,7 +53,7 @@ after(async () => {
 	await rm(TMP_DIR, { recursive: true, force: true });
 });
 
-describe("fileExtract/docx", () => {
+describe("tools/docx", () => {
 	describe("docxExtract", () => {
 		it("should return an error for non-existent files", async () => {
 			const result = await docxExtract({ filePath: "/nonexistent/file.docx" });

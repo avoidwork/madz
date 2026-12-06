@@ -18,9 +18,9 @@
 
 ## 3. The docx and xlsx moves
 
-- [ ] 3.1 Create `src/tools/docx/` with `index.js` and `docxParser.js` moved from `fileExtract`, and verify the `docx` tool registers and its tests pass from the new path
-- [ ] 3.2 Create `src/tools/xlsx/` with `index.js`, `xlsxParser.js`, and `xlsxJson.js` moved from `fileExtract`, and verify the `xlsx` tool registers and its tests pass from the new path
-- [ ] 3.3 Delete `src/tools/fileExtract/` including its barrel, and verify the directory no longer exists and no import references the old path
+- [x] 3.1 Create `src/tools/docx/` with `index.js` and `docxParser.js` moved from `fileExtract`, and verify the `docx` tool registers and its tests pass from the new path
+- [x] 3.2 Create `src/tools/xlsx/` with `index.js`, `xlsxParser.js`, and `xlsxJson.js` moved from `fileExtract`, and verify the `xlsx` tool registers and its tests pass from the new path
+- [x] 3.3 Delete `src/tools/fileExtract/` including its barrel, and verify the directory no longer exists and no import references the old path
 
 ## 4. The skills merge
 

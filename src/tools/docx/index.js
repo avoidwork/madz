@@ -1,7 +1,7 @@
 /**
  * DOCX file extraction tool.
  * Extracts content from Microsoft Word documents (.docx) to markdown.
- * @module fileExtract/docx
+ * @module tools/docx
  */
 
 import { z } from "zod";

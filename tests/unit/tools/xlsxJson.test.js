@@ -1,11 +1,11 @@
 /**
  * Tests for the XLSX to JSON converter.
- * @see {@link src/tools/fileExtract/xlsxJson.js}
+ * @see {@link src/tools/xlsx/xlsxJson.js}
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { xlsxToJson } from "../../../../src/tools/fileExtract/xlsxJson.js";
+import { xlsxToJson } from "../../../src/tools/xlsx/xlsxJson.js";
 
 const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
 

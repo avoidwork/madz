@@ -1,7 +1,7 @@
 /**
  * XLSX to Markdown parser.
  * Converts Excel spreadsheets to markdown tables.
- * @module fileExtract/xlsxParser
+ * @module tools/xlsx/xlsxParser
  */
 
 import { parseStringPromise } from "xml2js";
