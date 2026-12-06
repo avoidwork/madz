@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change aws-bedrock-provider. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Bedrock provider configuration
 The system SHALL support a `bedrock` provider type in the config schema that does not require a static `credentials.apiKey`. The `BedrockProviderConfigSchema` SHALL include an `enabled` boolean field defaulting to `true`, a `model` field, a `region` field, an optional `applicationInferenceProfile`, `temperature`, `maxTokens`, `contextWindow`, and `rateLimit`, and SHALL NOT include a `credentials` block.
 
@@ -69,21 +71,6 @@ The system SHALL provide a factory that builds a `ChatBedrockConverse` instance 
 - **WHEN** neither `BEDROCK_AWS_REGION` nor `AWS_REGION` is set
 - **THEN** the factory throws an error naming the missing region variable
 
-### Requirement: Bedrock provider is dispatched from createChatModel
-The system SHALL route `type: "bedrock"` to the Bedrock factory from `createChatModel`, so the orchestrator and subagents get the correct model without touching call sites.
-
-#### Scenario: createChatModel dispatches Bedrock
-- **WHEN** `createChatModel` is called with a config whose `type` is `"bedrock"`
-- **THEN** it returns a `ChatBedrockConverse` instance
-
-#### Scenario: createChatModel preserves OpenAI behavior
-- **WHEN** `createChatModel` is called with a config whose `type` is `"openai"`
-- **THEN** it returns a `ChatOpenAI` instance
-
-#### Scenario: createChatModel preserves Copilot behavior
-- **WHEN** `createChatModel` is called with a config whose `type` is `"github-copilot"`
-- **THEN** it returns a `ChatOpenAI` instance with the Copilot fetch interceptor
-
 ### Requirement: Bedrock provider does not fall into Copilot-only paths
 The system SHALL ensure that a `bedrock` provider does not trigger Copilot-only behavior in `deepAgents.js`, `modelInfo.js`, or `tui/app.js`.
 
@@ -125,3 +112,45 @@ The system SHALL validate the `bedrock` provider config against `BedrockProvider
 - **WHEN** a `bedrock` provider config specifies an invalid `region`
 - **THEN** the schema rejects it with a validation error
 
+### Requirement: Bedrock provider is a fully independent provider
+
+The system SHALL treat AWS Bedrock as a completely separate provider from OpenAI. The Bedrock provider SHALL be wired through its own factory and provider path, and SHALL NOT be dispatched from `createChatModel()` in `openai.js`. The orchestrator and subagents get the correct Bedrock model through the Bedrock provider path without touching call sites.
+
+#### Scenario: createChatModel does not dispatch Bedrock
+
+- **WHEN** `createChatModel` is called with a config whose `type` is `"bedrock"`
+- **THEN** it does not return a Bedrock model from the OpenAI factory path
+
+#### Scenario: Bedrock is wired through its own factory
+
+- **WHEN** the active provider type is `"bedrock"`
+- **THEN** the Bedrock model is created by `createBedrockChatModel` via the Bedrock provider path
+
+#### Scenario: createChatModel preserves OpenAI behavior
+
+- **WHEN** `createChatModel` is called with a config whose `type` is `"openai"`
+- **THEN** it returns a `ChatOpenAI` instance
+
+#### Scenario: createChatModel preserves Copilot behavior
+
+- **WHEN** `createChatModel` is called with a config whose `type` is `"github-copilot"`
+- **THEN** it returns a `ChatOpenAI` instance with the Copilot fetch interceptor
+
+### Requirement: Bedrock provider materializes from environment variables
+
+The system SHALL wire `ProvidersSchema` so that `buildReverseMap()` emits `PROVIDERS.*` entries and `syncEnv()` can materialize a `bedrock` provider block from environment variables.
+
+#### Scenario: BEDROCK_ENABLED materializes the provider
+
+- **WHEN** `BEDROCK_ENABLED=true` is set in the environment
+- **THEN** `syncEnv()` materializes a `providers.bedrock` block with `enabled: true`
+
+#### Scenario: BEDROCK_MODEL materializes the model
+
+- **WHEN** `BEDROCK_MODEL=us.anthropic.claude-sonnet-4-6` is set in the environment
+- **THEN** `syncEnv()` materializes `providers.bedrock.model` with that value
+
+#### Scenario: BEDROCK_AWS_REGION materializes the region
+
+- **WHEN** `BEDROCK_AWS_REGION=us-east-1` is set in the environment
+- **THEN** `syncEnv()` materializes `providers.bedrock.region` with that value
