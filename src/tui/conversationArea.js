@@ -11,7 +11,7 @@ import { Box } from "ink";
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { hasId } from "./messages.js";
 import { sanitizeLine } from "./sanitize.js";
-import { isCancelledToolEvent } from "../shared/cancelledToolMessage.js";
+import { isCancelledTool } from "../shared/cancelledToolMessage.js";
 import { ConversationPanel } from "./conversationPanel.js";
 import { CommandParser } from "./commandParser.js";
 import { createSession } from "../session/factory.js";
@@ -1046,7 +1046,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 
 							// Cancelled tool calls (synthetic message) stay in provider
 							// context but never render as a tool call.
-							if (!isCancelledToolEvent(event)) {
+							if (!isCancelledTool(event)) {
 								// Render the tool text as a distinct `tool` segment so it
 								// shows as a separate block toggled by toolCallCollapsed.
 								messageListRef.current?.updateMessage(streamingMsgIdRef.current, {

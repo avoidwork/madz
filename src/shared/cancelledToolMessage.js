@@ -2,6 +2,11 @@
  * Detection of synthetic "cancelled" ToolMessages injected by deepagents'
  * patch-dangling-tool-calls when a new user message arrives before a tool call
  * completes. These stay in provider history but must not render as tool calls.
+ *
+ * One predicate serves both rendering paths: the restored-history path calls it
+ * to set the `cancelled` flag on an exchange, and the live-stream path calls it
+ * on the tool event. Both read the same signal, so a dependency rewording has
+ * one place to fail rather than two.
  */
 
 /**
@@ -27,23 +32,18 @@ function contentToText(content) {
 }
 
 /**
- * Whether a tool message is the synthetic "cancelled" message.
- * @param {{ status?: string, content?: * }} msg - Tool message (or event-like object)
- * @returns {boolean} True when status is "error" and content matches
+ * Whether a tool message or streamed tool event is the synthetic "cancelled"
+ * message. A LangChain ToolMessage carries its text in `content`; a stream
+ * event carries it in `text`. When a status is present it must be "error" —
+ * an absent status is acceptable (stream events carry none), but any other
+ * status means a genuine tool result and the message renders as usual.
+ * @param {{ status?: string, content?: *, text?: string, data?: Object }} source - Tool message or stream event
+ * @returns {boolean} True when the source is the synthetic cancelled tool call
  */
-export function isCancelledToolMessage(msg) {
-	if (!msg || msg.status !== "error") return false;
-	return CANCELLED_TOOL_REGEX.test(contentToText(msg.content));
-}
-
-/**
- * Whether a streamed tool event is a cancelled tool message. Stream events
- * carry only text; when a status is present it must be "error".
- * @param {{ status?: string, text?: string, data?: Object }} event - Stream event
- * @returns {boolean} True when the event represents a cancelled tool call
- */
-export function isCancelledToolEvent(event) {
-	const status = event?.data?.status ?? event?.status;
+export function isCancelledTool(source) {
+	if (!source) return false;
+	const status = source.data?.status ?? source.status;
 	if (status !== undefined && status !== "error") return false;
-	return CANCELLED_TOOL_REGEX.test(contentToText(event?.data?.text ?? event?.text));
+	const text = source.content ?? source.data?.text ?? source.text;
+	return CANCELLED_TOOL_REGEX.test(contentToText(text));
 }
