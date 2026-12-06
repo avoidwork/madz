@@ -69,13 +69,12 @@ describe("BedrockProviderConfigSchema", () => {
 		);
 	});
 
-	it("rejects a missing region", () => {
-		assert.throws(() =>
-			BedrockProviderConfigSchema.parse({
-				type: "bedrock",
-				model: "us.anthropic.claude-sonnet-4-6",
-			}),
-		);
+	it("accepts a config without a region (resolved from env)", () => {
+		const result = BedrockProviderConfigSchema.parse({
+			type: "bedrock",
+			model: "us.anthropic.claude-sonnet-4-6",
+		});
+		assert.strictEqual(result.region, undefined);
 	});
 
 	it("rejects an invalid type", () => {

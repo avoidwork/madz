@@ -607,6 +607,32 @@ function validateConfig(raw) {
 }
 
 /**
+ * Recursively remove keys whose value is null or an empty string from a config
+ * object. Empty YAML values (e.g. `endpoint:`, `apiKey:`) parse to null, and
+ * represent "not set" rather than an explicit null. Stripping them lets users
+ * leave a field blank when it does not apply, without the schema rejecting it.
+ * @param {unknown} node - Config node to strip in place
+ * @returns {unknown} The same node reference
+ */
+function stripNullValues(node) {
+	if (Array.isArray(node)) {
+		for (const item of node) stripNullValues(item);
+		return node;
+	}
+	if (node && typeof node === "object") {
+		for (const key of Object.keys(node)) {
+			const value = node[key];
+			if (value === null || value === "") {
+				delete node[key];
+			} else if (typeof value === "object") {
+				stripNullValues(value);
+			}
+		}
+	}
+	return node;
+}
+
+/**
  * Recursively sort object keys alphabetically (localeCompare) so the resolved
  * config object's key order is deterministic and matches config.yaml, which is
  * maintained in alphabetical order. Arrays are preserved in order; only plain
@@ -704,6 +730,9 @@ export function loadConfig() {
 	// that don't exist in config.yaml.
 	syncEnv(raw, KNOWN_SECTIONS);
 	const resolved = _resolveEnvRecursively(raw, []);
+	// Strip null / empty-string values so blank YAML fields (e.g. `endpoint:`,
+	// `apiKey:`) are treated as "not set" rather than failing validation.
+	stripNullValues(resolved);
 	const config = validateConfig(resolved);
 	// Capture the original working directory before any chdir happens
 	config.cwd = process.cwd();

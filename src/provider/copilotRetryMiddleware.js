@@ -1,5 +1,5 @@
 import { createMiddleware } from "langchain";
-import { getRetryDelayMs } from "./openai.js";
+import { getRetryDelayMs } from "./shared.js";
 import { logger } from "../shared/logger.js";
 
 /** Default delay (ms) between Copilot 403 retries when no `retry-after` header is present. */

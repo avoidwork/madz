@@ -8,7 +8,7 @@ export const RateLimitSchema = z.object({
 });
 
 const OpenAICredentialsSchema = z.object({
-	apiKey: z.string().min(1),
+	apiKey: z.string().min(1).optional(),
 });
 
 const OpenRouterCredentialsSchema = z.object({
@@ -128,7 +128,7 @@ export const BedrockProviderConfigSchema = z.object({
 	type: z.literal("bedrock").default("bedrock"),
 	enabled: z.boolean().default(true),
 	model: z.string().min(1),
-	region: z.string().min(1),
+	region: z.string().min(1).optional(),
 	applicationInferenceProfile: z.string().min(1).optional(),
 	temperature: z.number().min(0).max(2).default(0.4),
 	maxTokens: z.number().int().min(-1).default(-1),
@@ -142,11 +142,20 @@ const _OpenrouterProviderConfigSchema = z.object({
 });
 
 const _FalProviderConfigSchema = z.object({
+	enabled: z.boolean().default(false),
 	model: z.string().optional().default("fal-ai/flux"),
 	credentials: FalCredentialsSchema,
 });
 
-export const ProvidersSchema = z.object({}).passthrough();
+export const ProvidersSchema = z
+	.object({
+		azure: AzureProviderConfigSchema.optional(),
+		bedrock: BedrockProviderConfigSchema.optional(),
+		copilot: CopilotProviderConfigSchema.optional(),
+		fal: _FalProviderConfigSchema.optional(),
+		openai: OpenaiProviderConfigSchema.optional(),
+	})
+	.passthrough();
 
 // --- Email Provider Config Schemas ---
 

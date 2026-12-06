@@ -1,12 +1,8 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert";
 import { AIMessageChunk, ChatMessageChunk } from "@langchain/core/messages";
-import {
-	createChatModel,
-	resetTokenBudget,
-	getSharedTokenBudget,
-	resolveCopilotModel,
-} from "../../../src/provider/openai.js";
+import { createChatModel, resolveCopilotModel } from "../../../src/provider/openai.js";
+import { resetTokenBudget, getSharedTokenBudget } from "../../../src/provider/shared.js";
 
 /**
  * Build a minimal provider config with a token budget enabled.
