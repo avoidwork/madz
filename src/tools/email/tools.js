@@ -131,10 +131,7 @@ export async function emailImpl(input, options) {
 		}
 
 		case "organize": {
-			if (
-				!input.messageIds ||
-				(Array.isArray(input.messageIds) && input.messageIds.length === 0)
-			) {
+			if (!input.messageIds || (Array.isArray(input.messageIds) && input.messageIds.length === 0)) {
 				return { ok: false, error: "At least one message ID is required" };
 			}
 			if (!input.organizeAction) {
