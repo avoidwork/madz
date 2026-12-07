@@ -9,7 +9,15 @@ import { z } from "zod";
 import { searchImpl } from "./search.js";
 import { browserImpl } from "./browse.js";
 
-export { searchImpl } from "./search.js";
+export {
+	searchImpl,
+	searchSchema,
+	searchWithTavily,
+	searchWithExa,
+	searchWithBrave,
+	searchWithFirecrawl,
+	detectSearchBackend,
+} from "./search.js";
 export { browserImpl as browseImpl } from "./browse.js";
 
 // ---------------------------------------------------------------------------
