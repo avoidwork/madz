@@ -103,7 +103,7 @@ describe("disabled skills (H2)", () => {
 		await mk(join(root, "skills"), "on");
 		const { reg } = await discoverReg(["skills"]);
 		reg.disable("on");
-		const res = await skillImpl({ name: "on" }, { registry: reg });
+		const res = await skillImpl({ action: "load", name: "on" }, { registry: reg });
 		assert.ok(res.error.includes("disabled"));
 		assert.strictEqual(res.body, "");
 	});
