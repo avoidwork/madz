@@ -15,7 +15,7 @@ review-state-*.md
 !src/downloads
 !src/memory
 !src/skills
-!src/tools/skills/
+!src/tools/skills
 .env
 .env.cron
 memory/tools/webhooks.json
