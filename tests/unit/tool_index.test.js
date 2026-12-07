@@ -333,3 +333,54 @@ describe("tools - runtimeOptions guard", () => {
 		}
 	});
 });
+
+describe("tools - retired tool names", () => {
+	const RETIRED = [
+		"generatePptx",
+		"generatePdf",
+		"createSkill",
+		"textToSpeech",
+		"transcribeAudio",
+		"searchSession",
+		"reflectionSessions",
+		"searchWeb",
+		"browser",
+		"namecom",
+	];
+
+	it("registers no retired tool name in TOOL_PERMISSIONS", async () => {
+		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
+		for (const name of RETIRED) {
+			assert.ok(!(name in TOOL_PERMISSIONS), `${name} should not be registered`);
+		}
+	});
+
+	it("registers no retired tool name in TOOL_CLASSIFICATIONS", async () => {
+		const { TOOL_CLASSIFICATIONS } = await import("../../src/tools/index.js");
+		for (const name of RETIRED) {
+			assert.ok(!(name in TOOL_CLASSIFICATIONS), `${name} should not be classified`);
+		}
+	});
+
+	it("registers no retired tool name in TOOLS", async () => {
+		const { TOOLS } = await import("../../src/tools/index.js");
+		for (const name of RETIRED) {
+			assert.ok(!(name in TOOLS), `${name} should not be in TOOLS`);
+		}
+	});
+
+	it("registers no retired tool name in ORCHESTRATOR_TOOLS", async () => {
+		const { ORCHESTRATOR_TOOLS } = await import("../../src/tools/index.js");
+		for (const name of RETIRED) {
+			assert.ok(!ORCHESTRATOR_TOOLS.includes(name), `${name} should not be an orchestrator tool`);
+		}
+	});
+
+	it("registers the merged domain tools", async () => {
+		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
+		const merged = ["pptx", "pdf", "docx", "xlsx", "skill", "audio", "session", "web", "dns"];
+		for (const name of merged) {
+			assert.ok(name in TOOL_PERMISSIONS, `${name} should be registered`);
+		}
+	});
+});

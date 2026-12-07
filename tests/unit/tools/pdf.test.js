@@ -16,7 +16,7 @@ import {
 	parsePageRange,
 	loadImage,
 	hexToRgb,
-} from "../../src/tools/pdf/index.js";
+} from "../../../src/tools/pdf/index.js";
 
 const TEST_DIR = "memory/__test_pdf_generate__/";
 

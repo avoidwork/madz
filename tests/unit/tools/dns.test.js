@@ -1,6 +1,6 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert";
-import { namecomImpl, NamecomToolSchema } from "../../../src/tools/dns/lookup.js";
+import { dnsImpl, DnsToolSchema } from "../../../src/tools/dns/lookup.js";
 
 // All valid action names from the schema
 const VALID_ACTIONS = [
@@ -101,25 +101,25 @@ describe("Namecom Schema", () => {
 	describe("action validation", () => {
 		for (const action of VALID_ACTIONS) {
 			test(`should validate action "${action}"`, () => {
-				const result = NamecomToolSchema.safeParse({ action });
+				const result = DnsToolSchema.safeParse({ action });
 				assert.strictEqual(result.success, true);
 			});
 		}
 
 		test("should reject invalid action", () => {
-			const result = NamecomToolSchema.safeParse({ action: "foobar" });
+			const result = DnsToolSchema.safeParse({ action: "foobar" });
 			assert.strictEqual(result.success, false);
 		});
 
 		test("should reject missing action", () => {
-			const result = NamecomToolSchema.safeParse({});
+			const result = DnsToolSchema.safeParse({});
 			assert.strictEqual(result.success, false);
 		});
 	});
 
 	describe("domainName field", () => {
 		test("should accept domainName string", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "getDomain",
 				domainName: "example.com",
 			});
@@ -127,7 +127,7 @@ describe("Namecom Schema", () => {
 		});
 
 		test("should accept domainName with subdomain", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "getDomain",
 				domainName: "sub.example.com",
 			});
@@ -137,7 +137,7 @@ describe("Namecom Schema", () => {
 
 	describe("pagination fields", () => {
 		test("should accept perPage and page", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "listDomains",
 				perPage: 100,
 				page: 2,
@@ -146,7 +146,7 @@ describe("Namecom Schema", () => {
 		});
 
 		test("should accept sort and dir", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "listDomains",
 				sort: "name",
 				dir: "desc",
@@ -157,7 +157,7 @@ describe("Namecom Schema", () => {
 
 	describe("DNS record fields", () => {
 		test("should accept DNS record fields", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createRecord",
 				domainName: "example.com",
 				type: "A",
@@ -169,7 +169,7 @@ describe("Namecom Schema", () => {
 		});
 
 		test("should accept MX record with priority", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createRecord",
 				domainName: "example.com",
 				type: "MX",
@@ -182,7 +182,7 @@ describe("Namecom Schema", () => {
 		});
 
 		test("should accept data field", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createRecord",
 				domainName: "example.com",
 				type: "TXT",
@@ -195,7 +195,7 @@ describe("Namecom Schema", () => {
 
 	describe("URL forwarding fields", () => {
 		test("should accept host and url", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createUrlForwarding",
 				domainName: "example.com",
 				host: "www",
@@ -207,7 +207,7 @@ describe("Namecom Schema", () => {
 
 	describe("Email forwarding fields", () => {
 		test("should accept emailBox", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createEmailForwarding",
 				domainName: "example.com",
 				emailBox: "info",
@@ -218,7 +218,7 @@ describe("Namecom Schema", () => {
 
 	describe("Vanity nameserver fields", () => {
 		test("should accept hostname and ip", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createVanityNameserver",
 				domainName: "example.com",
 				hostname: "ns1.example.com",
@@ -230,7 +230,7 @@ describe("Namecom Schema", () => {
 
 	describe("DNSSEC fields", () => {
 		test("should accept all DNSSEC fields", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createDnssec",
 				domainName: "example.com",
 				digest: "abcdef123456",
@@ -247,7 +247,7 @@ describe("Namecom Schema", () => {
 
 	describe("Transfer fields", () => {
 		test("should accept authCode and period", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createTransfer",
 				domainName: "example.com",
 				authCode: "abc123",
@@ -259,7 +259,7 @@ describe("Namecom Schema", () => {
 
 	describe("Domain registration fields", () => {
 		test("should accept registrar, term, purchasePrice, purchaseType", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createDomain",
 				domainName: "example.com",
 				registrar: "namecom",
@@ -273,7 +273,7 @@ describe("Namecom Schema", () => {
 
 	describe("Contact verification fields", () => {
 		test("should accept verificationId", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "verifyContact",
 				verificationId: "v_123",
 			});
@@ -283,7 +283,7 @@ describe("Namecom Schema", () => {
 
 	describe("Orders/Refunds fields", () => {
 		test("should accept orderId and idempotencyKey", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "getOrder",
 				orderId: "order_123",
 				idempotencyKey: "key_123",
@@ -294,7 +294,7 @@ describe("Namecom Schema", () => {
 
 	describe("Webhook fields", () => {
 		test("should accept eventTypes and callbackUrl", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "subscribeNotification",
 				eventTypes: ["DOMAIN_CREATED"],
 				callbackUrl: "https://example.com/webhook",
@@ -305,7 +305,7 @@ describe("Namecom Schema", () => {
 
 	describe("Contacts and nameservers arrays", () => {
 		test("should accept contacts array", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "setContacts",
 				domainName: "example.com",
 				contacts: [{ type: "registrant", name: "John" }],
@@ -314,7 +314,7 @@ describe("Namecom Schema", () => {
 		});
 
 		test("should accept nameservers array", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "setNameservers",
 				domainName: "example.com",
 				nameservers: ["ns1.example.com", "ns2.example.com"],
@@ -325,7 +325,7 @@ describe("Namecom Schema", () => {
 
 	describe("Domain search fields", () => {
 		test("should accept domain and tld", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "checkAvailability",
 				domain: "example",
 				tld: "com",
@@ -336,7 +336,7 @@ describe("Namecom Schema", () => {
 
 	describe("params field", () => {
 		test("should accept params record", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "createDomain",
 				domainName: "example.com",
 				params: { someCustomField: "value" },
@@ -347,7 +347,7 @@ describe("Namecom Schema", () => {
 
 	describe("id field", () => {
 		test("should accept id for record operations", () => {
-			const result = NamecomToolSchema.safeParse({
+			const result = DnsToolSchema.safeParse({
 				action: "getRecord",
 				domainName: "example.com",
 				id: "12345",
@@ -361,7 +361,7 @@ describe("Namecom Schema", () => {
 
 describe("Namecom Implementation", () => {
 	test("returns structured error when no credentials", async () => {
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 		assert.ok(typeof result.error === "string");
@@ -369,7 +369,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("returns error for unknown action", async () => {
-		const result = await namecomImpl({ action: "foobar" });
+		const result = await dnsImpl({ action: "foobar" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 		assert.ok(result.error.includes("Unknown action"));
@@ -378,31 +378,31 @@ describe("Namecom Implementation", () => {
 	// Test a representative sample of actions — all return the same credential error
 	// since no env vars are set
 	test("hello action returns credential error", async () => {
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("listDomains action returns credential error", async () => {
-		const result = await namecomImpl({ action: "listDomains" });
+		const result = await dnsImpl({ action: "listDomains" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("createDomain action returns credential error", async () => {
-		const result = await namecomImpl({ action: "createDomain" });
+		const result = await dnsImpl({ action: "createDomain" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getDomain action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getDomain", domainName: "example.com" });
+		const result = await dnsImpl({ action: "getDomain", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("createRecord action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createRecord",
 			domainName: "example.com",
 			type: "A",
@@ -415,193 +415,193 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("listRecords action returns credential error", async () => {
-		const result = await namecomImpl({ action: "listRecords", domainName: "example.com" });
+		const result = await dnsImpl({ action: "listRecords", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("createTransfer action returns credential error", async () => {
-		const result = await namecomImpl({ action: "createTransfer", domainName: "example.com" });
+		const result = await dnsImpl({ action: "createTransfer", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("listTransfers action returns credential error", async () => {
-		const result = await namecomImpl({ action: "listTransfers" });
+		const result = await dnsImpl({ action: "listTransfers" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("checkAvailability action returns credential error", async () => {
-		const result = await namecomImpl({ action: "checkAvailability", domain: "example.com" });
+		const result = await dnsImpl({ action: "checkAvailability", domain: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getAccountBalance action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getAccountBalance" });
+		const result = await dnsImpl({ action: "getAccountBalance" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("listOrders action returns credential error", async () => {
-		const result = await namecomImpl({ action: "listOrders" });
+		const result = await dnsImpl({ action: "listOrders" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getTldPricing action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getTldPricing" });
+		const result = await dnsImpl({ action: "getTldPricing" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getPremiumDomainsList action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getPremiumDomainsList" });
+		const result = await dnsImpl({ action: "getPremiumDomainsList" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("createAccount action returns credential error", async () => {
-		const result = await namecomImpl({ action: "createAccount" });
+		const result = await dnsImpl({ action: "createAccount" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("processRefund action returns credential error", async () => {
-		const result = await namecomImpl({ action: "processRefund" });
+		const result = await dnsImpl({ action: "processRefund" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("listNotifications action returns credential error", async () => {
-		const result = await namecomImpl({ action: "listNotifications" });
+		const result = await dnsImpl({ action: "listNotifications" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("subscribeNotification action returns credential error", async () => {
-		const result = await namecomImpl({ action: "subscribeNotification" });
+		const result = await dnsImpl({ action: "subscribeNotification" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("listUnverifiedContacts action returns credential error", async () => {
-		const result = await namecomImpl({ action: "listUnverifiedContacts" });
+		const result = await dnsImpl({ action: "listUnverifiedContacts" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("verifyContact action returns credential error", async () => {
-		const result = await namecomImpl({ action: "verifyContact", verificationId: "abc123" });
+		const result = await dnsImpl({ action: "verifyContact", verificationId: "abc123" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("checkDomainClaims action returns credential error", async () => {
-		const result = await namecomImpl({ action: "checkDomainClaims", domain: "example.com" });
+		const result = await dnsImpl({ action: "checkDomainClaims", domain: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getTldRequirements action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getTldRequirements", tld: "com" });
+		const result = await dnsImpl({ action: "getTldRequirements", tld: "com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("zoneCheck action returns credential error", async () => {
-		const result = await namecomImpl({ action: "zoneCheck", domain: "example.com" });
+		const result = await dnsImpl({ action: "zoneCheck", domain: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("searchDomains action returns credential error", async () => {
-		const result = await namecomImpl({ action: "searchDomains", keyword: "example" });
+		const result = await dnsImpl({ action: "searchDomains", keyword: "example" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("updateDomain action returns credential error", async () => {
-		const result = await namecomImpl({ action: "updateDomain", domainName: "example.com" });
+		const result = await dnsImpl({ action: "updateDomain", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("enableAutorenew action returns credential error", async () => {
-		const result = await namecomImpl({ action: "enableAutorenew", domainName: "example.com" });
+		const result = await dnsImpl({ action: "enableAutorenew", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("disableAutorenew action returns credential error", async () => {
-		const result = await namecomImpl({ action: "disableAutorenew", domainName: "example.com" });
+		const result = await dnsImpl({ action: "disableAutorenew", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("enableWhoisPrivacy action returns credential error", async () => {
-		const result = await namecomImpl({ action: "enableWhoisPrivacy", domainName: "example.com" });
+		const result = await dnsImpl({ action: "enableWhoisPrivacy", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("disableWhoisPrivacy action returns credential error", async () => {
-		const result = await namecomImpl({ action: "disableWhoisPrivacy", domainName: "example.com" });
+		const result = await dnsImpl({ action: "disableWhoisPrivacy", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("lockDomain action returns credential error", async () => {
-		const result = await namecomImpl({ action: "lockDomain", domainName: "example.com" });
+		const result = await dnsImpl({ action: "lockDomain", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("unlockDomain action returns credential error", async () => {
-		const result = await namecomImpl({ action: "unlockDomain", domainName: "example.com" });
+		const result = await dnsImpl({ action: "unlockDomain", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("renewDomain action returns credential error", async () => {
-		const result = await namecomImpl({ action: "renewDomain", domainName: "example.com" });
+		const result = await dnsImpl({ action: "renewDomain", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("setContacts action returns credential error", async () => {
-		const result = await namecomImpl({ action: "setContacts", domainName: "example.com" });
+		const result = await dnsImpl({ action: "setContacts", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("setNameservers action returns credential error", async () => {
-		const result = await namecomImpl({ action: "setNameservers", domainName: "example.com" });
+		const result = await dnsImpl({ action: "setNameservers", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getAuthCode action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getAuthCode", domainName: "example.com" });
+		const result = await dnsImpl({ action: "getAuthCode", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getPricing action returns credential error", async () => {
-		const result = await namecomImpl({ action: "getPricing", domainName: "example.com" });
+		const result = await dnsImpl({ action: "getPricing", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("purchasePrivacy action returns credential error", async () => {
-		const result = await namecomImpl({ action: "purchasePrivacy", domainName: "example.com" });
+		const result = await dnsImpl({ action: "purchasePrivacy", domainName: "example.com" });
 		assert.ok(!result.ok);
 		assert.ok(result.error);
 	});
 
 	test("getRecord action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getRecord",
 			domainName: "example.com",
 			id: "123",
@@ -611,7 +611,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("updateRecord action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateRecord",
 			domainName: "example.com",
 			id: "123",
@@ -621,7 +621,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteRecord action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteRecord",
 			domainName: "example.com",
 			id: "123",
@@ -631,7 +631,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("listUrlForwardings action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listUrlForwardings",
 			domainName: "example.com",
 		});
@@ -640,7 +640,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("createUrlForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -651,7 +651,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getUrlForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -661,7 +661,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("updateUrlForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -671,7 +671,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteUrlForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -681,7 +681,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("listUrlForwardingsByDomain action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listUrlForwardingsByDomain",
 			domainName: "example.com",
 		});
@@ -690,7 +690,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getUrlForwardingById action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getUrlForwardingById",
 			domainName: "example.com",
 			id: "123",
@@ -700,7 +700,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("updateUrlForwardingById action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateUrlForwardingById",
 			domainName: "example.com",
 			id: "123",
@@ -710,7 +710,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteUrlForwardingById action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteUrlForwardingById",
 			domainName: "example.com",
 			id: "123",
@@ -720,7 +720,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("listEmailForwardings action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listEmailForwardings",
 			domainName: "example.com",
 		});
@@ -729,7 +729,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("createEmailForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -739,7 +739,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getEmailForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -749,7 +749,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("updateEmailForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -759,7 +759,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteEmailForwarding action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -769,7 +769,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("listVanityNameservers action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listVanityNameservers",
 			domainName: "example.com",
 		});
@@ -778,7 +778,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("createVanityNameserver action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -789,7 +789,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getVanityNameserver action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -799,7 +799,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("updateVanityNameserver action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -809,7 +809,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteVanityNameserver action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -819,7 +819,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("listDnssecs action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listDnssecs",
 			domainName: "example.com",
 		});
@@ -828,7 +828,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("createDnssec action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createDnssec",
 			domainName: "example.com",
 			digest: "abc123",
@@ -838,7 +838,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getDnssec action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getDnssec",
 			domainName: "example.com",
 			digest: "abc123",
@@ -848,7 +848,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteDnssec action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteDnssec",
 			domainName: "example.com",
 			digest: "abc123",
@@ -858,7 +858,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getTransfer action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTransfer",
 			domainName: "example.com",
 		});
@@ -867,7 +867,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("cancelTransfer action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "cancelTransfer",
 			domainName: "example.com",
 		});
@@ -876,7 +876,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("cancelExternalTransferOut action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "cancelExternalTransferOut",
 			domainName: "example.com",
 		});
@@ -885,7 +885,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("createInternalTransferIn action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createInternalTransferIn",
 		});
 		assert.ok(!result.ok);
@@ -893,7 +893,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getTransferEligibility action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTransferEligibility",
 			domainName: "example.com",
 		});
@@ -902,7 +902,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("deleteNotification action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteNotification",
 			id: "notif_123",
 		});
@@ -911,7 +911,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("modifyNotification action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "modifyNotification",
 			id: "notif_123",
 		});
@@ -920,7 +920,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getTldRequirementsV2 action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTldRequirementsV2",
 			tld: "com",
 		});
@@ -929,7 +929,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("resendContactVerification action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "resendContactVerification",
 			verificationId: "v_123",
 		});
@@ -938,7 +938,7 @@ describe("Namecom Implementation", () => {
 	});
 
 	test("getOrder action returns credential error", async () => {
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getOrder",
 			orderId: "order_123",
 		});
@@ -984,7 +984,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.strictEqual(result.ok, true);
 		assert.deepStrictEqual(result.data, { hello: "world" });
 	});
@@ -1000,7 +1000,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		await namecomImpl({ action: "hello" });
+		await dnsImpl({ action: "hello" });
 		// testuser:testtoken base64-encoded
 		const expected = "Basic " + Buffer.from("testuser:testtoken").toString("base64");
 		assert.strictEqual(capturedAuth, expected);
@@ -1013,7 +1013,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			json: async () => ({ balance: 100.0 }),
 		});
 
-		const result = await namecomImpl({ action: "getAccountBalance" });
+		const result = await dnsImpl({ action: "getAccountBalance" });
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(result.data.balance, 100.0);
 	});
@@ -1031,7 +1031,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listDomains",
 			perPage: 50,
 			page: 2,
@@ -1056,7 +1056,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listDomains",
 			domainName: "example.com",
 			tld: "com",
@@ -1084,7 +1084,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listDomains",
 			createDate: "2024-01-01",
 			createDateStart: "2024-01-01",
@@ -1109,7 +1109,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createDomain",
 			domainName: "example.com",
 		});
@@ -1126,7 +1126,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getDomain",
 			domainName: "example.com",
 		});
@@ -1143,7 +1143,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateDomain",
 			domainName: "example.com",
 		});
@@ -1160,7 +1160,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "enableAutorenew",
 			domainName: "example.com",
 		});
@@ -1177,7 +1177,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "disableAutorenew",
 			domainName: "example.com",
 		});
@@ -1194,7 +1194,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "enableWhoisPrivacy",
 			domainName: "example.com",
 		});
@@ -1211,7 +1211,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "disableWhoisPrivacy",
 			domainName: "example.com",
 		});
@@ -1228,7 +1228,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "lockDomain",
 			domainName: "example.com",
 		});
@@ -1245,7 +1245,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "unlockDomain",
 			domainName: "example.com",
 		});
@@ -1263,7 +1263,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "renewDomain",
 			domainName: "example.com",
 		});
@@ -1281,7 +1281,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "setContacts",
 			domainName: "example.com",
 		});
@@ -1299,7 +1299,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "setNameservers",
 			domainName: "example.com",
 		});
@@ -1316,7 +1316,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getAuthCode",
 			domainName: "example.com",
 		});
@@ -1333,7 +1333,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getPricing",
 			domainName: "example.com",
 		});
@@ -1351,7 +1351,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "checkAvailability",
 			domain: "example.com",
 		});
@@ -1369,7 +1369,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "searchDomains",
 			keyword: "example",
 		});
@@ -1387,7 +1387,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "zoneCheck",
 			domain: "example.com",
 		});
@@ -1405,7 +1405,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "purchasePrivacy",
 			domainName: "example.com",
 		});
@@ -1422,7 +1422,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listRecords",
 			domainName: "example.com",
 		});
@@ -1440,7 +1440,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createRecord",
 			domainName: "example.com",
 			type: "A",
@@ -1460,7 +1460,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getRecord",
 			domainName: "example.com",
 			id: "123",
@@ -1479,7 +1479,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateRecord",
 			domainName: "example.com",
 			id: "123",
@@ -1498,7 +1498,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteRecord",
 			domainName: "example.com",
 			id: "123",
@@ -1516,7 +1516,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listUrlForwardings",
 			domainName: "example.com",
 		});
@@ -1534,7 +1534,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -1553,7 +1553,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -1572,7 +1572,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -1591,7 +1591,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteUrlForwarding",
 			domainName: "example.com",
 			host: "www",
@@ -1609,7 +1609,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listUrlForwardingsByDomain",
 			domainName: "example.com",
 		});
@@ -1626,7 +1626,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getUrlForwardingById",
 			domainName: "example.com",
 			id: "123",
@@ -1645,7 +1645,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateUrlForwardingById",
 			domainName: "example.com",
 			id: "123",
@@ -1664,7 +1664,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteUrlForwardingById",
 			domainName: "example.com",
 			id: "123",
@@ -1682,7 +1682,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listEmailForwardings",
 			domainName: "example.com",
 		});
@@ -1700,7 +1700,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -1718,7 +1718,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -1737,7 +1737,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -1756,7 +1756,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteEmailForwarding",
 			domainName: "example.com",
 			emailBox: "info",
@@ -1774,7 +1774,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listVanityNameservers",
 			domainName: "example.com",
 		});
@@ -1792,7 +1792,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -1811,7 +1811,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -1830,7 +1830,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "updateVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -1849,7 +1849,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteVanityNameserver",
 			domainName: "example.com",
 			hostname: "ns1.example.com",
@@ -1867,7 +1867,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listDnssecs",
 			domainName: "example.com",
 		});
@@ -1885,7 +1885,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createDnssec",
 			domainName: "example.com",
 			digest: "abc123",
@@ -1903,7 +1903,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getDnssec",
 			domainName: "example.com",
 			digest: "abc123",
@@ -1922,7 +1922,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteDnssec",
 			domainName: "example.com",
 			digest: "abc123",
@@ -1942,7 +1942,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listTransfers",
 			page: 1,
 			perPage: 50,
@@ -1962,7 +1962,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createTransfer",
 			domainName: "example.com",
 		});
@@ -1979,7 +1979,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTransfer",
 			domainName: "example.com",
 		});
@@ -1997,7 +1997,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "cancelTransfer",
 			domainName: "example.com",
 		});
@@ -2015,7 +2015,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "cancelExternalTransferOut",
 			domainName: "example.com",
 		});
@@ -2033,7 +2033,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createInternalTransferIn",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2049,7 +2049,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTransferEligibility",
 			domainName: "example.com",
 		});
@@ -2066,7 +2066,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listNotifications",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2083,7 +2083,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "subscribeNotification",
 			eventTypes: ["DOMAIN_CREATED"],
 			callbackUrl: "https://example.com/webhook",
@@ -2102,7 +2102,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "deleteNotification",
 			id: "notif_123",
 		});
@@ -2120,7 +2120,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "modifyNotification",
 			id: "notif_123",
 		});
@@ -2137,7 +2137,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTldRequirements",
 			tld: "com",
 		});
@@ -2155,7 +2155,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "checkDomainClaims",
 			domain: "example.com",
 		});
@@ -2172,7 +2172,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTldRequirementsV2",
 			tld: "com",
 		});
@@ -2189,7 +2189,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listUnverifiedContacts",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2206,7 +2206,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "verifyContact",
 			verificationId: "v_123",
 		});
@@ -2224,7 +2224,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "resendContactVerification",
 			verificationId: "v_123",
 		});
@@ -2243,7 +2243,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "listOrders",
 			page: 1,
 			perPage: 50,
@@ -2262,7 +2262,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getOrder",
 			orderId: "order_123",
 		});
@@ -2280,7 +2280,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "processRefund",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2296,7 +2296,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getTldPricing",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2312,7 +2312,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "getPremiumDomainsList",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2329,7 +2329,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			};
 		};
 
-		const result = await namecomImpl({
+		const result = await dnsImpl({
 			action: "createAccount",
 		});
 		assert.strictEqual(result.ok, true);
@@ -2342,7 +2342,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			json: async () => ({ message: "Bad request" }),
 		});
 
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error);
 	});
@@ -2355,7 +2355,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			json: async () => ({}),
 		});
 
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Rate limit"));
 	});
@@ -2366,7 +2366,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			status: 204,
 		});
 
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(result.data.status, 204);
 	});
@@ -2380,7 +2380,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			},
 		});
 
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("HTTP 500"));
 	});
@@ -2390,7 +2390,7 @@ describe("Namecom Implementation — with mocked fetch", () => {
 			throw new Error("Network failure");
 		};
 
-		const result = await namecomImpl({ action: "hello" });
+		const result = await dnsImpl({ action: "hello" });
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Network failure"));
 	});

@@ -52,10 +52,10 @@
 
 ## 8. Test relocation and registration coverage
 
-- [ ] 8.1 Relocate the 12 test files out of `tests/unit/fileExtract/` and `tests/unit/tools/fileExtract/`, preserving both distinct `zipExtractor.test.js` files (1448 and 3946 bytes) rather than deduplicating, and verify every relocated suite still passes
-- [ ] 8.2 Delete `tests/unit/fileExtract/` and `tests/unit/tools/fileExtract/` once empty, and verify neither directory exists
-- [ ] 8.3 Update `tests/unit/tool_index.test.js`, `tests/unit/tool_registration.test.js`, `tests/unit/tools_orchestrator.test.js`, and `tests/unit/agentDefinitions.test.js` for the new tool names, and verify all four suites pass
-- [ ] 8.4 Add a registration test asserting no retired tool name appears in `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, or `TOOLS`, and verify it fails when a retired name is reintroduced
+- [x] 8.1 Relocate the 12 test files out of `tests/unit/fileExtract/` and `tests/unit/tools/fileExtract/`, preserving both distinct `zipExtractor.test.js` files (1448 and 3946 bytes) rather than deduplicating, and verify every relocated suite still passes
+- [x] 8.2 Delete `tests/unit/fileExtract/` and `tests/unit/tools/fileExtract/` once empty, and verify neither directory exists
+- [x] 8.3 Update `tests/unit/tool_index.test.js`, `tests/unit/tool_registration.test.js`, `tests/unit/tools_orchestrator.test.js`, and `tests/unit/agentDefinitions.test.js` for the new tool names, and verify all four suites pass
+- [x] 8.4 Add a registration test asserting no retired tool name appears in `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, or `TOOLS`, and verify it fails when a retired name is reintroduced
 
 ## 9. Documentation
 

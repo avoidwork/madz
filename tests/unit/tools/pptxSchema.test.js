@@ -11,7 +11,7 @@ import {
 	validateOutputPath,
 	PptxError,
 	pptxCreateSchema,
-} from "../../src/tools/pptx/index.js";
+} from "../../../src/tools/pptx/index.js";
 import PptxGenJS from "pptxgenjs";
 
 const FIXTURES = resolve("tests/fixtures/pptx");
