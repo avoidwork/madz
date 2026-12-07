@@ -10,15 +10,14 @@ import { processTool } from "./process/index.js";
 import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
 import { audio, audioImpl } from "./audio/index.js";
-import { searchWeb } from "./web/index.js";
-import { browser } from "./browser/index.js";
+import { web } from "./web/index.js";
 import { email } from "./email/tools.js";
 import { spreadsheet } from "./spreadsheet/index.js";
 import { calendar } from "./calendar/index.js";
 import { pdfTool } from "./pdf/index.js";
 import { docxTool } from "./docx/index.js";
 import { xlsxTool } from "./xlsx/index.js";
-import { namecom } from "./dns/index.js";
+import { dns } from "./dns/index.js";
 import { pptxTool, pptxImpl } from "./pptx/index.js";
 import { createApiTool } from "./api/index.js";
 import { jira } from "./jira/index.js";
@@ -72,8 +71,7 @@ export const TOOL_PERMISSIONS = {
 	agents: ["filesystem:read"],
 	session: ["filesystem:read"],
 	audio: ["filesystem:read", "network:outbound"],
-	searchWeb: ["network:outbound"],
-	browser: ["network:outbound"],
+	web: ["network:outbound"],
 	docx: ["filesystem:read"],
 	pptx: ["filesystem:read"],
 	xlsx: ["filesystem:read"],
@@ -81,7 +79,7 @@ export const TOOL_PERMISSIONS = {
 	spreadsheet: ["filesystem:read", "filesystem:write"],
 	calendar: ["network:outbound"],
 	pdf: ["filesystem:read", "filesystem:write", "network:outbound"],
-	namecom: ["network:outbound"],
+	dns: ["network:outbound"],
 	api: ["network:outbound"],
 	jira: ["network:outbound"],
 	confluence: ["network:outbound"],
@@ -206,8 +204,7 @@ export const TOOL_CLASSIFICATIONS = {
 	agents: ["security-audit", "code-review", "coding"],
 	session: ["search", "research", "orchestrator"],
 	audio: ["documentation", "search", "research", "coding", "debug"],
-	searchWeb: ["search", "research", "coding"],
-	browser: ["search", "research", "coding"],
+	web: ["search", "research", "coding"],
 	docx: ["search", "research", "coding", "documentation", "debug"],
 	pptx: ["search", "research", "coding", "documentation", "debug"],
 	xlsx: ["search", "research", "coding", "documentation", "debug"],
@@ -215,7 +212,7 @@ export const TOOL_CLASSIFICATIONS = {
 	spreadsheet: ["search", "research", "coding", "documentation", "debug"],
 	calendar: ["search", "research", "coding", "documentation", "debug", "performance"],
 	pdf: ["search", "research", "coding", "documentation", "debug"],
-	namecom: ["search", "research", "coding", "documentation", "debug"],
+	dns: ["search", "research", "coding", "documentation", "debug"],
 	api: ["search", "research", "coding", "documentation", "debug"],
 	jira: ["search", "research", "coding", "documentation", "debug"],
 	confluence: ["search", "research", "coding", "documentation", "debug"],
@@ -320,7 +317,6 @@ export function getToolsForAgentTypes(agentTypes, tools) {
 export const ORCHESTRATOR_TOOLS = [
 	"agents",
 	"archive",
-	"browser",
 	"clarify",
 	"code",
 	"confluence",
@@ -341,11 +337,11 @@ export const ORCHESTRATOR_TOOLS = [
 	"image",
 	"sampling",
 	"session",
-	"searchWeb",
 	"skill",
 	"sql",
 	"nosql",
 	"todo",
+	"web",
 ];
 
 // Tool instances keyed by tool name
@@ -371,8 +367,7 @@ export const TOOLS = {
 	agents,
 	session,
 	audio,
-	searchWeb,
-	browser,
+	web,
 	docx: docxTool,
 	pptx: pptxTool,
 	xlsx: xlsxTool,
@@ -380,7 +375,7 @@ export const TOOLS = {
 	spreadsheet,
 	calendar,
 	pdf: pdfTool,
-	namecom,
+	dns,
 	api: createApiTool,
 	jira,
 	confluence,
@@ -500,16 +495,10 @@ export async function buildToolConfig(options) {
 				continue;
 			}
 
-			case "searchWeb": {
+			case "web": {
 				if (!hasAllPerms) continue;
 				// DuckDuckGo is the always-available keyless fallback engine,
-				// so searchWeb is always registered.
-				tools.push(TOOLS[toolName]);
-				continue;
-			}
-
-			case "browser": {
-				if (!hasAllPerms) continue;
+				// so the search action is always registered.
 				tools.push(TOOLS[toolName]);
 				continue;
 			}

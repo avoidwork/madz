@@ -1,4 +1,3 @@
-import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -6,7 +5,7 @@ import { join } from "node:path";
 import { filterUrl } from "../../sandbox/urlFilter.js";
 import { loadConfig } from "../../config/loader.js";
 import { logger } from "../../shared/logger.js";
-import { launchBrowser, openPage, guardRequests } from "./browser.js";
+import { launchBrowser, openPage, guardRequests } from "./browseHelpers.js";
 
 /**
  * Session registry for persistent browser sessions. Maps a `sessionId` to a
@@ -415,21 +414,6 @@ export async function browserImpl(input, options = {}) {
 }
 
 /**
- * @param {z.infer<typeof BrowserToolSchema>} input - Tool input
- * @returns {object} Structured result object
+ * Zod schema for the browse action.
  */
-export const browser = tool(browserImpl, {
-	name: "browser",
-	description:
-		"Drive a real headless Chromium browser — click, type, fill, navigate, press keys, " +
-		"screenshot, extract DOM text, wait for selectors/network-idle, and evaluate JavaScript " +
-		"in page context. The screenshot action captures a JPEG, saves it to memory/screenshots/, " +
-		"and returns its path plus MIME type so the image tool's read action can read it for vision analysis. " +
-		"Every HTTP(S) request the page makes (navigations, redirects, sub-resources) is checked " +
-		"against the configured allowlist; WebSocket connections are not. Extract and evaluate " +
-		"results are truncated to a configured size. Every call returns a sessionId; pass it back " +
-		"to chain actions across calls within a persistent browser session. Idle sessions are " +
-		"closed automatically and only a few can be open at once. Use this to act on a web " +
-		"page (forms, logins, SPAs) rather than just read it.",
-	schema: BrowserToolSchema,
-});
+export const browseSchema = BrowserToolSchema;

@@ -56,7 +56,7 @@ describe("tool registration - integration", () => {
 		const toolNames = tools.map((t) => t.name);
 		assert.ok(toolNames.includes("clarify")); // Always registered
 		assert.ok(toolNames.includes("memory")); // filesystem:read + filesystem:write
-		assert.ok(!toolNames.includes("searchWeb")); // needs network:outbound
+		assert.ok(!toolNames.includes("web")); // needs network:outbound
 	});
 
 	it("registers web tools when network:outbound and search key set", async () => {
@@ -74,7 +74,7 @@ describe("tool registration - integration", () => {
 			},
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(toolNames.includes("searchWeb"));
+		assert.ok(toolNames.includes("web"));
 	});
 
 	it("registers web tools when searxng is configured", async () => {
@@ -86,7 +86,7 @@ describe("tool registration - integration", () => {
 			},
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(toolNames.includes("searchWeb"));
+		assert.ok(toolNames.includes("web"));
 	});
 
 	it("registers web tools when bing is configured", async () => {
@@ -98,7 +98,7 @@ describe("tool registration - integration", () => {
 			},
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(toolNames.includes("searchWeb"));
+		assert.ok(toolNames.includes("web"));
 	});
 
 	it("registers web tools when custom search is configured", async () => {
@@ -110,7 +110,7 @@ describe("tool registration - integration", () => {
 			},
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(toolNames.includes("searchWeb"));
+		assert.ok(toolNames.includes("web"));
 	});
 
 	it("registers web tools without any search key (duckduckgo fallback)", async () => {
@@ -119,7 +119,7 @@ describe("tool registration - integration", () => {
 			config: { providers: {}, search: {} },
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(toolNames.includes("searchWeb"));
+		assert.ok(toolNames.includes("web"));
 	});
 
 	it("registers image with filesystem:read only", async () => {

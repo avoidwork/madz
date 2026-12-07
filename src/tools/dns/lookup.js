@@ -521,8 +521,8 @@ export const NamecomToolSchema = z.object({
  * name.com API tool — manage domains, DNS, transfers, and related services.
  * Single tool with action parameter dispatching to 40+ API operations across 17 tag groups.
  */
-export const namecom = tool(async (input) => namecomImpl(input), {
-	name: "namecom",
+export const dns = tool(async (input) => namecomImpl(input), {
+	name: "dns",
 	description:
 		"Manage domains, DNS records, transfers, email/URL forwarding, vanity nameservers, DNSSEC, webhook notifications, orders, refunds, TLD pricing, and contact verification via the name.com API. Actions: hello, getAccountBalance, createAccount, listDomains, createDomain, getDomain, updateDomain, enableAutorenew, disableAutorenew, enableWhoisPrivacy, disableWhoisPrivacy, lockDomain, unlockDomain, renewDomain, setContacts, setNameservers, getAuthCode, getPricing, checkAvailability, searchDomains, zoneCheck, purchasePrivacy, listRecords, createRecord, getRecord, updateRecord, deleteRecord, listUrlForwardings, createUrlForwarding, getUrlForwarding, updateUrlForwarding, deleteUrlForwarding, listUrlForwardingsByDomain, getUrlForwardingById, updateUrlForwardingById, deleteUrlForwardingById, listEmailForwardings, createEmailForwarding, getEmailForwarding, updateEmailForwarding, deleteEmailForwarding, listVanityNameservers, createVanityNameserver, getVanityNameserver, updateVanityNameserver, deleteVanityNameserver, listDnssecs, createDnssec, getDnssec, deleteDnssec, listTransfers, createTransfer, getTransfer, cancelTransfer, cancelExternalTransferOut, createInternalTransferIn, getTransferEligibility, listNotifications, subscribeNotification, deleteNotification, modifyNotification, getTldRequirements, checkDomainClaims, getTldRequirementsV2, listUnverifiedContacts, verifyContact, resendContactVerification, listOrders, getOrder, processRefund, getTldPricing, getPremiumDomainsList.",
 	schema: NamecomToolSchema,

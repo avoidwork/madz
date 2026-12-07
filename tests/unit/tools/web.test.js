@@ -1,6 +1,6 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { detectSearchBackend, searchWebImpl } from "../../../src/tools/web/index.js";
+import { detectSearchBackend, searchImpl } from "../../../src/tools/web/search.js";
 
 describe("detectSearchBackend", () => {
 	it("returns duckduckgo when no config is provided", () => {
@@ -37,16 +37,16 @@ describe("detectSearchBackend", () => {
 	});
 });
 
-describe("searchWebImpl", () => {
+describe("searchImpl", () => {
 	it("returns an error for an empty query", async () => {
-		const result = await searchWebImpl({ query: "" });
+		const result = await searchImpl({ query: "" });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, false);
 		assert.match(result.error, /Query is required/);
 	});
 
 	it("returns an error when the query is not a string", async () => {
-		const result = await searchWebImpl({ query: 123 });
+		const result = await searchImpl({ query: 123 });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, false);
 		assert.match(result.error, /Query is required/);
@@ -67,7 +67,7 @@ describe("searchWebImpl", () => {
 			};
 		});
 		try {
-			const result = await searchWebImpl(
+			const result = await searchImpl(
 				{ query: "test", limit: 5 },
 				{ search: { tavily: { apiKey: "test-key" } } },
 			);
@@ -90,7 +90,7 @@ describe("searchWebImpl", () => {
 			json: async () => ({ results: [] }),
 		}));
 		try {
-			const result = await searchWebImpl(
+			const result = await searchImpl(
 				{ query: "test", limit: 5 },
 				{ search: { custom: { url: "https://example.com/search", headers: "{ not json" } } },
 			);
@@ -113,7 +113,7 @@ describe("searchWebImpl", () => {
 			};
 		});
 		try {
-			const result = await searchWebImpl(
+			const result = await searchImpl(
 				{ query: "test", limit: 5 },
 				{
 					search: {

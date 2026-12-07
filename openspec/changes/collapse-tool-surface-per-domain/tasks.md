@@ -45,10 +45,10 @@
 
 ## 7. The web and dns merges
 
-- [ ] 7.1 Move `src/tools/web/index.js` to `src/tools/web/search.js`, `src/tools/browser/browser.js` to `src/tools/web/browse.js`, and `src/tools/browser/index.js` to `src/tools/web/index.js`, exporting impl functions, and verify both impls are reachable from the web module
-- [ ] 7.2 Add an `action` enum (`search` | `browse`) with a dispatcher, registering one `web` tool and retiring `searchWeb` and `browser`, and verify unit tests cover both actions plus unknown-action rejection
-- [ ] 7.3 Move `src/tools/dns/namecom.js` to `src/tools/dns/lookup.js` and rename the tool `namecom` to `dns` with a `lookup` action, and verify unit tests cover the action plus unknown-action rejection
-- [ ] 7.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` for both merges, and verify `buildToolConfig()` registers `web` and `dns` and not `searchWeb`, `browser`, or `namecom`
+- [x] 7.1 Move `src/tools/web/index.js` to `src/tools/web/search.js`, `src/tools/browser/browser.js` to `src/tools/web/browseHelpers.js`, and `src/tools/browser/index.js` to `src/tools/web/browse.js`, exporting impl functions, and verify both impls are reachable from the web module
+- [x] 7.2 Add an `action` enum (`search` | `browse`) with a dispatcher, registering one `web` tool and retiring `searchWeb` and `browser`, and verify unit tests cover both actions plus unknown-action rejection
+- [x] 7.3 Move `src/tools/dns/namecom.js` to `src/tools/dns/lookup.js` and rename the tool `namecom` to `dns` with a `lookup` action, and verify unit tests cover the action plus unknown-action rejection
+- [x] 7.4 Update `TOOL_PERMISSIONS`, `TOOL_CLASSIFICATIONS`, and `TOOLS` for both merges, and verify `buildToolConfig()` registers `web` and `dns` and not `searchWeb`, `browser`, or `namecom`
 
 ## 8. Test relocation and registration coverage
 

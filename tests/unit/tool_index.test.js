@@ -8,7 +8,7 @@ describe("tools - buildToolConfig", () => {
 			"process",
 			"session",
 			"clarify",
-			"searchWeb",
+			"web",
 			"image",
 			"cronJob",
 			"audio",
@@ -123,7 +123,7 @@ describe("tools - buildToolConfig", () => {
 		const toolNames = tools.map((t) => t.name);
 		// Tier 1: 6 tools (terminal, process, session, clarify, agents)
 		// Tier 2: cronJob, sampling, date (no perms or network:outbound)
-		// No API keys: searchWeb/audio won't register (image registers with filesystem:read)
+		// No API keys: web won't register (image registers with filesystem:read)
 		assert.ok(toolNames.length >= 9, "All tier 1 + tier 2 tools should register");
 		assert.ok(toolNames.includes("process"), "process should register");
 		assert.ok(toolNames.includes("cronJob"), "cronJob should register");
@@ -142,7 +142,7 @@ describe("tools - buildToolConfig", () => {
 		assert.ok(!toolNames.includes("memory"), "memory should NOT register with only read");
 	});
 
-	it("returns searchWeb with no search config (duckduckgo fallback)", async () => {
+	it("returns web with no search config (duckduckgo fallback)", async () => {
 		const { buildToolConfig } = await import("../../src/tools/index.js");
 		const tools = await buildToolConfig({
 			permissions: ["filesystem:read", "network:outbound"],
@@ -150,10 +150,7 @@ describe("tools - buildToolConfig", () => {
 			config: { search: {} },
 		});
 		const toolNames = tools.map((t) => t.name);
-		assert.ok(
-			toolNames.includes("searchWeb"),
-			"searchWeb should register with duckduckgo fallback",
-		);
+		assert.ok(toolNames.includes("web"), "web should register with duckduckgo fallback");
 	});
 
 	it("handles maxReadSize in config", async () => {

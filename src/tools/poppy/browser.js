@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { fetchJson } from "./common.js";
 import { validateUrl } from "./discovery.js";
-import { launchBrowser, openPage } from "../browser/browser.js";
+import { launchBrowser, openPage } from "../web/browseHelpers.js";
 
 /** Poppy protocol version sent as the `Poppy-Version` header. */
 const POPPY_VERSION = "1.0";
