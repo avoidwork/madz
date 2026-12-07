@@ -6,8 +6,8 @@
 
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { loadSkillImpl, loadSkillSchema } from "./load.js";
-import { createSkillImpl, createSkillSchema } from "./create.js";
+import { loadSkillImpl } from "./load.js";
+import { createSkillImpl } from "./create.js";
 
 export { cwd, setCwd } from "./state.js";
 export { createSkillImpl } from "./create.js";
