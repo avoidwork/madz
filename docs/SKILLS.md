@@ -58,4 +58,4 @@ Skills are invoked by the orchestrator when a task matches the skill's `descript
 
 ## Adding a Skill
 
-See [DEVELOPMENT.md](./DEVELOPMENT.md) for how to create skills programmatically via the `createSkill` tool or manually under `skills/`. Bundled skills live in `.skills/` and are committed to the repo.
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for how to create skills programmatically via the `skill` tool's `create` action or manually under `skills/`. Bundled skills live in `.skills/` and are committed to the repo.

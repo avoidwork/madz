@@ -245,9 +245,10 @@ buildToolConfig({ permissions, allowedPaths, maxReadSize, registry, sessionsDir,
 │   ├── hasAllPerms = requiredPerms.every(perm => enabledSet.has(perm))
 │   ├── switch toolName:
 │   │   ├── clarify | sampling | process → always create (no perms gate)
-│   │   ├── searchWeb → if hasAllPerms && any search backend configured
+│   │   ├── web → if hasAllPerms && any search backend configured
 │   │   ├── image → if hasAllPerms
-│   │   ├── textToSpeech → if openaiApiKey
+│   │   ├── audio → if hasAllPerms (speak gated on openaiApiKey at runtime)
+│   │   ├── pptx | skill → if hasAllPerms (create gated on filesystem:write at runtime)
 │   │   ├── api → if hasAllPerms, via createApiTool(config?.api, { allowedPaths })
 │   │   ├── graphql | json | yaml | data | webhook → if hasAllPerms, plain instance
 │   │   └── default: → if requiredPerms.length === 0 || hasAllPerms
@@ -269,8 +270,8 @@ A factory (`create*Tool()`) is used only where runtime options must be injected 
 ```
 allTools = buildToolConfig(...)
 ├── orchestratorTools = allTools.filter(t => ORCHESTRATOR_TOOLS.includes(t.name))
-│   └── ORCHESTRATOR_TOOLS: clarify, cronJob, date, memory, process, reflectionSessions,
-│       searchSession, searchWeb, agents, sampling, createSkill,
+│   └── ORCHESTRATOR_TOOLS: clarify, cronJob, date, memory, process, session,
+│       web, agents, sampling, skill,
 │       searchCode, indexCode, getConfig, image
 └── per subagent: getToolsForAgentTypes([agentName], TOOLS)
     └── TOOL_CLASSIFICATIONS[toolName] is an array of agent names;
@@ -458,26 +459,25 @@ TOOL_PERMISSIONS (src/tools/index.js) — tool registers only when ALL required 
 ├── sampling → ["filesystem:write"] (always registered — switch exempt)
 ├── process → ["filesystem:exec", "process:spawn"] (always registered — switch exempt)
 ├── cronJob → "network:outbound"
-├── createSkill → "filesystem:write"
 ├── date → [] (always)
 ├── image → "filesystem:read" + "network:outbound"
-├── agents | reflectionSessions | searchCode | json | yaml | getConfig
+├── agents | session | searchCode | json | yaml | getConfig
 │   → "filesystem:read"
-├── memory | spreadsheet | generatePdf | webhook → "filesystem:read" + "filesystem:write"
-│   (generatePdf also "network:outbound")
-├── searchSession → "filesystem:read"
-├── searchWeb → "network:outbound" + search backend configured
-├── textToSpeech → [] + openaiApiKey
-├── docx | pptx | xlsx | pdf → "filesystem:read"
-├── email | calendar | api | graphql | namecom → "network:outbound"
+├── memory | spreadsheet | webhook → "filesystem:read" + "filesystem:write"
+├── web → "network:outbound" + search backend configured
+├── docx | pptx | xlsx | skill → "filesystem:read"
+│   (pptx and skill gate their create action on "filesystem:write" at runtime)
+├── email | calendar | api | graphql | dns → "network:outbound"
 ├── indexCode → "filesystem:read" + "filesystem:write"
-└── generatePptx → "filesystem:write"
+├── audio → "filesystem:read" + "network:outbound"
+│   (speak gated on openaiApiKey at runtime)
+└── pdf → "filesystem:read" + "filesystem:write" + "network:outbound"
 ```
 
 ### Search Backend Detection
 
 ```
-searchWeb registers when any of runtimeOptions is set:
+web registers when any of runtimeOptions is set:
 └── searchExaApiKey || searchFirecrawlApiKey || searchTavilyApiKey ||
     searchParallelApiKey || searchSearxngUrl || searchBingApiKey ||
     (searchCustomConfig.url && searchCustomConfig.apiKey !== undefined)
@@ -488,8 +488,8 @@ searchWeb registers when any of runtimeOptions is set:
 **Entry:** `src/tools/web/index.js`
 
 ```
-searchWeb:
-└── searchWeb engine selection (priority order):
+web (action: search):
+└── search engine selection (priority order):
     ├── CUSTOM_SEARCH_URL (+apiKey) → custom endpoint
     ├── BING_API_KEY → bing search
     ├── SEARXNG_URL → searxng instance
@@ -515,10 +515,10 @@ process tool (actions on a tracked-process Map):
 
 ## Text-to-Speech
 
-**Entry:** `src/tools/tts/index.js`
+**Entry:** `src/tools/audio/speak.js`
 
 ```
-textToSpeech tool:
+audio (action: speak):
 ├── validate OPENAI_API_KEY exists
 ├── validate voice ∈ {alloy, echo, fable, onyx, nova, shimmer}
 ├── POST https://api.openai.com/v1/audio/speech (15s AbortController timeout)
@@ -836,22 +836,23 @@ index.js
 ├── tools/index.js → (all tool modules below)
 │     ├── tools/clarify/ → node:fs/promises — clarification questions → clarifications.md
 │     ├── tools/cron/ → scheduler/cron.js, node:child_process — cron job CRUD + run
-│     ├── tools/skills/ → skills/registry.js — list/view/createSkill
+│     ├── tools/skills/ → skills/registry.js — skill tool (load/create)
 │     ├── tools/memory/ → memory/tools.js — key-value entry storage in memory/context/entries/
-│     ├── tools/session/ → memory/reader.js — searchSession
+│     ├── tools/session/ → memory/reader.js — session tool (search/reflection)
 │     ├── tools/code/ → vector/store.js, vector/embedder.js, vector/indexer.js —
 │     │     searchCode (hybrid vector+keyword), indexCode (worker-thread reindex)
 │     ├── tools/date/ → date tool
 │     ├── tools/process/ → node:child_process — background process management
 │     ├── tools/sampling/ → ephemeral memory capture
 │     ├── tools/agents/ → workspace/loadAgents.js — AGENTS.md discovery
-│     ├── tools/reflection/ → reflectionSessions
-│     ├── tools/web/ → sandbox/urlFilter.js, fetch — searchWeb
+│     ├── tools/web/ → sandbox/urlFilter.js, fetch — web tool (search/browse)
 │     ├── tools/image/ → FAL_API_KEY — image tool (read/resize/metadata/convert/generate)
-│     ├── tools/tts/ → OPENAI_API_KEY — textToSpeech via OpenAI audio endpoint
-│     ├── tools/fileExtract/ → docx/pptx/xlsx/pdf extraction (docx, pptx, xlsx, pdf tools)
-│     ├── tools/pdf/ → generatePdf
-│     ├── tools/pptx/ → generatePptx
+│     ├── tools/audio/ → OPENAI_API_KEY — audio tool (transcribe/speak)
+│     ├── tools/docx/ → docx tool
+│     ├── tools/xlsx/ → xlsx tool
+│     ├── tools/pdf/ → pdf tool (read/generateHtml/generateMarkdown/merge/split/
+│     │     watermark/signature/annotate)
+│     ├── tools/pptx/ → pptx tool (read/create)
 │     ├── tools/email/ → email provider factory (validateProviderConfig, createEmailProvider)
 │     ├── tools/calendar/ → calendar provider
 │     ├── tools/spreadsheet/ → spreadsheet computation
@@ -861,7 +862,7 @@ index.js
 │     ├── tools/yaml/ → yaml tool
 │     ├── tools/data/ → data tool
 │     ├── tools/webhook/ → webhook tool
-│     ├── tools/dns/ → namecom tool (name.com API; NAMECOM_USERNAME/NAMECOM_TOKEN)
+│     ├── tools/dns/ → dns tool (name.com API; NAMECOM_USERNAME/NAMECOM_TOKEN)
 │     ├── tools/config/ → getConfig
 │     └── tools/image → filesystem:read + network:outbound
 ├── sandbox/pathResolver.js → node:path  (live: tools/common.js)
