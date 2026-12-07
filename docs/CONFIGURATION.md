@@ -221,9 +221,9 @@ api:
 - **`allowlist`** matches on parsed URL parts, never string prefixes. Entries can be a host, a `*.wildcard` (at least two labels after `*.`; never matches IP literals), `host:port`, or a full origin with an optional path prefix. A bare host without a port matches only the scheme's default port (80/443), so `localhost:11434` is needed for a non-default port, and an `https://host` entry pins the scheme. An empty list allows any host, **including internal and private addresses** (e.g. `localhost`, RFC 1918, `169.254.169.254`). Set an allowlist if you need to prevent that.
 - Redirects are followed manually and every hop is re-checked against the allowed schemes (`http:`/`https:` only) and the allowlist. The `graphql` tool re-validates redirect hops the same way.
 
-### Browser Tool
+### Browser (web browse action)
 
-The `browser` tool takes its policy from the `browser` config section, not from model input:
+The `web` tool's `browse` action takes its policy from the `browser` config section, not from model input:
 
 ```yaml
 browser:
@@ -241,7 +241,7 @@ browser:
 - **`maxContentChars`** truncates the text `extract` and `evaluate` return, and the result is flagged `truncated`.
 - **`networkIdleMs`** is the quiet time `waitFor` treats as network idle.
 - Chromium runs with `--no-sandbox` (needed in the container), so it has no process isolation of its own. Keep `allowlist` set if the model should not reach internal hosts.
-- **`BROWSER_WS_ENDPOINT`** (env var, not config) points the `browser` tool at a remote browser over the DevTools Protocol WebSocket. When set to a `ws://` or `wss://` URL, the tool connects via `puppeteer.connect()` instead of launching the container's local Chromium; when unset, behavior is unchanged. Chrome binds `--remote-debugging-port` to `127.0.0.1` only, so a forwarder (socat) or SSH tunnel is needed to reach a host browser from the container. The debug port is a full remote-control surface — never expose it unauthenticated on any interface. The endpoint is read from the process environment only and is never persisted to config files or logged.
+- **`BROWSER_WS_ENDPOINT`** (env var, not config) points the `web` tool's `browse` action at a remote browser over the DevTools Protocol WebSocket. When set to a `ws://` or `wss://` URL, the tool connects via `puppeteer.connect()` instead of launching the container's local Chromium; when unset, behavior is unchanged. Chrome binds `--remote-debugging-port` to `127.0.0.1` only, so a forwarder (socat) or SSH tunnel is needed to reach a host browser from the container. The debug port is a full remote-control surface — never expose it unauthenticated on any interface. The endpoint is read from the process environment only and is never persisted to config files or logged.
 
 ### Rate Limiting
 

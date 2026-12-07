@@ -477,10 +477,13 @@ TOOL_PERMISSIONS (src/tools/index.js) — tool registers only when ALL required 
 ### Search Backend Detection
 
 ```
-web registers when any of runtimeOptions is set:
-└── searchExaApiKey || searchFirecrawlApiKey || searchTavilyApiKey ||
-    searchParallelApiKey || searchSearxngUrl || searchBingApiKey ||
-    (searchCustomConfig.url && searchCustomConfig.apiKey !== undefined)
+web registers when network:outbound is enabled:
+└── DuckDuckGo is the always-available keyless fallback engine, so the
+    search action is always registered. Other backends are selected at
+    runtime when their config is present:
+    ├── searchExaApiKey || searchFirecrawlApiKey || searchTavilyApiKey ||
+    │   searchParallelApiKey || searchSearxngUrl || searchBingApiKey ||
+    │   (searchCustomConfig.url && searchCustomConfig.apiKey !== undefined)
 ```
 
 ## Web Tool Execution Flow
@@ -495,6 +498,13 @@ web (action: search):
     ├── SEARXNG_URL → searxng instance
     ├── Google (HTML scrape, no key)
     └── DuckDuckGo (default, no key)
+
+web (action: browse):
+└── browser action dispatch (navigate, click, type, fill, press, screenshot,
+    extract, waitFor, evaluate, close):
+    ├── resolveSession → reuse a live sessionId or launch a fresh browser
+    ├── guardRequests → check every page request against browser.allowlist
+    └── runAction → execute the action against the open page
 ```
 
 ## Process Tool Execution Flow
@@ -597,7 +607,7 @@ cronJob tool (actions: create, list, update, pause, resume, run, remove):
 
 **Entry:** `src/sandbox/pathResolver.js` → `resolvePath()` / `assertPathAllowed()`; `src/sandbox/urlFilter.js` → `filterUrl()`
 
-The sandbox module retains only the two modules with a live production call path: `src/tools/common.js` uses `resolvePath()` for tool-side filesystem scope enforcement, and the `api`, `graphql`, `decision` and `browser` tools call `filterUrl()` directly for outbound URL validation (http/https only, hostname allowlist).
+The sandbox module retains only the two modules with a live production call path: `src/tools/common.js` uses `resolvePath()` for tool-side filesystem scope enforcement, and the `api`, `graphql`, `decision` tools and the `web` tool's `browse` action call `filterUrl()` directly for outbound URL validation (http/https only, hostname allowlist).
 
 The former process-sandbox runtime — `runner.js`, `envInjector.js`, `capability.js`, `timeoutHandler.js`, `index.js` — was removed as dead code. It had **no production call path**: `index.js` `invokeSkill()` was a placeholder that resolved permissions and returned a stub, and `ScheduleManager.runNow()` only invokes a sandbox injected by the caller (nothing injects one). Skills now execute via the Deep Agents skill system; scheduled skills execute via the system crontab — see [Cron System](#cron-system).
 

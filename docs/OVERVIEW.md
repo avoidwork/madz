@@ -281,7 +281,7 @@ Bundled skills (`.skills/`) always take precedence over a user skill (`skills/`)
 | `pathResolver.js` | `resolvePath()` / `assertPathAllowed()` — sandbox scope enforcement                                                                                                                 |
 | `urlFilter.js`    | `filterUrl()` — allows only `http:`/`https:`; hostname allowlist (host, `*.wildcard`, port, or origin + path prefix; a bare host matches only the default port). No built-in internal-address blocking |
 
-**Status:** both modules are live — `src/tools/common.js` uses `resolvePath()` for tool-side path validation, and the `api`, `graphql`, `decision` and `browser` tools call `filterUrl()` directly. The former process-sandbox runtime (`runner.js`, `envInjector.js`, `capability.js`, `timeoutHandler.js`, `index.js`) was removed as dead code: it had no production call path. Skills execute via the Deep Agents skill system, and scheduled skills via the system crontab (`node index.js --message "Run the <skill> skill"`).
+**Status:** both modules are live — `src/tools/common.js` uses `resolvePath()` for tool-side path validation, and the `api`, `graphql`, `decision` tools and the `web` tool's `browse` action call `filterUrl()` directly. The former process-sandbox runtime (`runner.js`, `envInjector.js`, `capability.js`, `timeoutHandler.js`, `index.js`) was removed as dead code: it had no production call path. Skills execute via the Deep Agents skill system, and scheduled skills via the system crontab (`node index.js --message "Run the <skill> skill"`).
 
 ---
 
