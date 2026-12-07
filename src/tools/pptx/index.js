@@ -560,7 +560,7 @@ export const PPTX_ACTIONS = ["read", "create"];
  * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
  */
 export async function pptxImpl(input, options = {}) {
-	const { action, ...actionInput } = input;
+	const { action } = input;
 
 	if (!action || !PPTX_ACTIONS.includes(action)) {
 		return {
@@ -571,9 +571,9 @@ export async function pptxImpl(input, options = {}) {
 
 	switch (action) {
 		case "read":
-			return pptxReadImpl(actionInput);
+			return pptxReadImpl(input);
 		case "create":
-			return pptxCreateImpl(actionInput, options);
+			return pptxCreateImpl(input, options);
 		default:
 			return { ok: false, error: `Invalid action: ${action}` };
 	}

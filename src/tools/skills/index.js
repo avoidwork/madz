@@ -32,7 +32,7 @@ export const SKILL_ACTIONS = ["load", "create"];
  * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
  */
 export async function skillImpl(input, options = {}) {
-	const { action, ...actionInput } = input;
+	const { action } = input;
 
 	if (!action || !SKILL_ACTIONS.includes(action)) {
 		return {
@@ -50,9 +50,9 @@ export async function skillImpl(input, options = {}) {
 
 	switch (action) {
 		case "load":
-			return loadSkillImpl(actionInput, options);
+			return loadSkillImpl(input, options);
 		case "create":
-			return createSkillImpl(actionInput, options);
+			return createSkillImpl(input, options);
 		default:
 			return { ok: false, error: `Invalid action: ${action}` };
 	}

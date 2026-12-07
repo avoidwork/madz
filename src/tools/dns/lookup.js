@@ -422,7 +422,7 @@ const VALID_ACTIONS = Object.freeze([
  * @returns {Promise<object>} Result object
  */
 export async function dnsImpl(input) {
-	const { action, ...params } = input;
+	const { action } = input;
 
 	if (!VALID_ACTIONS.includes(action)) {
 		return {
@@ -434,7 +434,7 @@ export async function dnsImpl(input) {
 	const handler = handlers[action];
 
 	try {
-		const result = await handler(params);
+		const result = await handler(input);
 		return { ok: true, data: result };
 	} catch (err) {
 		return { ok: false, error: err.message };

@@ -31,7 +31,7 @@ export const AUDIO_ACTIONS = ["transcribe", "speak"];
  * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
  */
 export async function audioImpl(input, options = {}) {
-	const { action, ...actionInput } = input;
+	const { action } = input;
 
 	if (!action || !AUDIO_ACTIONS.includes(action)) {
 		return {
@@ -42,9 +42,9 @@ export async function audioImpl(input, options = {}) {
 
 	switch (action) {
 		case "transcribe":
-			return transcribeImpl(actionInput, options);
+			return transcribeImpl(input, options);
 		case "speak":
-			return speakImpl(actionInput, options);
+			return speakImpl(input, options);
 		default:
 			return { ok: false, error: `Invalid action: ${action}` };
 	}

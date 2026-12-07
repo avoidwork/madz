@@ -870,7 +870,7 @@ export const PDF_ACTIONS = [
  * @returns {Promise<string>} JSON result string
  */
 export async function generatePdf(input) {
-	const { action, ...actionInput } = input;
+	const { action } = input;
 
 	if (!action || !PDF_ACTIONS.includes(action)) {
 		return {
@@ -884,32 +884,32 @@ export async function generatePdf(input) {
 	// generation actions write to filePath and require an explicit path, and
 	// splitPdf uses outputPattern, not outputPath.
 	const usesOutputPath = ["merge", "watermark", "signature", "annotate"].includes(action);
-	if (usesOutputPath && !actionInput.outputPath && !actionInput.base64Output) {
+	if (usesOutputPath && !input.outputPath && !input.base64Output) {
 		const cfg = loadConfig();
 		const toolsDir = cfg.memory?.toolsDir || "memory/tools/";
-		actionInput.outputPath = join(cfg.cwd, toolsDir, `document-${Date.now()}.pdf`);
+		input.outputPath = join(cfg.cwd, toolsDir, `document-${Date.now()}.pdf`);
 	}
 
 	try {
 		switch (action) {
 			case "read":
-				return await pdfReadImpl(actionInput);
+				return await pdfReadImpl(input);
 			case "generateHtml":
-				return await generatePdfFromHtml(actionInput);
+				return await generatePdfFromHtml(input);
 			case "generateMarkdown":
-				return await generatePdfFromMarkdown(actionInput);
+				return await generatePdfFromMarkdown(input);
 			case "merge":
 				// Normalize field name: mergePdfs expects base64, not base64Output
-				return await mergePdfs({ ...actionInput, base64: actionInput.base64Output });
+				return await mergePdfs({ ...input, base64: input.base64Output });
 			case "split":
 				// Normalize field name: splitPdf expects base64, not base64Output
-				return await splitPdf({ ...actionInput, base64: actionInput.base64Output });
+				return await splitPdf({ ...input, base64: input.base64Output });
 			case "watermark":
-				return await addWatermark(actionInput);
+				return await addWatermark(input);
 			case "signature":
-				return await embedSignature(actionInput);
+				return await embedSignature(input);
 			case "annotate":
-				return await addAnnotations(actionInput);
+				return await addAnnotations(input);
 			default:
 				return { ok: false, error: `Invalid action: ${action}` };
 		}

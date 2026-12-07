@@ -31,7 +31,7 @@ export const SESSION_ACTIONS = ["search", "reflection"];
  * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
  */
 export async function sessionImpl(input, options = {}) {
-	const { action, ...actionInput } = input;
+	const { action } = input;
 
 	if (!action || !SESSION_ACTIONS.includes(action)) {
 		return {
@@ -42,9 +42,9 @@ export async function sessionImpl(input, options = {}) {
 
 	switch (action) {
 		case "search":
-			return searchImpl(actionInput, options);
+			return searchImpl(input, options);
 		case "reflection":
-			return reflectionImpl(actionInput, {
+			return reflectionImpl(input, {
 				sessionsDir: options.sessionsDir || "memory/sessions/",
 			});
 		default:
