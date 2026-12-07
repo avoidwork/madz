@@ -3,6 +3,7 @@ import assert from "node:assert";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { searchImpl } from "../../../src/tools/session/search.js";
+import { sessionImpl } from "../../../src/tools/session/index.js";
 
 const testDir = join(process.cwd(), "memory", "__test_search__");
 const testSubDir = join("memory", "__test_search__", "conv_sub");
@@ -116,5 +117,38 @@ describe("search", () => {
 		assert.ok(jsonEntry);
 		// The preview should come from parsed[0].content
 		assert.ok(jsonEntry.preview.includes("Hello world"));
+	});
+});
+
+describe("sessionImpl dispatch", () => {
+	it("rejects an invalid action with a structured error", async () => {
+		const result = await sessionImpl({ action: "bogus" });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action: bogus"));
+	});
+
+	it("rejects a missing action with a structured error", async () => {
+		const result = await sessionImpl({});
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action: undefined"));
+	});
+
+	it("routes the search action to searchImpl with the full input", async () => {
+		// A nonexistent sessions dir reaches searchImpl's own validation,
+		// proving the action routed correctly and the input passed through.
+		const result = await sessionImpl({ action: "search" }, { sessionsDir: "nonexistent_path/" });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("No conversations directory found"));
+	});
+
+	it("routes the reflection action to reflectionImpl with the full input", async () => {
+		// A nonexistent sessions dir reaches reflectionImpl's own validation,
+		// proving the action routed correctly and the input passed through.
+		const result = await sessionImpl(
+			{ action: "reflection" },
+			{ sessionsDir: "nonexistent_path/" },
+		);
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Failed to discover session files"));
 	});
 });

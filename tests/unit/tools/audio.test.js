@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { audio, transcribeImpl } from "../../../src/tools/audio/index.js";
+import { audio, audioImpl, transcribeImpl } from "../../../src/tools/audio/index.js";
 
 let testDir;
 
@@ -169,5 +169,35 @@ describe("transcribe local backend", () => {
 		);
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Local transcription failed"));
+	});
+});
+
+describe("audioImpl dispatch", () => {
+	it("rejects an invalid action with a structured error", async () => {
+		const result = await audioImpl({ action: "bogus" });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action: bogus"));
+	});
+
+	it("rejects a missing action with a structured error", async () => {
+		const result = await audioImpl({});
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action: undefined"));
+	});
+
+	it("routes the transcribe action to transcribeImpl with the full input", async () => {
+		// Missing path reaches transcribeImpl's own validation, proving the
+		// action routed correctly and the input (including action) passed through.
+		const result = await audioImpl({ action: "transcribe" }, { allowedPaths: [testDir] });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Path is required"));
+	});
+
+	it("routes the speak action to speakImpl with the full input", async () => {
+		// Missing text reaches speakImpl's own validation, proving the action
+		// routed correctly and the input (including action) passed through.
+		const result = await audioImpl({ action: "speak" }, { openaiApiKey: "test-key" });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Text is required"));
 	});
 });
