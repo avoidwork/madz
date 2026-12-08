@@ -113,9 +113,23 @@ providers:
 
 ### Essential
 
-| Variable         | Required   | Default   | Description                                           |
-| ---------------- | ---------- | --------- | ----------------------------------------------------- |
-| `OPENAI_API_KEY` | Cloud only | _(empty)_ | LLM provider API key (not needed for local providers) |
+| Variable           | Required   | Default   | Description                                                        |
+| ------------------ | ---------- | --------- | ------------------------------------------------------------------ |
+| `OPENAI_API_KEY`   | Cloud only | _(empty)_ | LLM provider API key (not needed for local providers)              |
+| `MADZ_ENV_ALIASES` | _(none)_   | _(none)_  | Base64-encoded JSON map of env var names to config dot-paths      |
+
+`MADZ_ENV_ALIASES` is for deployments where an enterprise egress gateway injects secrets under
+its own names. It maps those names onto madz config paths so they resolve instead of being
+skipped by the prefix allowlist:
+
+```bash
+# {"GH_TOKEN": "providers.openai.credentials.apiKey"}
+export MADZ_ENV_ALIASES=$(printf '%s' '{"GH_TOKEN":"providers.openai.credentials.apiKey"}' | base64 -w0)
+```
+
+The map holds variable **names** and config **dot-paths** only — never secret values. Target the
+full dot-path, not the `DROPPED_KEYS`-stripped form. See
+[CONFIGURATION.md](./CONFIGURATION.md#env-alias-map) for the full reference.
 
 ### Providers
 

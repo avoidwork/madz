@@ -63,6 +63,10 @@ Container keys stripped from the env-var name when mapping config paths to envir
 
 Materializes config structure from environment variables. It scans `process.env` for keys matching known config section prefixes and builds any missing structure (objects, arrays) into the raw config. Idempotent — never overrides existing YAML keys.
 
+### Env Alias Map
+
+An explicit mapping from arbitrarily-named environment variables — such as those injected by an enterprise egress gateway — onto madz config dot-paths, supplied as a base64-encoded JSON object in `MADZ_ENV_ALIASES`. It is consulted before the prefix allowlist and applied last, so an aliased value supersedes both a derived env var and an explicit `config.yaml` value at the same path. The map holds variable names and config paths only, never secret values. See [CONFIGURATION.md](./CONFIGURATION.md#env-alias-map).
+
 ## Memory
 
 ### Canonical Memory

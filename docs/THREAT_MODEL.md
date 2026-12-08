@@ -212,6 +212,9 @@ The threat model covers the runtime components:
 - Secrets only from env vars.
 - Telemetry redaction (`redaction.js`) masks configured paths.
 - Zod validation rejects malformed config.
+- The env alias map (`MADZ_ENV_ALIASES`) carries variable names and config dot-paths only, never
+  secret values, and no resolved value is logged at any level. A malformed map throws rather than
+  being silently ignored. See [CONFIGURATION.md](./CONFIGURATION.md#env-alias-map).
 
 **Gaps / recommendations:**
 
