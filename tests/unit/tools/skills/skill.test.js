@@ -48,7 +48,7 @@ describe("skill tool", () => {
 
 	it("returns the full SKILL.md body for a registered skill", async () => {
 		const registry = await makeRegistry();
-		const result = await skillImpl({ name: "my-skill" }, { registry });
+		const result = await skillImpl({ action: "load", name: "my-skill" }, { registry });
 		assert.strictEqual(result.name, "my-skill");
 		assert.ok(result.body.includes("Body content"));
 		assert.strictEqual(result.error, undefined);
@@ -56,18 +56,18 @@ describe("skill tool", () => {
 
 	it("returns a clear error for an unknown skill", async () => {
 		const registry = await makeRegistry();
-		const result = await skillImpl({ name: "nope" }, { registry });
+		const result = await skillImpl({ action: "load", name: "nope" }, { registry });
 		assert.ok(result.error.includes("not found"));
 	});
 
 	it("returns a clear error when the registry is unavailable", async () => {
-		const result = await skillImpl({ name: "my-skill" }, {});
+		const result = await skillImpl({ action: "load", name: "my-skill" }, {});
 		assert.ok(result.error.includes("registry is unavailable"));
 	});
 
 	it("populates files for a skill with a scripts/ directory", async () => {
 		const registry = await makeRegistry();
-		const result = await skillImpl({ name: "my-skill" }, { registry });
+		const result = await skillImpl({ action: "load", name: "my-skill" }, { registry });
 		assert.ok(Array.isArray(result.files));
 		assert.ok(result.files.some((f) => f.includes("scripts/run.sh")));
 	});
@@ -81,7 +81,7 @@ describe("skill tool", () => {
 		);
 		const registry = new SkillRegistry();
 		await registry.discover([testDir]);
-		const result = await skillImpl({ name: "bare-skill" }, { registry });
+		const result = await skillImpl({ action: "load", name: "bare-skill" }, { registry });
 		assert.deepStrictEqual(result.files, []);
 	});
 
@@ -94,7 +94,7 @@ describe("skill tool", () => {
 			_path: join(testDir, "ghost-skill", "SKILL.md"),
 			_directory: join(testDir, "ghost-skill"),
 		});
-		const result = await skillImpl({ name: "ghost-skill" }, { registry });
+		const result = await skillImpl({ action: "load", name: "ghost-skill" }, { registry });
 		assert.ok(result.error.includes("could not be loaded"));
 	});
 });

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { guardRequests } from "../../../src/tools/browser/browser.js";
+import { guardRequests } from "../../../src/tools/web/browseHelpers.js";
 
 const makePage = () => {
 	const state = { interception: false, handler: null };

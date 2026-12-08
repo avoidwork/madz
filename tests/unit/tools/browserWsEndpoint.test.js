@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { resolveBrowserWSEndpoint, launchBrowser } from "../../../src/tools/browser/browser.js";
+import { resolveBrowserWSEndpoint, launchBrowser } from "../../../src/tools/web/browseHelpers.js";
 
 const withEnv = async (value, fn) => {
 	const previous = process.env.BROWSER_WS_ENDPOINT;

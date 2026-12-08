@@ -6,9 +6,9 @@ import { chdir } from "node:process";
 import { join } from "node:path";
 import {
 	createSkillImpl,
-	createSkill,
 	skillImpl,
 	skill,
+	SKILL_ACTIONS,
 	cwd,
 	setCwd,
 } from "../../src/tools/skills/index.js";
@@ -48,14 +48,33 @@ function cleanup() {
 
 // --- Tool registration tests ---
 
-describe("createSkill tool registration", () => {
+describe("skill tool registration", () => {
 	it("exports createSkillImpl function", async () => {
 		assert.ok(typeof createSkillImpl === "function");
 	});
 
-	it("exports createSkill tool", async () => {
-		assert.ok(typeof createSkill !== "undefined");
-		assert.strictEqual(createSkill.name, "createSkill");
+	it("exports the skill tool", async () => {
+		assert.ok(typeof skill !== "undefined");
+		assert.strictEqual(skill.name, "skill");
+	});
+
+	it("exposes load and create as its actions", () => {
+		assert.deepStrictEqual(SKILL_ACTIONS, ["load", "create"]);
+	});
+
+	it("rejects create when filesystem:write is absent", async () => {
+		const result = await skillImpl(
+			{ action: "create", name: "my-skill", description: "A test" },
+			{ skillsDir: "skills/", filesystemWrite: false },
+		);
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("filesystem:write"));
+	});
+
+	it("rejects an unknown action", async () => {
+		const result = await skillImpl({ action: "bogus" });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action"));
 	});
 });
 
@@ -652,7 +671,7 @@ describe("skill tool telemetry wiring", () => {
 	});
 
 	it("reports a missing registry without opening a span", async () => {
-		const result = await skillImpl({ name: "anything" });
+		const result = await skillImpl({ action: "load", name: "anything" });
 		assert.strictEqual(result.name, "anything");
 		assert.strictEqual(result.body, "");
 		assert.match(result.error, /registry is unavailable/);
@@ -660,13 +679,13 @@ describe("skill tool telemetry wiring", () => {
 
 	it("reports an unknown skill without opening a span", async () => {
 		const registry = { get: () => undefined };
-		const result = await skillImpl({ name: "nope" }, { registry });
+		const result = await skillImpl({ action: "load", name: "nope" }, { registry });
 		assert.match(result.error, /not found/);
 	});
 
 	it("reports a disabled skill without opening a span", async () => {
 		const registry = { get: () => ({ disabled: true }) };
-		const result = await skillImpl({ name: "off" }, { registry });
+		const result = await skillImpl({ action: "load", name: "off" }, { registry });
 		assert.match(result.error, /disabled/);
 	});
 
@@ -680,7 +699,7 @@ describe("skill tool telemetry wiring", () => {
 				get: () => ({ metadata: { _directory: directory } }),
 				getSkillBody: async () => "# Body\n",
 			};
-			const result = await skillImpl({ name: "traced" }, { registry });
+			const result = await skillImpl({ action: "load", name: "traced" }, { registry });
 			assert.strictEqual(result.name, "traced");
 			assert.strictEqual(result.body, "# Body\n");
 			assert.deepStrictEqual(result.files, ["scripts/run.sh"]);
@@ -694,7 +713,7 @@ describe("skill tool telemetry wiring", () => {
 			get: () => ({ metadata: { _directory: "" } }),
 			getSkillBody: async () => "",
 		};
-		const result = await skillImpl({ name: "hollow" }, { registry });
+		const result = await skillImpl({ action: "load", name: "hollow" }, { registry });
 		assert.match(result.error, /body could not be loaded/);
 	});
 });

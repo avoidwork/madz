@@ -166,7 +166,7 @@ The threat model covers the runtime components:
 
 - **No internal-address blocking.** With an empty allowlist, a request to `localhost`, an RFC 1918 address or a cloud metadata endpoint (e.g. `169.254.169.254`) is **allowed**. Operators who need that protection must configure an allowlist. Consider making the `api` allowlist required (default-deny).
 - **No DNS resolution check.** The filter inspects the URL text only. An allowlisted hostname that later resolves to an internal address, or DNS rebinding, is not detected.
-- `browser` uses the same `filterUrl` and checks every request the page makes, including redirects. Redirect re-validation exists in the `api` and `graphql` tools.
+- The `web` tool's `browse` action uses the same `filterUrl` and checks every request the page makes, including redirects. Redirect re-validation exists in the `api` and `graphql` tools.
 - A raw shell command issued through `execute` bypasses `urlFilter` entirely (see §6.1).
 
 ### 6.4 Secret Exfiltration

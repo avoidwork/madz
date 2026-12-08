@@ -11,9 +11,9 @@ Generate a concise, narrative reflection summary from recent session history and
 
 ## Steps
 
-1. **Discover and filter sessions using the `reflectionSessions` tool**
+1. **Discover and filter sessions using the `session` tool's `reflection` action**
 
-   Call the `reflectionSessions` tool with these parameters:
+   Call the `session` tool with `action: reflection` and these parameters:
    - `ignorePatterns`: `["Run the * skill"]`
    - `windowDays`: `7`
 
