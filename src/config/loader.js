@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { ConfigSchema, _setResolvedConfig } from "./config.js";
 import { applyDotPathMutation } from "./patch.js";
 import { parseValue } from "./parse.js";
+import { logger } from "../shared/logger.js";
 
 const _require = createRequire(import.meta.url);
 import { load, dump } from "js-yaml";
@@ -19,6 +20,12 @@ const DROPPED_KEYS = ["providers", "credentials", "ratelimit", "timeout", "searc
 
 // Cache for the schema-driven reverse map (built once)
 let _reverseMapCache = null;
+
+// Environment variable holding the explicit env-var alias map: a base64-encoded
+// JSON object mapping arbitrarily-named env vars (e.g. those injected by an
+// enterprise egress gateway) to madz config dot-paths. The map holds variable
+// NAMES and config paths only — never secret values.
+export const ENV_ALIASES_VAR = "MADZ_ENV_ALIASES";
 
 /// -- Convert camelCase or kebab-case to SNAKE_CASE ---
 
@@ -111,6 +118,23 @@ export function applyDotPath(obj, dotPath, value) {
 		return true;
 	}
 	return false; // Already exists (idempotent)
+}
+
+/**
+ * Read the value at a dot-path without creating any intermediate structure.
+ * Used to decide whether an explicit config value already occupies a path that
+ * an env-var alias would otherwise fill.
+ * @param {Object} obj - Target object
+ * @param {string} dotPath - Dot-separated path (e.g., "providers.openai.credentials.apiKey")
+ * @returns {unknown} The value at the path, or `undefined` if any segment is missing
+ */
+function _readDotPath(obj, dotPath) {
+	let current = obj;
+	for (const segment of dotPath.split(".")) {
+		if (current === null || typeof current !== "object") return undefined;
+		current = current[segment];
+	}
+	return current;
 }
 
 /// -- Schema-driven reverse mapping ---
@@ -299,6 +323,9 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 
 	const reverseMap = _reverseMapCache;
 
+	// Explicit alias map. Throws on a malformed map rather than ignoring it.
+	const envAliases = loadEnvAliases();
+
 	// Build prefix allowlist from known sections (UPPER_SNAKE form)
 	const prefixSet = new Set(knownSections.map((s) => _toUpperSnake(s)));
 
@@ -354,6 +381,24 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 
 	for (const [envName, envValue] of Object.entries(process.env)) {
 		if (envValue === undefined || envValue === null) continue;
+
+		// Explicit alias map wins outright. A variable named here is placed at
+		// its stated dot-path regardless of the prefix allowlist, and every
+		// derivation strategy below is skipped for it. The value is assigned as
+		// a string: parseValue() would coerce a numeric- or boolean-looking
+		// secret into a Number or boolean.
+		const aliasedPath = envAliases[envName];
+		if (aliasedPath !== undefined) {
+			const existing = _readDotPath(raw, aliasedPath);
+			if (existing !== undefined && existing !== null && existing !== "") {
+				// Explicit YAML wins. Log the override so the precedence is
+				// discoverable — naming the variable and path, never the value.
+				logger.debug(`env alias ${envName} overridden by config value at ${aliasedPath}`);
+				continue;
+			}
+			applyDotPath(raw, aliasedPath, envValue);
+			continue;
+		}
 
 		// Check prefix allowlist
 		const firstSegment = envName.split("_")[0];
@@ -483,6 +528,66 @@ function decodeBase64Json(value) {
 	} catch {
 		return null;
 	}
+}
+
+/// -- Explicit env-var alias map ---
+
+/**
+ * Read and validate the explicit env-var alias map from `MADZ_ENV_ALIASES`.
+ *
+ * The map is a base64-encoded JSON object translating arbitrarily-named env vars
+ * (such as those injected by an enterprise egress gateway) onto madz config
+ * dot-paths. It holds variable NAMES and config paths only — never secret values.
+ *
+ * An unset variable means "no map" and yields an empty object. A variable that is
+ * present but malformed THROWS: silently ignoring a broken map is the defect this
+ * exists to prevent, because a deployment with a typo'd map would otherwise lose
+ * its secrets without any signal. Error messages name the variable and the defect
+ * but never interpolate a value.
+ *
+ * @throws {Error} When the variable is set but is not valid base64, does not decode
+ *   to a plain JSON object, or contains a nested object, an empty key, or an empty
+ *   value.
+ * @returns {Record<string, string>} The decoded alias map, or `{}` when unset.
+ */
+export function loadEnvAliases() {
+	const raw = process.env[ENV_ALIASES_VAR];
+	if (raw === undefined) return {};
+
+	// Buffer.from(..., "base64") is lenient and never throws — it discards invalid
+	// characters and decodes the rest. Round-trip the decoded bytes back to base64
+	// and compare, so genuinely invalid input is rejected rather than silently
+	// decoded into something else.
+	const decoded = Buffer.from(raw, "base64").toString("utf-8");
+	if (Buffer.from(decoded, "utf-8").toString("base64") !== raw) {
+		throw new Error(`${ENV_ALIASES_VAR} is not valid base64`);
+	}
+
+	let parsed;
+	try {
+		parsed = JSON.parse(decoded);
+	} catch {
+		throw new Error(`${ENV_ALIASES_VAR} does not decode to JSON`);
+	}
+
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new Error(`${ENV_ALIASES_VAR} must decode to a JSON object`);
+	}
+
+	const aliases = {};
+	for (const [key, value] of Object.entries(parsed)) {
+		if (key.length === 0) {
+			throw new Error(`${ENV_ALIASES_VAR} contains an empty key`);
+		}
+		if (typeof value !== "string") {
+			throw new Error(`${ENV_ALIASES_VAR} has a non-string value for "${key}"`);
+		}
+		if (value.length === 0) {
+			throw new Error(`${ENV_ALIASES_VAR} has an empty value for "${key}"`);
+		}
+		aliases[key] = value;
+	}
+	return aliases;
 }
 
 /**

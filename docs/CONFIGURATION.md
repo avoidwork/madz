@@ -260,6 +260,42 @@ On a `429` rate-limit response, the request is retried once after the `retry-aft
 | `AGENT_SAMPLING`            | `true`   | Enable the `sampling` tool; `false` disables registration       |
 | `AGENT_BUNDLED_SKILLS`      | `true`   | Load bundled `.skills/` skills; `false` loads only `reflection` |
 
+### Env Alias Map
+
+An enterprise egress gateway that injects secrets on outbound requests may name its variables
+differently from madz's own config-derived names. `syncEnv()` gates every environment variable
+on a prefix allowlist and skips a non-matching name silently, so a gateway-injected variable
+whose first segment is not a known config section never reaches the resolved config.
+
+`MADZ_ENV_ALIASES` supplies an explicit mapping that overrides that gate. It is a
+base64-encoded JSON object translating environment variable **names** to madz config
+**dot-paths**:
+
+```bash
+# {"GH_TOKEN": "providers.openai.credentials.apiKey"}
+export MADZ_ENV_ALIASES=$(printf '%s' '{"GH_TOKEN":"providers.openai.credentials.apiKey"}' | base64 -w0)
+```
+
+| Variable           | Default  | Description                                                        |
+| ------------------ | -------- | ------------------------------------------------------------------ |
+| `MADZ_ENV_ALIASES` | _(none)_ | Base64-encoded JSON object mapping env var names to config paths   |
+
+- **The map holds names only.** Keys are environment variable names, values are config
+  dot-paths. It never carries a secret value, and no resolved value is logged at any level.
+- **Target the full dot-path**, not the `DROPPED_KEYS`-stripped form. `providers.openai.credentials.apiKey`
+  is correct; `OPENAI_API_KEY` is the *derived* env name, not a path.
+- **The alias is consulted before the prefix allowlist.** A variable named in the map is placed
+  at its mapped path regardless of its first segment, and the reverse-map and heuristic
+  fallbacks are skipped for it.
+- **Values are not type-coerced.** An alias-resolved value is assigned as a string, so a
+  numeric- or boolean-looking secret stays a string rather than becoming a `Number` or boolean.
+- **Explicit `config.yaml` wins.** An existing non-empty YAML value takes precedence over an
+  alias, and the override is recorded at debug level naming the variable and path.
+- **A malformed map throws.** Invalid base64, non-object JSON, a nested object, an empty key,
+  or an empty value each fail config loading with an error naming the variable and the defect.
+  The map is never silently ignored.
+- When `MADZ_ENV_ALIASES` is unset, resolution behaves exactly as before.
+
 ### SQL Tool
 
 The `sql` tool runs parameterized queries against Postgres, SQLite, and MySQL. Connection details are sourced from server-side config (`config.sql[driver]`), never from model input — the model supplies only `driver`, `query`, and `params`. The `sql` section is a dropped container key, so the driver name is the first segment of the env var name.
