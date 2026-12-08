@@ -340,3 +340,31 @@ nosql:
 | `REDIS_DB`                | `0`      | Redis database index                          |
 
 The `nosql` key is dropped from env var names, so `nosql.mongodb.credentials.password` maps to `MONGODB_PASSWORD` (not `NOSQL_MONGODB_CREDENTIALS_PASSWORD`). When a new engine is added, its env vars must be documented here following the same table format.
+
+### Environment Variable Alias Map
+
+Some deployments supply environment variables whose names madz does not derive from config paths — the names are fixed by whatever supplies them (e.g., a runtime environment injects `JIRA_CORP_TOKEN` where madz expects `JIRA_TOKEN`). Those variables are invisible to the loader, because `syncEnv` gates every variable on a prefix allowlist and silently skips a name that fails it.
+
+The **environment variable alias map** lets an operator state an explicit lookup map that remaps each externally-supplied variable name onto the environment variable madz already expects for that setting. It is supplied entirely through the environment as base64-encoded JSON in a single variable:
+
+| Variable           | Default  | Description                                                                                                                       |
+| ------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `MADZ_ENV_ALIAS_MAP` | _(none)_ | Base64-encoded JSON object mapping an externally-supplied env var name to the env var name madz derives for the target config path |
+
+The map is a lookup map that **overrides its destination**. Both sides are environment variable names: `{ [REAL_ENV_VAR]: [DESTINATION_ENV_VAR] }`. The operator states that one variable maps to another and nothing else — no config dot-path, no knowledge of madz's internal schema.
+
+- **Environment-only.** The map is supplied entirely through the environment. `config.yaml` is never edited, mounted, or overridden for it — a mounted `config.yaml` would break upgradability.
+- **Env var to env var.** Both the key and the value are environment variable names. The operator never supplies or needs a config dot-path.
+- **Destination resolves the path.** `DESTINATION_ENV_VAR` is resolved through the existing reverse map to the config path it derives. The destination decides where the value lands.
+- **Source supplies the value.** The value written is `REAL_ENV_VAR`'s value, read from the environment at resolution time.
+- **Applied last.** The map is applied after all other config-structure work completes — after `syncEnv` and after `_resolveEnvRecursively`. Applying it earlier lets a later pass overwrite the mapped value.
+- **Names only.** The map carries variable names on both sides. It never carries a value, and no resolved value is logged at any level.
+- **Overrides the destination.** Applying the map writes through to the destination unconditionally. It does not defer to an existing value or to a value derived from another variable.
+- **Strict validation, never silent.** Invalid base64, non-object JSON, arrays, nested objects, and empty keys or values each throw an error naming the map variable and the defect.
+
+Example: to remap a runtime-injected `JIRA_CORP_TOKEN` onto the `JIRA_TOKEN` that madz derives for `jira.token`:
+
+```bash
+export MADZ_ENV_ALIAS_MAP="$(printf '%s' '{"JIRA_CORP_TOKEN":"JIRA_TOKEN"}' | base64)"
+export JIRA_CORP_TOKEN="corp-secret"
+```

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { ConfigSchema, _setResolvedConfig } from "./config.js";
-import { applyDotPathMutation } from "./patch.js";
+import { applyDotPathMutation, assignPath } from "./patch.js";
 import { parseValue } from "./parse.js";
 
 const _require = createRequire(import.meta.url);
@@ -16,6 +16,12 @@ const CONFIG_PATH = join(PROJECT_ROOT, "../../config.yaml");
 // These container keys should not appear in the env var name.
 // Must be kept in sync with the DROPPED_KEYS list in _resolveEnvRecursively.
 const DROPPED_KEYS = ["providers", "credentials", "ratelimit", "timeout", "search", "sql", "nosql"];
+
+// Environment variable holding a base64-encoded JSON alias map that remaps
+// externally-supplied env var names onto the env var names madz derives for
+// config paths. Supplied entirely through the environment; config.yaml is
+// never edited, mounted, or overridden for it.
+export const ENV_ALIAS_MAP_VAR = "MADZ_ENV_ALIAS_MAP";
 
 // Cache for the schema-driven reverse map (built once)
 let _reverseMapCache = null;
@@ -485,6 +491,113 @@ function decodeBase64Json(value) {
 	}
 }
 
+/// -- Env-var alias map ---
+
+/**
+ * Read and validate the environment-only alias map.
+ *
+ * The map is supplied entirely through the environment as base64-encoded JSON
+ * in a single variable (`ENV_ALIAS_MAP_VAR`). It maps externally-supplied env
+ * var names onto the env var names madz derives for config paths:
+ * `{ [REAL_ENV_VAR]: [DESTINATION_ENV_VAR] }`. Both sides are env var names;
+ * the map never carries a value.
+ *
+ * An unset variable is treated as "no map" and returns an empty object.
+ * Invalid base64, non-object JSON, arrays, nested objects, and empty keys or
+ * values each throw an error naming the map variable and the defect.
+ *
+ * @returns {Record<string, string>} The decoded map (empty when unset)
+ * @throws {Error} If the map is invalid
+ */
+export function readEnvAliasMap() {
+	const raw = process.env[ENV_ALIAS_MAP_VAR];
+	if (raw === undefined || raw === null || raw === "") {
+		return {};
+	}
+
+	// Validate base64 strictly. Node's base64 decoder is lenient and silently
+	// ignores invalid characters, so a round-trip check is required to reject
+	// malformed input rather than silently decoding garbage.
+	if (!/^[A-Za-z0-9+/]*={0,2}$/.test(raw)) {
+		throw new Error(`${ENV_ALIAS_MAP_VAR}: invalid base64 encoding`);
+	}
+	let decoded;
+	try {
+		decoded = Buffer.from(raw, "base64").toString("utf-8");
+	} catch {
+		throw new Error(`${ENV_ALIAS_MAP_VAR}: invalid base64 encoding`);
+	}
+
+	let parsed;
+	try {
+		parsed = JSON.parse(decoded);
+	} catch {
+		throw new Error(`${ENV_ALIAS_MAP_VAR}: invalid JSON`);
+	}
+
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new Error(`${ENV_ALIAS_MAP_VAR}: map must be a JSON object`);
+	}
+
+	for (const [key, value] of Object.entries(parsed)) {
+		if (key.length === 0) {
+			throw new Error(`${ENV_ALIAS_MAP_VAR}: empty key`);
+		}
+		if (typeof value !== "string" || value.length === 0) {
+			throw new Error(`${ENV_ALIAS_MAP_VAR}: value for "${key}" must be a non-empty string`);
+		}
+	}
+
+	return parsed;
+}
+
+/**
+ * Apply the environment-only alias map to the resolved config.
+ *
+ * The map's value (`DESTINATION_ENV_VAR`) is an environment variable name, not
+ * a config path. It is resolved to the config dot-path madz already derives for
+ * it via the schema-driven reverse map. The value written is the source
+ * variable's (`REAL_ENV_VAR`) value, read from the environment at resolution
+ * time. The destination is overwritten unconditionally.
+ *
+ * This is applied as the final step of config-structure work — after `syncEnv`
+ * and after `_resolveEnvRecursively` — so no later pass overwrites the mapped
+ * value.
+ *
+ * @param {Object} config - The resolved config object (mutated in place)
+ * @returns {Object} The mutated config (same reference)
+ */
+export function applyEnvAliasMap(config) {
+	const map = readEnvAliasMap();
+	if (Object.keys(map).length === 0) {
+		return config;
+	}
+
+	// Build or retrieve the cached reverse map (same as syncEnv)
+	if (!_reverseMapCache) {
+		_reverseMapCache = buildReverseMap(ConfigSchema);
+	}
+	const reverseMap = _reverseMapCache;
+
+	for (const [sourceVar, destVar] of Object.entries(map)) {
+		const sourceValue = process.env[sourceVar];
+		if (sourceValue === undefined || sourceValue === null) {
+			continue;
+		}
+
+		const dotPath = reverseMap.get(destVar);
+		if (!dotPath) {
+			throw new Error(
+				`${ENV_ALIAS_MAP_VAR}: destination "${destVar}" does not resolve to a config path`,
+			);
+		}
+
+		assignPath(config, dotPath, parseValue(sourceValue));
+	}
+
+	return config;
+}
+
 /**
  * Derive a config dot-path from an env-var name using heuristics.
  * This is a fallback for env vars not found in the schema-driven reverse map
@@ -730,6 +843,10 @@ export function loadConfig() {
 	// that don't exist in config.yaml.
 	syncEnv(raw, KNOWN_SECTIONS);
 	const resolved = _resolveEnvRecursively(raw, []);
+	// Apply the environment-only alias map as the final step of config-structure
+	// work — after syncEnv and after _resolveEnvRecursively — so no later pass
+	// overwrites the mapped value. The map overrides the destination.
+	applyEnvAliasMap(resolved);
 	// Strip null / empty-string values so blank YAML fields (e.g. `endpoint:`,
 	// `apiKey:`) are treated as "not set" rather than failing validation.
 	stripNullValues(resolved);
