@@ -279,7 +279,11 @@ async function runAction(page, input, ctx) {
 			return { ok: true, action: "navigate", url: input.url };
 		}
 		case "click": {
-			await page.click(input.selector);
+			// puppeteer 26 checks whether the click point is covered by another
+			// element and throws if it is. Preserve the prior behavior (click
+			// regardless of occlusion) so an occluded element does not make a
+			// previously-reliable click fail.
+			await page.click(input.selector, { checkCoverage: false });
 			return { ok: true, action: "click", selector: input.selector };
 		}
 		case "type": {

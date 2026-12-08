@@ -39,8 +39,8 @@ const makePage = (overrides = {}) => {
 		goto: async (url) => {
 			calls.actions.push({ type: "goto", url });
 		},
-		click: async (selector) => {
-			calls.actions.push({ type: "click", selector });
+		click: async (selector, options) => {
+			calls.actions.push({ type: "click", selector, options });
 		},
 		type: async (selector, text) => {
 			calls.actions.push({ type: "type", selector, text });
@@ -197,6 +197,9 @@ describe("browserImpl", () => {
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(calls.actions[0].type, "click");
 		assert.strictEqual(calls.actions[0].selector, "#submit");
+		// puppeteer 26 throws on occluded click points; madz opts out so a
+		// previously-reliable click does not start failing on a covered element.
+		assert.strictEqual(calls.actions[0].options.checkCoverage, false);
 	});
 
 	it("types text into an input", async () => {
