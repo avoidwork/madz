@@ -225,7 +225,7 @@ export async function confluenceImpl(input = {}, options = {}) {
 				.join(", ")}`,
 		};
 	}
-	const { action, ...rest } = validated.data;
+	const { action } = validated.data;
 
 	const policy = ConfluenceSchema.parse(options.policy ?? loadConfig().confluence ?? {});
 	const baseUrl = policy.baseUrl;
@@ -247,7 +247,7 @@ export async function confluenceImpl(input = {}, options = {}) {
 		query,
 		auth,
 		rateLimit: policy.rateLimit,
-		timeout: rest.timeout ?? policy.timeout,
+		timeout: validated.data.timeout ?? policy.timeout,
 		fetch: options.fetch,
 		sleep: options.sleep,
 	});

@@ -262,16 +262,16 @@ describe("Agent Definitions", () => {
 
 	describe("getToolsForAgentTypes", () => {
 		it("should return tools matching agent type classifications", () => {
-			const tools = getToolsForAgentTypes(["search"], { searchWeb: {}, grep: {} });
+			const tools = getToolsForAgentTypes(["search"], { web: {}, grep: {} });
 			ok(Array.isArray(tools), "Should return an array");
 		});
 
 		it("should return tools matching multiple agent types", () => {
 			const tools = getToolsForAgentTypes(["search", "debug"], {
-				searchWeb: {},
+				web: {},
 				grep: {},
 				glob: {},
-				searchSession: {},
+				session: {},
 				executeCode: {},
 				shell: {},
 			});
@@ -280,7 +280,7 @@ describe("Agent Definitions", () => {
 		});
 
 		it("should return empty array for unknown agent types", () => {
-			const tools = getToolsForAgentTypes(["nonexistent"], { searchWeb: {} });
+			const tools = getToolsForAgentTypes(["nonexistent"], { web: {} });
 			deepStrictEqual(tools, []);
 		});
 	});

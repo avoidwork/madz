@@ -1,19 +1,20 @@
 /**
- * Tests for the PPTX creation tool.
+ * Tests for the pptx domain tool.
  * @module tests/unit/tools/pptx
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { readFile, writeFile, rm, mkdir } from "node:fs/promises";
+import { readFile, rm, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileSync, rmSync } from "node:fs";
 import {
-	createPptx,
-	generatePptxSchema,
+	pptxCreateImpl,
+	pptxCreateSchema,
+	pptxImpl,
+	pptxSchema,
+	PPTX_ACTIONS,
 	validateImagePath,
 	validateOutputPath,
-	validateTemplatePath,
 	createTextRuns,
 	shrinkToFit,
 } from "../../../src/tools/pptx/index.js";
@@ -34,9 +35,9 @@ process.on("exit", () => cleanupTmp().catch(() => {}));
 // Schema tests
 // ---------------------------------------------------------------------------
 
-describe("generatePptxSchema", () => {
+describe("pptxCreateSchema", () => {
 	it("validates a minimal presentation input", () => {
-		const result = generatePptxSchema.safeParse({
+		const result = pptxCreateSchema.safeParse({
 			outputPath: join(TMP_DIR, "test.pptx"),
 			slides: [{ title: "Hello" }],
 		});
@@ -44,17 +45,17 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("accepts missing outputPath (defaults to config.memory.toolsDir)", () => {
-		const result = generatePptxSchema.safeParse({ slides: [] });
+		const result = pptxCreateSchema.safeParse({ slides: [] });
 		assert.strictEqual(result.success, true);
 	});
 
 	it("rejects missing slides", () => {
-		const result = generatePptxSchema.safeParse({ outputPath: "/tmp/test.pptx" });
+		const result = pptxCreateSchema.safeParse({ outputPath: "/tmp/test.pptx" });
 		assert.strictEqual(result.success, false);
 	});
 
 	it("rejects invalid hex color", () => {
-		const result = generatePptxSchema.safeParse({
+		const result = pptxCreateSchema.safeParse({
 			outputPath: join(TMP_DIR, "test.pptx"),
 			slides: [{ backgroundColor: "not-a-color" }],
 		});
@@ -64,7 +65,7 @@ describe("generatePptxSchema", () => {
 	it("accepts all layout types", () => {
 		const layouts = ["title", "content", "two-column", "comparison", "quote", "image-only"];
 		for (const layout of layouts) {
-			const result = generatePptxSchema.safeParse({
+			const result = pptxCreateSchema.safeParse({
 				outputPath: join(TMP_DIR, "test.pptx"),
 				slides: [{ layout, title: "Test" }],
 			});
@@ -73,7 +74,7 @@ describe("generatePptxSchema", () => {
 	});
 
 	it("defaults layout to content when omitted", () => {
-		const result = generatePptxSchema.safeParse({
+		const result = pptxCreateSchema.safeParse({
 			outputPath: join(TMP_DIR, "test.pptx"),
 			slides: [{ title: "Test" }],
 		});
@@ -132,19 +133,40 @@ describe("validateOutputPath", () => {
 	});
 });
 
-describe("validateTemplatePath", () => {
-	it("rejects non-ZIP file", async () => {
-		const testFile = join(TMP_DIR, "not-a-pptx.txt");
-		writeFileSync(testFile, "not a pptx");
-		const result = await validateTemplatePath(testFile);
-		assert.strictEqual(result, false);
-		writeFileSync(testFile, ""); // cleanup
-		rmSync(testFile, { force: true });
+describe("pptxSchema action dispatch", () => {
+	it("exposes read and create as its actions", () => {
+		assert.deepStrictEqual(PPTX_ACTIONS, ["read", "create"]);
 	});
 
-	it("rejects non-existent file", async () => {
-		const result = await validateTemplatePath("/nonexistent/file.pptx");
-		assert.strictEqual(result, false);
+	it("requires filePath for the read action", () => {
+		const result = pptxSchema.safeParse({ action: "read" });
+		assert.strictEqual(result.success, false);
+	});
+
+	it("requires slides for the create action", () => {
+		const result = pptxSchema.safeParse({ action: "create" });
+		assert.strictEqual(result.success, false);
+	});
+
+	it("rejects a field belonging to another action", () => {
+		const result = pptxSchema.safeParse({
+			action: "read",
+			filePath: "/tmp/a.pptx",
+			slides: [],
+		});
+		assert.strictEqual(result.success, false);
+	});
+
+	it("rejects an unknown action", async () => {
+		const result = await pptxImpl({ action: "bogus" });
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action"));
+	});
+
+	it("rejects a missing action", async () => {
+		const result = await pptxImpl({});
+		assert.strictEqual(result.ok, false);
+		assert.ok(result.error.includes("Invalid action"));
 	});
 });
 
@@ -197,10 +219,10 @@ describe("shrinkToFit", () => {
 // Integration tests (actual PPTX generation)
 // ---------------------------------------------------------------------------
 
-describe("createPptx", () => {
+describe("pptxCreateImpl", () => {
 	it("creates a presentation with a title slide", async () => {
 		const outputPath = join(TMP_DIR, "title-slide.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [{ layout: "title", title: "My Title", subtitle: "My Subtitle" }],
 		});
@@ -216,7 +238,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with a content slide", async () => {
 		const outputPath = join(TMP_DIR, "content-slide.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -232,7 +254,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with multiple slides", async () => {
 		const outputPath = join(TMP_DIR, "multi-slide.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{ layout: "title", title: "Slide 1" },
@@ -247,7 +269,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with an empty slides array", async () => {
 		const outputPath = join(TMP_DIR, "empty-slides.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [],
 		});
@@ -258,7 +280,7 @@ describe("createPptx", () => {
 
 	it("creates a presentation with a table", async () => {
 		const outputPath = join(TMP_DIR, "with-table.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -280,7 +302,7 @@ describe("createPptx", () => {
 	});
 
 	it("rejects output path outside allowed directory", async () => {
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath: "/etc/passwd.pptx",
 			slides: [{ title: "Test" }],
 		});
@@ -290,15 +312,15 @@ describe("createPptx", () => {
 	});
 
 	it("returns a structured error for invalid input instead of throwing", async () => {
-		// Missing slides is invalid per the schema; createPptx must not throw.
-		const result = await createPptx({ outputPath: join(TMP_DIR, "invalid.pptx") });
+		// Missing slides is invalid per the schema; pptxCreateImpl must not throw.
+		const result = await pptxCreateImpl({ outputPath: join(TMP_DIR, "invalid.pptx") });
 		const parsed = result;
 		assert.strictEqual(parsed.ok, false);
 		assert.ok(parsed.error?.includes("Invalid input"));
 	});
 
 	it("rejects unsupported image format", async () => {
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath: join(TMP_DIR, "bad-image.pptx"),
 			slides: [
 				{
@@ -311,23 +333,30 @@ describe("createPptx", () => {
 		assert.ok(parsed.error?.includes("Unsupported image format"));
 	});
 
-	it("rejects invalid template file", async () => {
-		const badTemplate = join(TMP_DIR, "bad-template.pptx");
-		await writeFile(badTemplate, "not a pptx");
-		const result = await createPptx({
-			outputPath: join(TMP_DIR, "with-bad-template.pptx"),
-			templatePath: badTemplate,
-			slides: [{ title: "Test" }],
-		});
+	it("rejects create when filesystem:write is absent", async () => {
+		const outputPath = join(TMP_DIR, "no-write.pptx");
+		const result = await pptxCreateImpl(
+			{
+				outputPath,
+				slides: [{ title: "Test" }],
+			},
+			{ filesystemWrite: false },
+		);
 		const parsed = result;
 		assert.strictEqual(parsed.ok, false);
-		assert.ok(parsed.error?.includes("not a valid PPTX"));
-		await rm(badTemplate, { force: true });
+		assert.ok(parsed.error?.includes("filesystem:write"));
+
+		// No file must be written when the permission is absent.
+		const exists = await readFile(outputPath).then(
+			() => true,
+			() => false,
+		);
+		assert.strictEqual(exists, false);
 	});
 
 	it("generates a valid PPTX file (ZIP structure)", async () => {
 		const outputPath = join(TMP_DIR, "valid.pptx");
-		await createPptx({
+		await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -349,7 +378,7 @@ describe("createPptx", () => {
 
 	it("supports custom slide dimensions", async () => {
 		const outputPath = join(TMP_DIR, "custom-dims.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slideWidth: 10,
 			slideHeight: 8,
@@ -361,7 +390,7 @@ describe("createPptx", () => {
 
 	it("handles text with formatting options", async () => {
 		const outputPath = join(TMP_DIR, "formatted.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -376,7 +405,7 @@ describe("createPptx", () => {
 
 	it("handles quote layout", async () => {
 		const outputPath = join(TMP_DIR, "quote.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -392,7 +421,7 @@ describe("createPptx", () => {
 
 	it("handles two-column layout", async () => {
 		const outputPath = join(TMP_DIR, "two-column.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{
@@ -408,7 +437,7 @@ describe("createPptx", () => {
 
 	it("handles comparison layout", async () => {
 		const outputPath = join(TMP_DIR, "comparison.pptx");
-		const result = await createPptx({
+		const result = await pptxCreateImpl({
 			outputPath,
 			slides: [
 				{

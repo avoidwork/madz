@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { transcribeAudioImpl } from "../../../src/tools/audio/index.js";
+import { transcribeImpl } from "../../../src/tools/audio/index.js";
 
 const TEST_DIR = join(process.cwd(), "memory", "__test_audio_integration__");
 const ALLOWED_PATHS = [TEST_DIR];
@@ -46,12 +46,12 @@ after(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
 });
 
-describe("transcribeAudio integration", () => {
+describe("transcribe integration", () => {
 	it("transcribes a wav fixture via the local backend", async () => {
 		const filePath = join(TEST_DIR, "fixture.wav");
 		writeFileSync(filePath, buildWavFixture());
 
-		const result = await transcribeAudioImpl({ path: filePath }, { allowedPaths: ALLOWED_PATHS });
+		const result = await transcribeImpl({ path: filePath }, { allowedPaths: ALLOWED_PATHS });
 
 		// The local Whisper model may not be downloadable in all environments,
 		// so accept either a successful transcription or a graceful error.
@@ -77,7 +77,7 @@ describe("transcribeAudio integration", () => {
 		};
 
 		try {
-			const result = await transcribeAudioImpl(
+			const result = await transcribeImpl(
 				{ path: filePath },
 				{ allowedPaths: ALLOWED_PATHS, openaiApiKey: "sk-test" },
 			);

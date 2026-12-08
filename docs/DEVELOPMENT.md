@@ -22,9 +22,9 @@ Setting up for local development, the directory layout, testing, and extending s
 │   ├── tools/                  # Built-in LangChain tools
 │   │   ├── code/               # Semantic code search & indexing (code tool)
 │   │   ├── config/             # getConfig tool
-│   │   ├── pdf/                # PDF generation & manipulation (generatePdf)
-│   │   ├── pptx/               # PPTX creation (generatePptx)
-│   │   ├── session/            # Session search (searchSession)
+│   │   ├── pdf/                # PDF domain tool (read/generate/manipulate)
+│   │   ├── pptx/               # PPTX domain tool (read/create)
+│   │   ├── session/            # Session domain tool (search/reflection)
 │   │   └── ...                 # Other tool modules
 │   ├── vector/                 # Vector search pipeline
 │   │   ├── chunker.js          # Line-based file chunking
@@ -70,7 +70,7 @@ npm run coverage     # Generate and verify coverage
 
 Skills follow the [Agent Skills spec](https://agentskills.io/specification). Each skill is a directory under `skills/` containing a `SKILL.md` file with YAML frontmatter.
 
-**Programmatic creation:** Use the `createSkill` tool to create new skills from within agent conversations. The tool validates the name (lowercase alphanumeric + hyphens, 1-64 chars), description (1-1024 chars), and optional fields (`license`, `compatibility`, `metadata`) against spec constraints before writing `SKILL.md`. It can optionally scaffold a `scripts/` subdirectory with a `README.md` placeholder for executable scripts.
+**Programmatic creation:** Use the `skill` tool's `create` action to create new skills from within agent conversations. The tool validates the name (lowercase alphanumeric + hyphens, 1-64 chars), description (1-1024 chars), and optional fields (`license`, `compatibility`, `metadata`) against spec constraints before writing `SKILL.md`. It can optionally scaffold a `scripts/` subdirectory with a `README.md` placeholder for executable scripts.
 
 **Manual creation:**
 

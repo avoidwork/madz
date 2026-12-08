@@ -1,1 +1,1 @@
-export { namecom } from "./namecom.js";
+export { dns } from "./lookup.js";

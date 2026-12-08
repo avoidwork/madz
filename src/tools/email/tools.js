@@ -7,12 +7,12 @@ const config = loadConfig();
 
 /**
  * Email tool implementation — read, send, manage drafts, organize, and search.
- * @param {object} input - Tool input with action and params
+ * @param {object} input - Tool input with action and input
  * @param {object} options - Runtime options
  * @returns {Promise<object>} Result object
  */
 export async function emailImpl(input, options) {
-	const { action, ...params } = input;
+	const { action } = input;
 	const validActions = [
 		"read",
 		"send",
@@ -41,14 +41,14 @@ export async function emailImpl(input, options) {
 
 	switch (action) {
 		case "read": {
-			if (!params.folder && !params.sender && !params.subject && !params.keyword) {
+			if (!input.folder && !input.sender && !input.subject && !input.keyword) {
 				return {
 					ok: false,
 					error: "At least one filter is required (folder, sender, subject, or keyword)",
 				};
 			}
 			try {
-				const result = await provider.read(params);
+				const result = await provider.read(input);
 				if (!result.ok) return { ok: false, error: result.error };
 				return { ok: true, count: result.messages?.length || 0, messages: result.messages };
 			} catch (err) {
@@ -57,36 +57,36 @@ export async function emailImpl(input, options) {
 		}
 
 		case "send": {
-			if (!params.to || params.to.length === 0) {
+			if (!input.to || input.to.length === 0) {
 				return { ok: false, error: "At least one recipient (to) is required" };
 			}
-			if (!params.subject) {
+			if (!input.subject) {
 				return { ok: false, error: "Subject is required" };
 			}
-			if (!params.body) {
+			if (!input.body) {
 				return { ok: false, error: "Body is required" };
 			}
 			try {
-				const result = await provider.send(params);
+				const result = await provider.send(input);
 				if (!result.ok) return { ok: false, error: result.error };
-				return { ok: true, messageId: result.messageId, recipients: params.to };
+				return { ok: true, messageId: result.messageId, recipients: input.to };
 			} catch (err) {
 				return { ok: false, error: `Email send failed: ${err.message}` };
 			}
 		}
 
 		case "draftSave": {
-			if (!params.to || params.to.length === 0) {
+			if (!input.to || input.to.length === 0) {
 				return { ok: false, error: "At least one recipient (to) is required" };
 			}
-			if (!params.subject) {
+			if (!input.subject) {
 				return { ok: false, error: "Subject is required" };
 			}
-			if (!params.body) {
+			if (!input.body) {
 				return { ok: false, error: "Body is required" };
 			}
 			try {
-				const result = await provider.saveDraft(params);
+				const result = await provider.saveDraft(input);
 				if (!result.ok) return { ok: false, error: result.error };
 				return { ok: true, draftId: result.draftId };
 			} catch (err) {
@@ -96,7 +96,7 @@ export async function emailImpl(input, options) {
 
 		case "draftList": {
 			try {
-				const result = await provider.listDrafts(params);
+				const result = await provider.listDrafts(input);
 				if (!result.ok) return { ok: false, error: result.error };
 				return { ok: true, count: result.drafts?.length || 0, drafts: result.drafts };
 			} catch (err) {
@@ -105,24 +105,24 @@ export async function emailImpl(input, options) {
 		}
 
 		case "draftUpdate": {
-			if (!params.draftId) {
+			if (!input.draftId) {
 				return { ok: false, error: "Draft ID is required" };
 			}
 			try {
-				const result = await provider.updateDraft(params.draftId, params);
+				const result = await provider.updateDraft(input.draftId, input);
 				if (!result.ok) return { ok: false, error: result.error };
-				return { ok: true, draftId: params.draftId };
+				return { ok: true, draftId: input.draftId };
 			} catch (err) {
 				return { ok: false, error: `Email draft update failed: ${err.message}` };
 			}
 		}
 
 		case "draftDelete": {
-			if (!params.draftId) {
+			if (!input.draftId) {
 				return { ok: false, error: "Draft ID is required" };
 			}
 			try {
-				const result = await provider.deleteDraft(params.draftId);
+				const result = await provider.deleteDraft(input.draftId);
 				if (!result.ok) return { ok: false, error: result.error };
 				return { ok: true };
 			} catch (err) {
@@ -131,38 +131,35 @@ export async function emailImpl(input, options) {
 		}
 
 		case "organize": {
-			if (
-				!params.messageIds ||
-				(Array.isArray(params.messageIds) && params.messageIds.length === 0)
-			) {
+			if (!input.messageIds || (Array.isArray(input.messageIds) && input.messageIds.length === 0)) {
 				return { ok: false, error: "At least one message ID is required" };
 			}
-			if (!params.organizeAction) {
+			if (!input.organizeAction) {
 				return {
 					ok: false,
 					error: "Action is required (markRead, markUnread, archive, addLabel, removeLabel)",
 				};
 			}
 			const validActions = ["markRead", "markUnread", "archive", "addLabel", "removeLabel"];
-			if (!validActions.includes(params.organizeAction)) {
+			if (!validActions.includes(input.organizeAction)) {
 				return {
 					ok: false,
-					error: `Invalid action: ${params.organizeAction}. Valid: ${validActions.join(", ")}`,
+					error: `Invalid action: ${input.organizeAction}. Valid: ${validActions.join(", ")}`,
 				};
 			}
 			if (
-				(params.organizeAction === "addLabel" || params.organizeAction === "removeLabel") &&
-				!params.label
+				(input.organizeAction === "addLabel" || input.organizeAction === "removeLabel") &&
+				!input.label
 			) {
 				return { ok: false, error: "Label is required for addLabel/removeLabel actions" };
 			}
 			try {
-				const result = await provider.organize({ ...params, action: params.organizeAction });
+				const result = await provider.organize({ ...input, action: input.organizeAction });
 				if (!result.ok) return { ok: false, error: result.error };
 				return {
 					ok: true,
-					action: params.organizeAction,
-					messageCount: Array.isArray(params.messageIds) ? params.messageIds.length : 1,
+					action: input.organizeAction,
+					messageCount: Array.isArray(input.messageIds) ? input.messageIds.length : 1,
 				};
 			} catch (err) {
 				return { ok: false, error: `Email organize failed: ${err.message}` };
@@ -170,11 +167,11 @@ export async function emailImpl(input, options) {
 		}
 
 		case "search": {
-			if (!params.query) {
+			if (!input.query) {
 				return { ok: false, error: "Search query is required" };
 			}
 			try {
-				const result = await provider.search(params);
+				const result = await provider.search(input);
 				if (!result.ok) return { ok: false, error: result.error };
 				return { ok: true, count: result.messages?.length || 0, messages: result.messages };
 			} catch (err) {

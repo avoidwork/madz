@@ -1,6 +1,7 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { detectSearchBackend, searchWebImpl } from "../../../src/tools/web/index.js";
+import { detectSearchBackend, searchImpl } from "../../../src/tools/web/search.js";
+import { webImpl } from "../../../src/tools/web/index.js";
 
 describe("detectSearchBackend", () => {
 	it("returns duckduckgo when no config is provided", () => {
@@ -37,16 +38,16 @@ describe("detectSearchBackend", () => {
 	});
 });
 
-describe("searchWebImpl", () => {
+describe("searchImpl", () => {
 	it("returns an error for an empty query", async () => {
-		const result = await searchWebImpl({ query: "" });
+		const result = await searchImpl({ query: "" });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, false);
 		assert.match(result.error, /Query is required/);
 	});
 
 	it("returns an error when the query is not a string", async () => {
-		const result = await searchWebImpl({ query: 123 });
+		const result = await searchImpl({ query: 123 });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, false);
 		assert.match(result.error, /Query is required/);
@@ -67,7 +68,7 @@ describe("searchWebImpl", () => {
 			};
 		});
 		try {
-			const result = await searchWebImpl(
+			const result = await searchImpl(
 				{ query: "test", limit: 5 },
 				{ search: { tavily: { apiKey: "test-key" } } },
 			);
@@ -90,7 +91,7 @@ describe("searchWebImpl", () => {
 			json: async () => ({ results: [] }),
 		}));
 		try {
-			const result = await searchWebImpl(
+			const result = await searchImpl(
 				{ query: "test", limit: 5 },
 				{ search: { custom: { url: "https://example.com/search", headers: "{ not json" } } },
 			);
@@ -99,6 +100,20 @@ describe("searchWebImpl", () => {
 		} finally {
 			fetchMock.mock.restore();
 		}
+	});
+
+	it("dispatches a browse action to browserImpl, passing the action through", async () => {
+		// A disallowed URL is rejected by browserImpl's navigate branch before any
+		// browser is launched, so this proves the action reached browserImpl intact.
+		const result = await webImpl({ action: "navigate", url: "file:///etc/passwd" });
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /URL rejected/);
+	});
+
+	it("rejects an unknown action with a structured error", async () => {
+		const result = await webImpl({ action: "bogus" });
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /Invalid action: bogus/);
 	});
 
 	it("passes duckduckgo config params to the search URL", async () => {
@@ -113,7 +128,7 @@ describe("searchWebImpl", () => {
 			};
 		});
 		try {
-			const result = await searchWebImpl(
+			const result = await searchImpl(
 				{ query: "test", limit: 5 },
 				{
 					search: {

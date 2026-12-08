@@ -7,7 +7,7 @@ import {
 	browserImpl,
 	BrowserToolSchema,
 	_closeAllSessions,
-} from "../../../src/tools/browser/index.js";
+} from "../../../src/tools/web/browse.js";
 import { loadConfig } from "../../../src/config/loader.js";
 
 let screenshotsDir;

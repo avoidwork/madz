@@ -1,9 +1,33 @@
+/**
+ * Unit tests for the shared tool-layer helpers.
+ * @module tests/unit/tools/common.test
+ */
+
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { validatePath, checkFileLimit } from "../../../src/tools/common.js";
+import {
+	validatePath,
+	checkFileLimit,
+	validateFormat,
+	isZipFormat,
+	usesXmlExtraction,
+	getInternalPaths,
+	getExtension,
+	validateZip,
+	getZipFileNames,
+	extractZipXml,
+	extractZipFile,
+	extractZipGlob,
+	ZipExtractionError,
+	SUPPORTED_FORMATS,
+	ZIP_FORMATS,
+	PDF_FORMATS,
+	ZIP_XML_FORMATS,
+	INTERNAL_XML_PATHS,
+} from "../../../src/tools/common.js";
 
 // --- validatePath ---
 
@@ -81,5 +105,208 @@ describe("checkFileLimit", () => {
 		const result = await checkFileLimit(filePath, 1024 * 1024);
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(result.size, 0);
+	});
+});
+// --- format validation ---
+
+describe("validateFormat", () => {
+	it("validates docx files", () => {
+		const result = validateFormat("document.docx");
+		assert.strictEqual(result.valid, true);
+		assert.strictEqual(result.format, "docx");
+	});
+
+	it("validates pptx files", () => {
+		const result = validateFormat("presentation.pptx");
+		assert.strictEqual(result.valid, true);
+		assert.strictEqual(result.format, "pptx");
+	});
+
+	it("validates xlsx files", () => {
+		const result = validateFormat("spreadsheet.xlsx");
+		assert.strictEqual(result.valid, true);
+		assert.strictEqual(result.format, "xlsx");
+	});
+
+	it("validates pdf files", () => {
+		const result = validateFormat("document.pdf");
+		assert.strictEqual(result.valid, true);
+		assert.strictEqual(result.format, "pdf");
+	});
+
+	it("rejects unsupported formats", () => {
+		const result = validateFormat("document.txt");
+		assert.strictEqual(result.valid, false);
+		assert.ok(result.error.includes("Unsupported format"));
+	});
+
+	it("rejects files without extensions", () => {
+		const result = validateFormat("document");
+		assert.strictEqual(result.valid, false);
+		assert.ok(result.error.includes("No file extension"));
+	});
+
+	it("handles case-insensitive extensions", () => {
+		const result = validateFormat("document.DOCX");
+		assert.strictEqual(result.valid, true);
+	});
+
+	it("handles paths with directories", () => {
+		const result = validateFormat("/path/to/document.docx");
+		assert.strictEqual(result.valid, true);
+		assert.strictEqual(result.format, "docx");
+	});
+});
+
+describe("format sets", () => {
+	it("SUPPORTED_FORMATS includes the document formats", () => {
+		assert.ok(SUPPORTED_FORMATS.has("docx"));
+		assert.ok(SUPPORTED_FORMATS.has("pptx"));
+		assert.ok(SUPPORTED_FORMATS.has("xlsx"));
+		assert.ok(SUPPORTED_FORMATS.has("pdf"));
+	});
+
+	it("ZIP_FORMATS excludes pdf", () => {
+		assert.ok(!ZIP_FORMATS.has("pdf"));
+	});
+
+	it("PDF_FORMATS includes pdf", () => {
+		assert.ok(PDF_FORMATS.has("pdf"));
+	});
+
+	it("ZIP_XML_FORMATS excludes epub", () => {
+		assert.ok(!ZIP_XML_FORMATS.has("epub"));
+	});
+
+	it("INTERNAL_XML_PATHS defines docx paths", () => {
+		assert.ok(INTERNAL_XML_PATHS.docx.includes("word/document.xml"));
+	});
+
+	it("isZipFormat returns true for docx", () => {
+		assert.strictEqual(isZipFormat("docx"), true);
+	});
+
+	it("isZipFormat returns false for pdf", () => {
+		assert.strictEqual(isZipFormat("pdf"), false);
+	});
+
+	it("usesXmlExtraction returns true for xlsx", () => {
+		assert.strictEqual(usesXmlExtraction("xlsx"), true);
+	});
+
+	it("getInternalPaths returns null for unknown format", () => {
+		assert.strictEqual(getInternalPaths("txt"), null);
+	});
+});
+
+describe("getExtension", () => {
+	it("extracts extension from simple filename", () => {
+		assert.strictEqual(getExtension("file.txt"), "txt");
+	});
+
+	it("extracts extension from path with directories", () => {
+		assert.strictEqual(getExtension("/path/to/file.docx"), "docx");
+	});
+
+	it("returns lowercase extension", () => {
+		assert.strictEqual(getExtension("file.DOCX"), "docx");
+	});
+
+	it("returns null for file without extension", () => {
+		assert.strictEqual(getExtension("file"), null);
+	});
+
+	it("handles multiple dots", () => {
+		assert.strictEqual(getExtension("archive.tar.gz"), "gz");
+	});
+
+	it("handles empty path", () => {
+		assert.strictEqual(getExtension(""), null);
+	});
+}); // --- ZIP extraction ---
+
+describe("validateZip", () => {
+	it("returns valid for a supported ZIP-based format", () => {
+		const result = validateZip("test.docx");
+		assert.strictEqual(result.valid, true);
+	});
+
+	it("returns invalid for unsupported formats", () => {
+		const result = validateZip("test.txt");
+		assert.strictEqual(result.valid, false);
+	});
+
+	it("returns invalid for files without extension", () => {
+		const result = validateZip("test");
+		assert.strictEqual(result.valid, false);
+		assert.ok(result.error.includes("No file extension"));
+	});
+
+	it("returns invalid for unsupported format with a message", () => {
+		const result = validateZip("/path/to/file.txt");
+		assert.strictEqual(result.valid, false);
+		assert.ok(result.error.includes("Unsupported format"));
+	});
+
+	it("returns valid for each ZIP-based format", () => {
+		for (const fmt of ["docx", "xlsx", "pptx", "odt", "ods", "odp", "epub"]) {
+			const result = validateZip(`/path/to/file.${fmt}`);
+			assert.strictEqual(result.valid, true, `${fmt} should be valid`);
+			assert.strictEqual(result.format, fmt);
+		}
+	});
+});
+
+describe("ZipExtractionError", () => {
+	it("creates error with name and reason", () => {
+		const err = new ZipExtractionError("Test error", "test-reason");
+		assert.strictEqual(err.name, "ZipExtractionError");
+		assert.strictEqual(err.reason, "test-reason");
+		assert.strictEqual(err.message, "Test error");
+	});
+
+	it("creates error with null reason by default", () => {
+		const err = new ZipExtractionError("Test error");
+		assert.strictEqual(err.reason, null);
+	});
+});
+
+describe("getZipFileNames", () => {
+	it("throws ZipExtractionError for a non-ZIP file", async () => {
+		await assert.rejects(getZipFileNames("test.txt"), { name: "ZipExtractionError" });
+	});
+
+	it("throws ZipExtractionError for a non-existent file", async () => {
+		await assert.rejects(getZipFileNames("/tmp/nonexistent.zip"), {
+			name: "ZipExtractionError",
+		});
+	});
+});
+
+describe("extractZipXml", () => {
+	it("throws ZipExtractionError for a non-ZIP file", async () => {
+		await assert.rejects(extractZipXml("test.txt"), { name: "ZipExtractionError" });
+	});
+
+	it("throws ZipExtractionError for a non-existent file", async () => {
+		await assert.rejects(extractZipXml("/tmp/nonexistent.zip"), {
+			name: "ZipExtractionError",
+		});
+	});
+});
+
+describe("extractZipFile", () => {
+	it("throws ZipExtractionError for a non-existent file", async () => {
+		await assert.rejects(extractZipFile("/tmp/nonexistent.zip", "word/document.xml"), {
+			name: "ZipExtractionError",
+		});
+	});
+});
+
+describe("extractZipGlob", () => {
+	it("throws ZipExtractionError for a non-existent file", async () => {
+		await assert.rejects(extractZipGlob("/tmp/nonexistent.zip", "ppt/slides/slide*.xml"), {
+			name: "ZipExtractionError",
+		});
 	});
 });

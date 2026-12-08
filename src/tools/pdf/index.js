@@ -1,7 +1,7 @@
 /**
  * PDF generation and manipulation tools.
  * Uses puppeteer for HTML/markdown-to-PDF generation and pdf-lib for manipulation.
- * @module tools/generatePdf
+ * @module tools/pdf
  * @see {@link https://marked.js.org/} marked — markdown-to-HTML conversion
  */
 
@@ -14,6 +14,7 @@ import { PDFDocument, rgb, StandardFonts, degrees } from "pdf-lib";
 import { loadConfig } from "../../config/loader.js";
 import { validatePath } from "../common.js";
 import { getProjectCwd } from "../../workspace/project.js";
+import { pdfReadImpl } from "./read.js";
 
 // --- Constants ---
 
@@ -850,6 +851,7 @@ export async function addAnnotations(input) {
  * @type {string[]}
  */
 export const PDF_ACTIONS = [
+	"read",
 	"generateHtml",
 	"generateMarkdown",
 	"merge",
@@ -861,14 +863,14 @@ export const PDF_ACTIONS = [
 
 /**
  * Unified PDF tool that dispatches on action.
- * Actions: generateHtml, generateMarkdown, merge, split, watermark, signature, annotate
+ * Actions: read, generateHtml, generateMarkdown, merge, split, watermark, signature, annotate
  * @param {object} input - Tool input with action and action-specific fields
  * @param {string} input.action - Action to perform
  * @param {object} [input.options] - Action-specific options
  * @returns {Promise<string>} JSON result string
  */
 export async function generatePdf(input) {
-	const { action, ...actionInput } = input;
+	const { action } = input;
 
 	if (!action || !PDF_ACTIONS.includes(action)) {
 		return {
@@ -882,30 +884,32 @@ export async function generatePdf(input) {
 	// generation actions write to filePath and require an explicit path, and
 	// splitPdf uses outputPattern, not outputPath.
 	const usesOutputPath = ["merge", "watermark", "signature", "annotate"].includes(action);
-	if (usesOutputPath && !actionInput.outputPath && !actionInput.base64Output) {
+	if (usesOutputPath && !input.outputPath && !input.base64Output) {
 		const cfg = loadConfig();
 		const toolsDir = cfg.memory?.toolsDir || "memory/tools/";
-		actionInput.outputPath = join(cfg.cwd, toolsDir, `document-${Date.now()}.pdf`);
+		input.outputPath = join(cfg.cwd, toolsDir, `document-${Date.now()}.pdf`);
 	}
 
 	try {
 		switch (action) {
+			case "read":
+				return await pdfReadImpl(input);
 			case "generateHtml":
-				return await generatePdfFromHtml(actionInput);
+				return await generatePdfFromHtml(input);
 			case "generateMarkdown":
-				return await generatePdfFromMarkdown(actionInput);
+				return await generatePdfFromMarkdown(input);
 			case "merge":
 				// Normalize field name: mergePdfs expects base64, not base64Output
-				return await mergePdfs({ ...actionInput, base64: actionInput.base64Output });
+				return await mergePdfs({ ...input, base64: input.base64Output });
 			case "split":
 				// Normalize field name: splitPdf expects base64, not base64Output
-				return await splitPdf({ ...actionInput, base64: actionInput.base64Output });
+				return await splitPdf({ ...input, base64: input.base64Output });
 			case "watermark":
-				return await addWatermark(actionInput);
+				return await addWatermark(input);
 			case "signature":
-				return await embedSignature(actionInput);
+				return await embedSignature(input);
 			case "annotate":
-				return await addAnnotations(actionInput);
+				return await addAnnotations(input);
 			default:
 				return { ok: false, error: `Invalid action: ${action}` };
 		}
@@ -921,7 +925,7 @@ export const generatePdfSchema = z.object({
 	action: z
 		.enum(PDF_ACTIONS)
 		.describe(
-			"Action to perform: generateHtml, generateMarkdown, merge, split, watermark, signature, annotate",
+			"Action to perform: read, generateHtml, generateMarkdown, merge, split, watermark, signature, annotate",
 		),
 	html: z.string().optional().describe("HTML string (required for generateHtml action)"),
 	markdown: z
@@ -1006,11 +1010,11 @@ export const generatePdfSchema = z.object({
 });
 
 /**
- * LangChain Tool instance for unified PDF generation/manipulation.
+ * LangChain Tool instance for the pdf domain.
  */
-export const generatePdfTool = tool(generatePdf, {
-	name: "generatePdf",
+export const pdfTool = tool(generatePdf, {
+	name: "pdf",
 	description:
-		"Generate PDFs from HTML or markdown, or manipulate existing PDFs (merge, split, watermark, signature, annotate). Use action to specify the operation.",
+		"PDF domain tool. Dispatches on an `action` enum: `read` (extract text content from a PDF to markdown, handling multi-page documents and Unicode), `generateHtml`, `generateMarkdown`, `merge`, `split`, `watermark`, `signature`, and `annotate`. Use action to specify the operation.",
 	schema: generatePdfSchema,
 });

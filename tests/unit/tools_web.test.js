@@ -1,8 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
-import { searchWebImpl, detectSearchBackend } from "../../src/tools/web/index.js";
+import { searchImpl, detectSearchBackend } from "../../src/tools/web/search.js";
 
-describe("searchWeb", () => {
+describe("search", () => {
 	let origFetch;
 
 	before(() => {
@@ -24,10 +24,7 @@ describe("searchWeb", () => {
 				webPages: { value: [{ name: "Bing Result", url: "https://bing.com", snippet: "desc" }] },
 			}),
 		});
-		const result = await searchWebImpl(
-			{ query: "test" },
-			{ search: { bing: { apiKey: "sk-bing" } } },
-		);
+		const result = await searchImpl({ query: "test" }, { search: { bing: { apiKey: "sk-bing" } } });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(result.backend, "bing");
@@ -40,7 +37,7 @@ describe("searchWeb", () => {
 				results: [{ title: "SearX", url: "https://searxng.com", content: "desc" }],
 			}),
 		});
-		const result = await searchWebImpl(
+		const result = await searchImpl(
 			{ query: "test" },
 			{ search: { searxng: { url: "http://searxng.local" } } },
 		);
@@ -54,7 +51,7 @@ describe("searchWeb", () => {
 			ok: true,
 			json: async () => ({ results: [{ title: "Cust", url: "https://c.com", description: "D" }] }),
 		});
-		const result = await searchWebImpl(
+		const result = await searchImpl(
 			{ query: "test" },
 			{ search: { custom: { url: "http://custom.local/search?q={{query}}", method: "GET" } } },
 		);
@@ -69,14 +66,14 @@ describe("searchWeb", () => {
 			text: async () =>
 				'<a rel="nofollow" class="result__a" href="https://ddg.com">DDG Result</a><a class="result__snippet" href="https://ddg.com">A snippet</a>',
 		});
-		const result = await searchWebImpl({ query: "test" }, { search: {} });
+		const result = await searchImpl({ query: "test" }, { search: {} });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(result.backend, "duckduckgo");
 	});
 
 	it("rejects empty query", async () => {
-		const result = await searchWebImpl({ query: "" }, { search: {} });
+		const result = await searchImpl({ query: "" }, { search: {} });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Query is required"));
@@ -84,7 +81,7 @@ describe("searchWeb", () => {
 
 	it("caps limit at 100", async () => {
 		mockFetch({ ok: true, json: async () => ({ results: [] }) });
-		const result = await searchWebImpl(
+		const result = await searchImpl(
 			{ query: "test", limit: 200 },
 			{ search: { custom: { url: "http://c.com" } } },
 		);
@@ -94,7 +91,7 @@ describe("searchWeb", () => {
 
 	it("handles Bing API error response", async () => {
 		mockFetch({ ok: false, status: 401, text: async () => "Invalid API key" });
-		const result = await searchWebImpl({ query: "test" }, { search: { bing: { apiKey: "bad" } } });
+		const result = await searchImpl({ query: "test" }, { search: { bing: { apiKey: "bad" } } });
 		assert.strictEqual(typeof result, "object");
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("Bing API error"));
@@ -102,7 +99,7 @@ describe("searchWeb", () => {
 
 	it("handles SearXNG HTTP error", async () => {
 		mockFetch({ ok: false, status: 503 });
-		const result = await searchWebImpl(
+		const result = await searchImpl(
 			{ query: "test" },
 			{ search: { searxng: { url: "http://broken.local" } } },
 		);
@@ -113,7 +110,7 @@ describe("searchWeb", () => {
 
 	it("handles Custom search failure", async () => {
 		mockFetch({ ok: false, status: 500 });
-		const result = await searchWebImpl(
+		const result = await searchImpl(
 			{ query: "test" },
 			{ search: { custom: { url: "http://broken" } } },
 		);

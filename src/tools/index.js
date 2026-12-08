@@ -5,22 +5,20 @@ import { agents } from "./agents/index.js";
 import { image, imageImpl } from "./image/index.js";
 import { memory } from "./memory/index.js";
 import { sampling } from "./sampling/index.js";
-import { searchSession } from "./session/index.js";
+import { session } from "./session/index.js";
 import { processTool } from "./process/index.js";
-import { createSkill, skill, skillImpl } from "./skills/index.js";
+import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
-import { textToSpeech } from "./tts/index.js";
-import { transcribeAudio } from "./audio/index.js";
-import { searchWeb } from "./web/index.js";
-import { browser } from "./browser/index.js";
-import { docxTool, pdfTool, pptxTool, xlsxTool } from "./fileExtract/index.js";
-import { reflectionSessions } from "./reflection/index.js";
+import { audio, audioImpl } from "./audio/index.js";
+import { web } from "./web/index.js";
 import { email } from "./email/tools.js";
 import { spreadsheet } from "./spreadsheet/index.js";
 import { calendar } from "./calendar/index.js";
-import { generatePdfTool } from "./pdf/index.js";
-import { namecom } from "./dns/index.js";
-import { generatePptxTool } from "./pptx/index.js";
+import { pdfTool } from "./pdf/index.js";
+import { docxTool } from "./docx/index.js";
+import { xlsxTool } from "./xlsx/index.js";
+import { dns } from "./dns/index.js";
+import { pptxTool, pptxImpl } from "./pptx/index.js";
 import { createApiTool } from "./api/index.js";
 import { jira } from "./jira/index.js";
 import { confluence } from "./confluence/index.js";
@@ -55,7 +53,6 @@ import { logger } from "../shared/logger.js";
 export const TOOL_PERMISSIONS = {
 	clarify: [],
 	cronJob: ["network:outbound"],
-	createSkill: ["filesystem:write"],
 	skill: ["filesystem:read"],
 	date: [],
 	image: ["filesystem:read"],
@@ -72,22 +69,17 @@ export const TOOL_PERMISSIONS = {
 	process: ["filesystem:exec", "process:spawn"],
 	sampling: ["filesystem:write"],
 	agents: ["filesystem:read"],
-	searchSession: ["filesystem:read"],
-	textToSpeech: [],
-	transcribeAudio: ["filesystem:read", "network:outbound"],
-	searchWeb: ["network:outbound"],
-	browser: ["network:outbound"],
+	session: ["filesystem:read"],
+	audio: ["filesystem:read", "network:outbound"],
+	web: ["network:outbound"],
 	docx: ["filesystem:read"],
 	pptx: ["filesystem:read"],
 	xlsx: ["filesystem:read"],
-	pdf: ["filesystem:read"],
-	reflectionSessions: ["filesystem:read"],
 	email: ["network:outbound"],
 	spreadsheet: ["filesystem:read", "filesystem:write"],
 	calendar: ["network:outbound"],
-	generatePdf: ["filesystem:read", "filesystem:write", "network:outbound"],
-	namecom: ["network:outbound"],
-	generatePptx: ["filesystem:write"],
+	pdf: ["filesystem:read", "filesystem:write", "network:outbound"],
+	dns: ["network:outbound"],
 	api: ["network:outbound"],
 	jira: ["network:outbound"],
 	confluence: ["network:outbound"],
@@ -121,7 +113,6 @@ export const TOOL_CLASSIFICATIONS = {
 		"coding",
 	],
 	cronJob: ["orchestrator", "security-audit", "performance"],
-	createSkill: ["documentation"],
 	skill: [
 		"coding",
 		"search",
@@ -211,22 +202,17 @@ export const TOOL_CLASSIFICATIONS = {
 	],
 	sampling: ["documentation"],
 	agents: ["security-audit", "code-review", "coding"],
-	searchSession: ["search", "research"],
-	textToSpeech: ["documentation"],
-	transcribeAudio: ["documentation", "search", "research", "coding", "debug"],
-	searchWeb: ["search", "research", "coding"],
-	browser: ["search", "research", "coding"],
+	session: ["search", "research", "orchestrator"],
+	audio: ["documentation", "search", "research", "coding", "debug"],
+	web: ["search", "research", "coding"],
 	docx: ["search", "research", "coding", "documentation", "debug"],
 	pptx: ["search", "research", "coding", "documentation", "debug"],
 	xlsx: ["search", "research", "coding", "documentation", "debug"],
-	pdf: ["search", "research", "coding", "documentation", "debug"],
-	reflectionSessions: ["orchestrator"],
 	email: ["search", "research", "coding", "documentation", "debug"],
 	spreadsheet: ["search", "research", "coding", "documentation", "debug"],
 	calendar: ["search", "research", "coding", "documentation", "debug", "performance"],
-	generatePdf: ["search", "research", "coding", "documentation", "debug"],
-	namecom: ["search", "research", "coding", "documentation", "debug"],
-	generatePptx: ["search", "research", "coding", "documentation", "debug"],
+	pdf: ["search", "research", "coding", "documentation", "debug"],
+	dns: ["search", "research", "coding", "documentation", "debug"],
 	api: ["search", "research", "coding", "documentation", "debug"],
 	jira: ["search", "research", "coding", "documentation", "debug"],
 	confluence: ["search", "research", "coding", "documentation", "debug"],
@@ -331,11 +317,9 @@ export function getToolsForAgentTypes(agentTypes, tools) {
 export const ORCHESTRATOR_TOOLS = [
 	"agents",
 	"archive",
-	"browser",
 	"clarify",
 	"code",
 	"confluence",
-	"createSkill",
 	"cronJob",
 	"date",
 	"decision",
@@ -351,21 +335,19 @@ export const ORCHESTRATOR_TOOLS = [
 	"process",
 	"poppy",
 	"image",
-	"reflectionSessions",
 	"sampling",
-	"searchSession",
-	"searchWeb",
+	"session",
 	"skill",
 	"sql",
 	"nosql",
 	"todo",
+	"web",
 ];
 
 // Tool instances keyed by tool name
 export const TOOLS = {
 	clarify,
 	cronJob,
-	createSkill,
 	skill,
 	date,
 	image,
@@ -383,22 +365,17 @@ export const TOOLS = {
 	poppy,
 	sampling,
 	agents,
-	searchSession,
-	textToSpeech,
-	transcribeAudio,
-	searchWeb,
-	browser,
+	session,
+	audio,
+	web,
 	docx: docxTool,
 	pptx: pptxTool,
 	xlsx: xlsxTool,
-	pdf: pdfTool,
-	reflectionSessions,
 	email,
 	spreadsheet,
 	calendar,
-	generatePdf: generatePdfTool,
-	namecom,
-	generatePptx: generatePptxTool,
+	pdf: pdfTool,
+	dns,
 	api: createApiTool,
 	jira,
 	confluence,
@@ -518,16 +495,10 @@ export async function buildToolConfig(options) {
 				continue;
 			}
 
-			case "searchWeb": {
+			case "web": {
 				if (!hasAllPerms) continue;
 				// DuckDuckGo is the always-available keyless fallback engine,
-				// so searchWeb is always registered.
-				tools.push(TOOLS[toolName]);
-				continue;
-			}
-
-			case "browser": {
-				if (!hasAllPerms) continue;
+				// so the search action is always registered.
 				tools.push(TOOLS[toolName]);
 				continue;
 			}
@@ -553,6 +524,25 @@ export async function buildToolConfig(options) {
 				continue;
 			}
 
+			case "pptx": {
+				if (!hasAllPerms) continue;
+				// The `pptx` tool registers with only `filesystem:read` so the
+				// `read` action is available in read-only sandboxes. The `create`
+				// action additionally needs `filesystem:write`; gate it at runtime
+				// by injecting the permission flag into the tool's options so the
+				// impl can reject `create` when it is absent.
+				const pptxToolInstance = tool(
+					(input, options = {}) =>
+						pptxImpl(input, {
+							...options,
+							filesystemWrite: enabledSet.has("filesystem:write"),
+						}),
+					{ name: "pptx", description: TOOLS.pptx.description, schema: TOOLS.pptx.schema },
+				);
+				tools.push(pptxToolInstance);
+				continue;
+			}
+
 			case "poppy": {
 				if (!hasAllPerms) continue;
 				// Inject the key directory so the `identity` action can persist
@@ -571,15 +561,20 @@ export async function buildToolConfig(options) {
 				continue;
 			}
 
-			case "textToSpeech": {
-				if (!runtimeOptions.openaiApiKey) continue;
-				tools.push(TOOLS[toolName]);
-				continue;
-			}
-
-			case "transcribeAudio": {
+			case "audio": {
 				if (!hasAllPerms) continue;
-				tools.push(TOOLS[toolName]);
+				// The `speak` action needs the OpenAI key; inject the resolved key
+				// and the permission flag so the impl can reject `speak` when the
+				// key is absent, mirroring how `textToSpeech` was gated.
+				const audioTool = tool(
+					(input, options = {}) =>
+						audioImpl(input, {
+							...options,
+							openaiApiKey: runtimeOptions.openaiApiKey,
+						}),
+					{ name: "audio", description: TOOLS.audio.description, schema: TOOLS.audio.schema },
+				);
+				tools.push(audioTool);
 				continue;
 			}
 
@@ -623,10 +618,17 @@ export async function buildToolConfig(options) {
 			case "skill": {
 				if (!hasAllPerms) continue;
 				// Inject the SkillRegistry into the tool's runtime options so the
-				// impl can look up skills and read their bodies on demand.
+				// impl can look up skills and read their bodies on demand. The
+				// `create` action additionally needs `filesystem:write`; gate it at
+				// runtime by injecting the permission flag so the impl can reject
+				// `create` when it is absent.
 				const skillTool = tool(
 					(input, options = {}) =>
-						skillImpl(input, { ...options, registry: runtimeOptions.registry }),
+						skillImpl(input, {
+							...options,
+							registry: runtimeOptions.registry,
+							filesystemWrite: enabledSet.has("filesystem:write"),
+						}),
 					{ name: "skill", description: TOOLS.skill.description, schema: TOOLS.skill.schema },
 				);
 				tools.push(skillTool);
