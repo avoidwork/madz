@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- standalone CLI patch script that reports to stdout/stderr */
 /**
  * Patch deepagents to allow a custom `grep` tool name.
  *

@@ -459,7 +459,11 @@ describe("createChatModel RTE late injection credential relaxation", () => {
 		const configModule = await import("../../../src/config/config.js");
 		configModule._setResolvedConfig({ rteLateInjection: true });
 		try {
-			const model = createChatModel({ model: "gpt-4o", type: "openai", credentials: { apiKey: "sk-test" } });
+			const model = createChatModel({
+				model: "gpt-4o",
+				type: "openai",
+				credentials: { apiKey: "sk-test" },
+			});
 			assert.strictEqual(model.apiKey, "sk-test");
 		} finally {
 			configModule._setResolvedConfig(null);

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- standalone CLI patch script that reports to stdout/stderr */
 /**
  * Patch @langchain/openai to handle vLLM's 'reasoning' field.
  *
@@ -20,59 +21,58 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const target = resolve(
-  __dirname,
-  "..",
-  "node_modules",
-  "@langchain",
-  "openai",
-  "dist",
-  "converters",
-  "completions.js",
+	__dirname,
+	"..",
+	"node_modules",
+	"@langchain",
+	"openai",
+	"dist",
+	"converters",
+	"completions.js",
 );
 
 let src;
 try {
-  src = readFileSync(target, "utf8");
+	src = readFileSync(target, "utf8");
 } catch {
-  console.error(`[patch-langchain-reasoning] Cannot read ${target} — skipping`);
-  process.exit(0);
+	console.error(`[patch-langchain-reasoning] Cannot read ${target} — skipping`);
+	process.exit(0);
 }
 
 const patches = [
-  // Patch 1: message converter — fallback reasoning → reasoning_content
-  {
-    from: "const providerReasoningContent = message.reasoning_content;",
-    to: "const providerReasoningContent = message.reasoning_content ?? message.reasoning;",
-  },
-  // Patch 2: delta converter — fallback reasoning → reasoning_content
-  {
-    from:
-      "if (delta.reasoning_content !== void 0) additional_kwargs.reasoning_content = delta.reasoning_content;",
-    to:
-      "if (delta.reasoning_content !== void 0) additional_kwargs.reasoning_content = delta.reasoning_content;\n" +
-      "\tif (delta.reasoning !== void 0 && delta.reasoning_content === void 0) additional_kwargs.reasoning_content = delta.reasoning;",
-  },
+	// Patch 1: message converter — fallback reasoning → reasoning_content
+	{
+		from: "const providerReasoningContent = message.reasoning_content;",
+		to: "const providerReasoningContent = message.reasoning_content ?? message.reasoning;",
+	},
+	// Patch 2: delta converter — fallback reasoning → reasoning_content
+	{
+		from: "if (delta.reasoning_content !== void 0) additional_kwargs.reasoning_content = delta.reasoning_content;",
+		to:
+			"if (delta.reasoning_content !== void 0) additional_kwargs.reasoning_content = delta.reasoning_content;\n" +
+			"\tif (delta.reasoning !== void 0 && delta.reasoning_content === void 0) additional_kwargs.reasoning_content = delta.reasoning;",
+	},
 ];
 
 let modified = false;
 for (const { from, to } of patches) {
-  if (src.includes(to)) {
-    console.log(`[patch-langchain-reasoning] Already patched — skipping`);
-    continue;
-  }
-  if (!src.includes(from)) {
-    console.error(
-      `[patch-langchain-reasoning] Cannot find expected source — file may have changed. Skipping.`,
-    );
-    continue;
-  }
-  src = src.replace(from, to);
-  modified = true;
+	if (src.includes(to)) {
+		console.log(`[patch-langchain-reasoning] Already patched — skipping`);
+		continue;
+	}
+	if (!src.includes(from)) {
+		console.error(
+			`[patch-langchain-reasoning] Cannot find expected source — file may have changed. Skipping.`,
+		);
+		continue;
+	}
+	src = src.replace(from, to);
+	modified = true;
 }
 
 if (modified) {
-  writeFileSync(target, src, "utf8");
-  console.log(`[patch-langchain-reasoning] Patched ${target}`);
+	writeFileSync(target, src, "utf8");
+	console.log(`[patch-langchain-reasoning] Patched ${target}`);
 } else {
-  console.log(`[patch-langchain-reasoning] No changes needed`);
+	console.log(`[patch-langchain-reasoning] No changes needed`);
 }
