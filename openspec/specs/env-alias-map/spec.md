@@ -86,23 +86,23 @@ string.
 - **WHEN** `GH_TOKEN` is set to `true`
 - **THEN** the resolved config holds the string `true`, not the boolean `true`
 
-### Requirement: Explicit config wins over an alias
+### Requirement: The alias wins over derived env vars and explicit config
 
-The system SHALL let an explicit `config.yaml` value take precedence over an alias-resolved
-value, and SHALL record at debug level when an alias is overridden, so the precedence is
-discoverable rather than implicit.
+The alias map SHALL be applied last, after the general env-var resolution pass, so an
+alias-resolved value supersedes both a derived environment variable and an explicit
+`config.yaml` value at the same path. The map is explicit and stated, so it is authoritative.
 
-#### Scenario: An explicit YAML value overrides the alias
+#### Scenario: An alias supersedes a derived env var
 
 - **GIVEN** an alias map naming `GH_TOKEN` as `providers.openai.credentials.apiKey`
-- **WHEN** `config.yaml` already sets that path to a non-empty value and `GH_TOKEN` is set
-- **THEN** the resolved config keeps the YAML value
+- **WHEN** both `GH_TOKEN` and the derived `OPENAI_API_KEY` are set
+- **THEN** the resolved config holds the `GH_TOKEN` value
 
-#### Scenario: The override is logged
+#### Scenario: An alias supersedes an explicit YAML value
 
-- **GIVEN** an alias is overridden by an explicit YAML value
-- **WHEN** the override occurs
-- **THEN** a debug-level record names the variable and the path, and does not name the value
+- **GIVEN** an alias map naming `GH_TOKEN` as `providers.openai.credentials.apiKey`
+- **WHEN** `config.yaml` sets that path and `GH_TOKEN` is also set
+- **THEN** the resolved config holds the `GH_TOKEN` value
 
 ### Requirement: The alias map carries names only
 

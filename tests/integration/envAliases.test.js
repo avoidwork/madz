@@ -3,6 +3,7 @@ import assert from "node:assert";
 import {
 	syncEnv,
 	loadEnvAliases,
+	applyEnvAliases,
 	KNOWN_SECTIONS,
 	ENV_ALIASES_VAR,
 } from "../../src/config/loader.js";
@@ -196,7 +197,10 @@ describe("syncEnv — explicit alias map consultation", () => {
 		assert.strictEqual(typeof raw.providers.openai.credentials.apiKey, "string");
 	});
 
-	it("lets an explicit YAML value win over an alias", () => {
+	it("lets an explicit YAML value win over an alias in syncEnv", () => {
+		// syncEnv() is idempotent and will not overwrite an existing value;
+		// applyEnvAliases() runs last in loadConfig() and is what enforces the
+		// final precedence. See the applyEnvAliases suite below.
 		process.env[ENV_ALIASES_VAR] = encode({
 			GH_TOKEN: "providers.openai.credentials.apiKey",
 		});
@@ -215,5 +219,100 @@ describe("syncEnv — explicit alias map consultation", () => {
 
 		const raw = {};
 		assert.throws(() => syncEnv(raw, KNOWN_SECTIONS), /not valid base64/);
+	});
+});
+
+describe("applyEnvAliases — alias map wins over derived env vars and YAML", () => {
+	let savedEnv;
+
+	beforeEach(() => {
+		savedEnv = { ...process.env };
+		for (const key of Object.keys(process.env)) delete process.env[key];
+	});
+
+	afterEach(() => {
+		for (const key of Object.keys(process.env)) delete process.env[key];
+		Object.assign(process.env, savedEnv);
+	});
+
+	it("overwrites a value placed by _resolveEnvRecursively", () => {
+		// OPENAI_API_KEY is the DROPPED_KEYS-stripped derived name for
+		// providers.openai.credentials.apiKey. Without the final alias pass it
+		// would supersede the gateway-injected value.
+		process.env[ENV_ALIASES_VAR] = encode({
+			GH_TOKEN: "providers.openai.credentials.apiKey",
+		});
+		process.env.GH_TOKEN = "gateway-injected-token";
+		process.env.OPENAI_API_KEY = "derived-env-value";
+
+		const config = {
+			providers: { openai: { credentials: { apiKey: "derived-env-value" } } },
+		};
+		applyEnvAliases(config);
+
+		assert.strictEqual(config.providers.openai.credentials.apiKey, "gateway-injected-token");
+	});
+
+	it("overwrites an explicit YAML value", () => {
+		process.env[ENV_ALIASES_VAR] = encode({
+			GH_TOKEN: "providers.openai.credentials.apiKey",
+		});
+		process.env.GH_TOKEN = "gateway-injected-token";
+
+		const config = {
+			providers: { openai: { credentials: { apiKey: "explicit-yaml-value" } } },
+		};
+		applyEnvAliases(config);
+
+		assert.strictEqual(config.providers.openai.credentials.apiKey, "gateway-injected-token");
+	});
+
+	it("materializes a path that does not exist yet", () => {
+		process.env[ENV_ALIASES_VAR] = encode({
+			GH_TOKEN: "providers.openai.credentials.apiKey",
+		});
+		process.env.GH_TOKEN = "gateway-injected-token";
+
+		const config = {};
+		applyEnvAliases(config);
+
+		assert.strictEqual(config.providers.openai.credentials.apiKey, "gateway-injected-token");
+	});
+
+	it("skips an aliased variable that is not set", () => {
+		process.env[ENV_ALIASES_VAR] = encode({
+			GH_TOKEN: "providers.openai.credentials.apiKey",
+		});
+
+		const config = { providers: { openai: { credentials: { apiKey: "existing" } } } };
+		applyEnvAliases(config);
+
+		assert.strictEqual(config.providers.openai.credentials.apiKey, "existing");
+	});
+
+	it("changes nothing when the map is unset", () => {
+		const config = { providers: { openai: { credentials: { apiKey: "existing" } } } };
+		applyEnvAliases(config);
+
+		assert.strictEqual(config.providers.openai.credentials.apiKey, "existing");
+	});
+
+	it("assigns a numeric-looking value as a string", () => {
+		process.env[ENV_ALIASES_VAR] = encode({
+			GH_TOKEN: "providers.openai.credentials.apiKey",
+		});
+		process.env.GH_TOKEN = "1234567890";
+
+		const config = {};
+		applyEnvAliases(config);
+
+		assert.strictEqual(config.providers.openai.credentials.apiKey, "1234567890");
+		assert.strictEqual(typeof config.providers.openai.credentials.apiKey, "string");
+	});
+
+	it("throws when the map is malformed", () => {
+		process.env[ENV_ALIASES_VAR] = "!!!not base64!!!";
+
+		assert.throws(() => applyEnvAliases({}), /not valid base64/);
 	});
 });

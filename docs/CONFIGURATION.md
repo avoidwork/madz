@@ -289,8 +289,9 @@ export MADZ_ENV_ALIASES=$(printf '%s' '{"GH_TOKEN":"providers.openai.credentials
   fallbacks are skipped for it.
 - **Values are not type-coerced.** An alias-resolved value is assigned as a string, so a
   numeric- or boolean-looking secret stays a string rather than becoming a `Number` or boolean.
-- **Explicit `config.yaml` wins.** An existing non-empty YAML value takes precedence over an
-  alias, and the override is recorded at debug level naming the variable and path.
+- **The alias wins over everything.** The map is applied last, after `_resolveEnvRecursively()`,
+  so an aliased value supersedes both a derived env var (e.g. `OPENAI_API_KEY`) and an explicit
+  `config.yaml` value at the same path. The map is explicit and stated, so it is authoritative.
 - **A malformed map throws.** Invalid base64, non-object JSON, a nested object, an empty key,
   or an empty value each fail config loading with an error naming the variable and the defect.
   The map is never silently ignored.

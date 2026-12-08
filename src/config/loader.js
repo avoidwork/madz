@@ -6,7 +6,6 @@ import { createRequire } from "node:module";
 import { ConfigSchema, _setResolvedConfig } from "./config.js";
 import { applyDotPathMutation } from "./patch.js";
 import { parseValue } from "./parse.js";
-import { logger } from "../shared/logger.js";
 
 const _require = createRequire(import.meta.url);
 import { load, dump } from "js-yaml";
@@ -118,23 +117,6 @@ export function applyDotPath(obj, dotPath, value) {
 		return true;
 	}
 	return false; // Already exists (idempotent)
-}
-
-/**
- * Read the value at a dot-path without creating any intermediate structure.
- * Used to decide whether an explicit config value already occupies a path that
- * an env-var alias would otherwise fill.
- * @param {Object} obj - Target object
- * @param {string} dotPath - Dot-separated path (e.g., "providers.openai.credentials.apiKey")
- * @returns {unknown} The value at the path, or `undefined` if any segment is missing
- */
-function _readDotPath(obj, dotPath) {
-	let current = obj;
-	for (const segment of dotPath.split(".")) {
-		if (current === null || typeof current !== "object") return undefined;
-		current = current[segment];
-	}
-	return current;
 }
 
 /// -- Schema-driven reverse mapping ---
@@ -386,17 +368,10 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 		// its stated dot-path regardless of the prefix allowlist, and every
 		// derivation strategy below is skipped for it. The value is assigned as
 		// a string: parseValue() would coerce a numeric- or boolean-looking
-		// secret into a Number or boolean.
-		const aliasedPath = envAliases[envName];
-		if (aliasedPath !== undefined) {
-			const existing = _readDotPath(raw, aliasedPath);
-			if (existing !== undefined && existing !== null && existing !== "") {
-				// Explicit YAML wins. Log the override so the precedence is
-				// discoverable — naming the variable and path, never the value.
-				logger.debug(`env alias ${envName} overridden by config value at ${aliasedPath}`);
-				continue;
-			}
-			applyDotPath(raw, aliasedPath, envValue);
+		// secret into a Number or boolean. Precedence is enforced by
+		// applyEnvAliases(), which runs last in loadConfig().
+		if (envAliases[envName] !== undefined) {
+			applyDotPath(raw, envAliases[envName], envValue);
 			continue;
 		}
 
@@ -588,6 +563,57 @@ export function loadEnvAliases() {
 		aliases[key] = value;
 	}
 	return aliases;
+}
+
+/**
+ * Apply the explicit env-var alias map to a config object, unconditionally.
+ *
+ * Runs LAST in `loadConfig()`, after `_resolveEnvRecursively()`. That function
+ * re-reads `process.env` for every leaf using the `DROPPED_KEYS`-stripped name,
+ * so a derived variable (e.g. `OPENAI_API_KEY`) would otherwise supersede an
+ * aliased value placed at the same path. The alias map is explicit and stated,
+ * so it wins over both derived env vars and YAML.
+ *
+ * Unlike `applyDotPath()`, this overwrites an existing value rather than
+ * preserving it — that is the point of the final pass. Values are assigned as
+ * strings, bypassing `parseValue()`, so a numeric- or boolean-looking secret is
+ * not coerced. No value is logged at any level.
+ *
+ * @param {Object} config - Config object to mutate in place
+ * @returns {Object} The mutated config (same reference)
+ */
+export function applyEnvAliases(config) {
+	const envAliases = loadEnvAliases();
+	for (const [envName, dotPath] of Object.entries(envAliases)) {
+		const envValue = process.env[envName];
+		if (envValue === undefined || envValue === null) continue;
+		_setDotPath(config, dotPath, envValue);
+	}
+	return config;
+}
+
+/**
+ * Set the value at a dot-path, overwriting any existing value and materializing
+ * intermediate objects along the way. Unlike `applyDotPath()`, this does not
+ * preserve an existing value — it is the write primitive for the final alias
+ * pass, where the alias map is authoritative.
+ * @param {Object} obj - Target object (mutated in place)
+ * @param {string} dotPath - Dot-separated path (e.g., "providers.openai.credentials.apiKey")
+ * @param {unknown} value - The value to set
+ * @returns {boolean} True if the path was written
+ */
+function _setDotPath(obj, dotPath, value) {
+	const segments = dotPath.split(".");
+	const lastKey = segments.pop();
+	let current = obj;
+	for (const segment of segments) {
+		if (current[segment] === null || typeof current[segment] !== "object") {
+			current[segment] = {};
+		}
+		current = current[segment];
+	}
+	current[lastKey] = value;
+	return true;
 }
 
 /**
@@ -835,6 +861,12 @@ export function loadConfig() {
 	// that don't exist in config.yaml.
 	syncEnv(raw, KNOWN_SECTIONS);
 	const resolved = _resolveEnvRecursively(raw, []);
+	// Re-apply the explicit alias map LAST. _resolveEnvRecursively re-reads
+	// process.env for every leaf using the DROPPED_KEYS-stripped name, so a
+	// derived variable (e.g. OPENAI_API_KEY) would otherwise supersede an
+	// aliased value placed at the same path. The alias map is explicit and
+	// stated, so it wins over both derived env vars and YAML.
+	applyEnvAliases(resolved);
 	// Strip null / empty-string values so blank YAML fields (e.g. `endpoint:`,
 	// `apiKey:`) are treated as "not set" rather than failing validation.
 	stripNullValues(resolved);
