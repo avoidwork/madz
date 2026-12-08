@@ -442,14 +442,38 @@ describe("createChatModel RTE late injection credential relaxation", () => {
 		}
 	});
 
-	it("still throws when the flag is unset and apiKey is absent", async () => {
+	it("uses a placeholder apiKey when the flag is unset and apiKey is absent", async () => {
 		const configModule = await import("../../../src/config/config.js");
 		configModule._setResolvedConfig({ rteLateInjection: false });
 		try {
-			assert.throws(
-				() => createChatModel({ model: "gpt-4o", type: "openai", credentials: {} }),
-				/requires credentials.apiKey/,
-			);
+			const model = createChatModel({ model: "gpt-4o", type: "openai", credentials: {} });
+			assert.strictEqual(model.apiKey, "not-needed");
+		} finally {
+			configModule._setResolvedConfig(null);
+		}
+	});
+
+	it("uses a placeholder apiKey when credentials is absent entirely", async () => {
+		const configModule = await import("../../../src/config/config.js");
+		configModule._setResolvedConfig({ rteLateInjection: false });
+		try {
+			const model = createChatModel({ model: "gpt-4o", type: "openai" });
+			assert.strictEqual(model.apiKey, "not-needed");
+		} finally {
+			configModule._setResolvedConfig(null);
+		}
+	});
+
+	it("uses a placeholder apiKey when apiKey is an empty string", async () => {
+		const configModule = await import("../../../src/config/config.js");
+		configModule._setResolvedConfig({ rteLateInjection: false });
+		try {
+			const model = createChatModel({
+				model: "gpt-4o",
+				type: "openai",
+				credentials: { apiKey: "" },
+			});
+			assert.strictEqual(model.apiKey, "not-needed");
 		} finally {
 			configModule._setResolvedConfig(null);
 		}

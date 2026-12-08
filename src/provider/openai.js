@@ -16,8 +16,10 @@ let patchWarned = false;
  * @typedef {Object} ProviderConfig
  * @property {string} base_url - The base URL of the OpenAI-compatible API
  * @property {string} model - The model name (e.g., "gpt-4o", "llama3.1")
- * @property {Object} credentials - Authentication credentials
- * @property {string} credentials.apiKey - The API key for authentication
+ * @property {Object} [credentials] - Authentication credentials
+ * @property {string} [credentials.apiKey] - The API key for authentication.
+ *   Optional: local OpenAI-compatible hosts (vLLM, Ollama) do not require one;
+ *   a non-secret placeholder is used when absent.
  * @property {number} [temperature] - Sampling temperature (0-2)
  * @property {number} [maxTokens] - Maximum output tokens
  * @property {boolean} [streaming] - Enable streaming token output
@@ -94,9 +96,10 @@ export function createChatModel(config, options = {}) {
 			if (isRteLateInjection()) {
 				opts.apiKey = "rte-late-injection";
 			} else {
-				throw new Error(
-					`Provider "${config.type || "openai"}" requires credentials.apiKey to be configured`,
-				);
+				// Local OpenAI-compatible hosts (vLLM, Ollama) do not require an
+				// API key. Pass a non-secret placeholder so the SDK's credential
+				// check passes; local endpoints ignore the Authorization header.
+				opts.apiKey = "not-needed";
 			}
 		} else {
 			opts.apiKey = apiKey;
