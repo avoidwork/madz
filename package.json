@@ -127,7 +127,7 @@
     "piscina": "^5.4.0",
     "pptxgenjs": "^4.0.1",
     "puppeteer": "^26.0.0",
-    "puppeteer-core": "^25.18.1",
+    "puppeteer-core": "^26.0.0",
     "sharp": "^0.35.6",
     "supports-hyperlinks": "^5.0.0",
     "tar": "^7.5.24",
