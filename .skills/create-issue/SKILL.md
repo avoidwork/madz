@@ -23,35 +23,41 @@ If no description was provided, ask the user for one.
 
 ### 2. Categorize
 
-**CRITICAL LABEL RULE:** The only valid GitHub labels are `bug` and `feature`. **Never** use `enhancement`, `improvement`, `refactor`, `docs`, or any other label. This is non-negotiable.
+**CRITICAL LABEL RULE:** The only valid GitHub labels are `bug`, `feature`, `chore`, `docs`, and `test`. **Never** use `enhancement`, `improvement`, `refactor`, or any other label. This is non-negotiable.
 
-Analyze the user's description and determine whether this is a **fix** or a **feat**:
+Analyze the user's description and determine which category it belongs to:
 
-- **fix** — A bug, regression, unexpected behavior, crash, or something that is broken and needs repair.
-- **feat** — A new capability, enhancement, improvement, or something that doesn't exist yet.
+- **bug** — A bug, regression, unexpected behavior, crash, or something that is broken and needs repair.
+- **feature** — A new capability, enhancement, improvement, or something that doesn't exist yet.
+- **chore** — Maintenance, cleanup, or refactoring that doesn't fit the other categories.
+- **docs** — Documentation-only changes.
+- **test** — Test coverage improvements.
 
-**Default to `feat` (→ `feature` label) unless the description is clearly a bug.** If you are even slightly uncertain, it is a feature. There is no third option.
+**Default to `feature` unless the description clearly fits another category.** If you are even slightly uncertain, it is a feature.
 
 **Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to categorize instead of reasoning it out manually. Pass the user's description as state.
 
 ```
-Question: "Is this a fix or a feat?"
+Question: "What category is this issue?"
 Type: choice
-Options: fix, feat
+Options: bug, feature, chore, docs, test
 Criteria:
-  fix  = bug, regression, unexpected behavior, crash, or something broken that needs repair
-  feat = new capability, enhancement, improvement, or something that doesn't exist yet
-Example answer: feat
+  bug     = bug, regression, unexpected behavior, crash, or something broken that needs repair
+  feature = new capability, enhancement, improvement, or something that doesn't exist yet
+  chore   = maintenance, cleanup, or refactoring
+  docs    = documentation-only changes
+  test    = test coverage improvements
+Example answer: feature
 ```
 
-Interpret the returned label directly. Fall back to the default-to-feat rule if no decision tool is available.
+Interpret the returned label directly. Fall back to the default-to-feature rule if no decision tool is available.
 
 **Capture the category and label as variables:**
 
 ```bash
 # Set CATEGORY and LABEL based on the analysis above
-CATEGORY="<fix|feat>"
-LABEL="<bug|feature>"
+CATEGORY="<bug|feature|chore|docs|test>"
+LABEL="<bug|feature|chore|docs|test>"
 ```
 
 ### 2.5. Scope Judgment — Check for bundling
@@ -87,17 +93,20 @@ Example answer: true
 
 ### 3. Synthesize Title
 
-Create a concise, conventional-commit-style title:
+Create a concise, conventional-commit-style title using the category as the prefix:
 
-- **Fix:** `fix: <short description>` — e.g., `fix: crash on empty input`
-- **Feat:** `feat: <short description>` — e.g., `feat: add file upload endpoint`
+- **bug:** `fix: <short description>` — e.g., `fix: crash on empty input`
+- **feature:** `feat: <short description>` — e.g., `feat: add file upload endpoint`
+- **chore:** `chore: <short description>` — e.g., `chore: bump dependency versions`
+- **docs:** `docs: <short description>` — e.g., `docs: update AGENTS.md with new config variables`
+- **test:** `test: <short description>` — e.g., `test: add graph node unit tests for file_processor`
 
 Keep it under 70 characters. Be specific but terse. No trailing punctuation.
 
 **Capture the title in a variable:**
 
 ```bash
-SYNTHESIZED_TITLE="<fix|feat>: <short description>"
+SYNTHESIZED_TITLE="<category>: <short description>"
 ```
 
 ### 4. Synthesize Description
@@ -108,14 +117,15 @@ Read the appropriate template from disk, then populate every section with synthe
 
 **Read the template first** — the skill must load the actual file from `.github/ISSUE_TEMPLATE/` so it stays in sync with whatever is on disk:
 
-- **fix** → first try `.github/ISSUE_TEMPLATE/bug_report.md`, fall back to `.github/ISSUE_TEMPLATE.md`
-- **feat** → first try `.github/ISSUE_TEMPLATE/feature_request.md`, fall back to `.github/ISSUE_TEMPLATE.md`
+- **bug** → first try `.github/ISSUE_TEMPLATE/bug_report.md`, fall back to `.github/ISSUE_TEMPLATE.md`
+- **feature** → first try `.github/ISSUE_TEMPLATE/feature_request.md`, fall back to `.github/ISSUE_TEMPLATE.md`
+- **chore**, **docs**, **test** → first try `.github/ISSUE_TEMPLATE/feature_request.md`, fall back to `.github/ISSUE_TEMPLATE.md`
 
 **Verify template exists before reading**; fall back gracefully:
 
 ```bash
 # Determine which template to use
-if [ "$CATEGORY" = "fix" ]; then
+if [ "$CATEGORY" = "bug" ]; then
   TEMPLATE_PATH=".github/ISSUE_TEMPLATE/bug_report.md"
 else
   TEMPLATE_PATH=".github/ISSUE_TEMPLATE/feature_request.md"
@@ -471,7 +481,7 @@ Print a final summary:
 ```
 Created issue #<ID>: <TITLE>
 URL: <URL>
-Category: <fix|feat>
+Category: <bug|feature|chore|docs|test>
 Audit: <brief note on what was found — e.g., "root cause identified in callHandler.ts:142" or "mapped 3 integration points for proposed feature">
 ```
 
@@ -487,7 +497,7 @@ Audit: <brief note on what was found — e.g., "root cause identified in callHan
 
 - **Issue creation is the hard stop.** The issue must exist on GitHub before any codebase audit. Never search the codebase before creating the issue.
 - **`#` characters in content are link triggers.** GitHub interprets `#` as a link trigger in certain contexts. Omit `#` in inline content (e.g., `line 42` not `line #42`), but preserve valid issue references like `resolves #42`.
-- **Label discipline is strict.** Only `bug` and `feature` labels are valid. Never use `enhancement`, `improvement`, `refactor`, `docs`, or any other label.
+- **Label discipline is strict.** Only `bug`, `feature`, `chore`, `docs`, and `test` labels are valid. Never use `enhancement`, `improvement`, `refactor`, or any other label.
 - **Environment section must be populated.** If the template has an Environment section, always fill it with live machine details — never leave placeholders.
 
 ## Example
