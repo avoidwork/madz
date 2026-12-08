@@ -96,6 +96,7 @@ export const ConfigSchema = z.object({
 	nosql: NosqlConfigSchema.default({}),
 	mcp: McpSchema,
 	poppy: PoppyConfigSchema.default({}),
+	rteLateInjection: z.boolean().default(false),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,
@@ -131,6 +132,17 @@ export function getSubAgentReasoning(agentName) {
 	// falling back to DEFAULT_CONFIG if not yet loaded.
 	const resolved = getResolvedConfig?.() ?? DEFAULT_CONFIG;
 	return resolved.subAgentsReasoning?.[agentName];
+}
+
+/**
+ * Whether the harness is running in RTE late-injection mode, where it must not
+ * enforce required headers or config values for provider authorization and
+ * defers all auth decoration to the runtime environment (RTE).
+ * @returns {boolean} True when `rteLateInjection` is enabled
+ */
+export function isRteLateInjection() {
+	const resolved = getResolvedConfig?.() ?? DEFAULT_CONFIG;
+	return resolved.rteLateInjection === true;
 }
 
 // Module-level reference to the resolved config, set by loader.js after loadConfig()

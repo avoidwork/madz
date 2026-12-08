@@ -176,6 +176,7 @@ providers:
       effort: medium
     temperature: 0.4
     type: openai
+rteLateInjection: false # true = harness does not enforce provider credential requirements; RTE decorates auth on the wire
 sandbox:
   audio:
     maxFileSize: 26214400

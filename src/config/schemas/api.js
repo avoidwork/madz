@@ -20,6 +20,12 @@ export const ApiCredentialSchema = z
 		hosts: z.array(z.string()).default([]),
 	})
 	.superRefine((profile, ctx) => {
+		// Under RTE late injection the harness must not enforce credential
+		// presence: the RTE decorates auth on the wire, so an unset credential
+		// is accepted rather than rejected. The flag is read from the env var
+		// directly because the schema is parsed before the resolved config is
+		// available (and importing config.js here would be circular).
+		if (process.env.RTE_LATE_INJECTION === "true") return;
 		const require = (field) =>
 			ctx.addIssue({ code: "custom", path: [field], message: `${field} is required` });
 		if (profile.type === "bearer" && !profile.tokenEnv) require("tokenEnv");

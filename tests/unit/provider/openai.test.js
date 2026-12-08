@@ -425,3 +425,44 @@ describe("resolveCopilotModel", () => {
 		}
 	});
 });
+
+describe("createChatModel RTE late injection credential relaxation", () => {
+	beforeEach(() => {
+		resetTokenBudget();
+	});
+
+	it("does not throw when the flag is set and apiKey is absent", async () => {
+		const configModule = await import("../../../src/config/config.js");
+		configModule._setResolvedConfig({ rteLateInjection: true });
+		try {
+			const model = createChatModel({ model: "gpt-4o", type: "openai", credentials: {} });
+			assert.strictEqual(model.apiKey, "rte-late-injection");
+		} finally {
+			configModule._setResolvedConfig(null);
+		}
+	});
+
+	it("still throws when the flag is unset and apiKey is absent", async () => {
+		const configModule = await import("../../../src/config/config.js");
+		configModule._setResolvedConfig({ rteLateInjection: false });
+		try {
+			assert.throws(
+				() => createChatModel({ model: "gpt-4o", type: "openai", credentials: {} }),
+				/requires credentials.apiKey/,
+			);
+		} finally {
+			configModule._setResolvedConfig(null);
+		}
+	});
+
+	it("honors the credential when present even with the flag set", async () => {
+		const configModule = await import("../../../src/config/config.js");
+		configModule._setResolvedConfig({ rteLateInjection: true });
+		try {
+			const model = createChatModel({ model: "gpt-4o", type: "openai", credentials: { apiKey: "sk-test" } });
+			assert.strictEqual(model.apiKey, "sk-test");
+		} finally {
+			configModule._setResolvedConfig(null);
+		}
+	});
+});

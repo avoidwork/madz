@@ -7,6 +7,7 @@ import { logger } from "../shared/logger.js";
 import { createCopilotFetch, base } from "./copilotAuth.js";
 import { withLlmCallSpan } from "../telemetry/llmInstrumenter.js";
 import { getSharedTokenBudget } from "./shared.js";
+import { isRteLateInjection } from "../config/config.js";
 
 let patchWarned = false;
 
@@ -86,11 +87,20 @@ export function createChatModel(config, options = {}) {
 	} else {
 		const apiKey = config.credentials?.apiKey;
 		if (!apiKey) {
-			throw new Error(
-				`Provider "${config.type || "openai"}" requires credentials.apiKey to be configured`,
-			);
+			// Under RTE late injection the harness must not enforce credential
+			// presence: the RTE decorates the Authorization header on the wire.
+			// Pass a placeholder so the SDK's credential check passes and the
+			// request goes out bare, mirroring the Copilot placeholder pattern.
+			if (isRteLateInjection()) {
+				opts.apiKey = "rte-late-injection";
+			} else {
+				throw new Error(
+					`Provider "${config.type || "openai"}" requires credentials.apiKey to be configured`,
+				);
+			}
+		} else {
+			opts.apiKey = apiKey;
 		}
-		opts.apiKey = apiKey;
 	}
 
 	// `-1` means unlimited / no cap: omit maxTokens so the model uses its own
