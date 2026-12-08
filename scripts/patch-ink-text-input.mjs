@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- standalone CLI patch script that reports to stdout/stderr */
 /**
  * Patch ink-text-input to swallow ctrl+r, ctrl+t, and ctrl+f.
  *
@@ -19,54 +20,47 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const target = resolve(
-  __dirname,
-  "..",
-  "node_modules",
-  "ink-text-input",
-  "build",
-  "index.js",
-);
+const target = resolve(__dirname, "..", "node_modules", "ink-text-input", "build", "index.js");
 
 let src;
 try {
-  src = readFileSync(target, "utf8");
+	src = readFileSync(target, "utf8");
 } catch {
-  console.error(`[patch-ink-text-input] Cannot read ${target} — skipping`);
-  process.exit(0);
+	console.error(`[patch-ink-text-input] Cannot read ${target} — skipping`);
+	process.exit(0);
 }
 
 const from =
-  "if (key.upArrow ||\n" +
-  "            key.downArrow ||\n" +
-  "            (key.ctrl && input === 'c') ||\n" +
-  "            key.tab ||\n" +
-  "            (key.shift && key.tab)) {\n" +
-  "            return;\n" +
-  "        }";
+	"if (key.upArrow ||\n" +
+	"            key.downArrow ||\n" +
+	"            (key.ctrl && input === 'c') ||\n" +
+	"            key.tab ||\n" +
+	"            (key.shift && key.tab)) {\n" +
+	"            return;\n" +
+	"        }";
 
 const to =
-  "if (key.upArrow ||\n" +
-  "            key.downArrow ||\n" +
-  "            (key.ctrl && input === 'c') ||\n" +
-  "            (key.ctrl && input === 'r') ||\n" +
-  "            (key.ctrl && input === 't') ||\n" +
-  "            (key.ctrl && input === 'f') ||\n" +
-  "            key.tab ||\n" +
-  "            (key.shift && key.tab)) {\n" +
-  "            return;\n" +
-  "        }";
+	"if (key.upArrow ||\n" +
+	"            key.downArrow ||\n" +
+	"            (key.ctrl && input === 'c') ||\n" +
+	"            (key.ctrl && input === 'r') ||\n" +
+	"            (key.ctrl && input === 't') ||\n" +
+	"            (key.ctrl && input === 'f') ||\n" +
+	"            key.tab ||\n" +
+	"            (key.shift && key.tab)) {\n" +
+	"            return;\n" +
+	"        }";
 
 if (src.includes(to)) {
-  console.log(`[patch-ink-text-input] Already patched — skipping`);
-  process.exit(0);
+	console.log(`[patch-ink-text-input] Already patched — skipping`);
+	process.exit(0);
 }
 
 if (!src.includes(from)) {
-  console.error(
-    `[patch-ink-text-input] Cannot find expected source — file may have changed. Skipping.`,
-  );
-  process.exit(0);
+	console.error(
+		`[patch-ink-text-input] Cannot find expected source — file may have changed. Skipping.`,
+	);
+	process.exit(0);
 }
 
 writeFileSync(target, src.replace(from, to), "utf8");

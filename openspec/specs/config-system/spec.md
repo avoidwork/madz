@@ -1,6 +1,8 @@
 ## Purpose
 Defines how the harness loads, validates, and exposes configuration from a single `config.yaml` source of truth, including LLM provider settings.
+
 ## Requirements
+
 ### Requirement: Centralized Configuration File
 The system SHALL load all configuration from a single `config.yaml` file located in the project root directory using YAML parsing.
 
@@ -137,7 +139,6 @@ The system SHALL include the five surfaced keys (`calendar.active`, `providers.f
 - **WHEN** `buildReverseMap(ConfigSchema)` is invoked
 - **THEN** the reverse map contains `SCHEDULES_LOG_PATH` mapped to `schedules.logPath`
 
-
 ### Requirement: Immutable application root field
 The config SHALL include a top-level `appPath` field (string, default `""`) representing the stable application root. The field SHALL be pinned once at bootstrap to the bootstrap-time working directory, normalized to an absolute, existing directory, and SHALL NOT be mutated afterward. It is distinct from `cwd`, which continues to track the live process working directory.
 
@@ -150,3 +151,14 @@ The config SHALL include a top-level `appPath` field (string, default `""`) repr
 - **WHEN** the user switches projects after bootstrap
 - **THEN** `config.appPath` retains its bootstrap-time value
 - **AND** only `config.cwd` changes to reflect the selected project
+
+### Requirement: Config schema declares the rteLateInjection flag
+The system SHALL declare a top-level `rteLateInjection` boolean in `ConfigSchema` defaulting to `false`, and SHALL make it resolvable from the `RTE_LATE_INJECTION` environment variable via the existing env-var resolver, so the key is recognized by `KNOWN_SECTIONS` for `syncEnv`.
+
+#### Scenario: rteLateInjection resolves from environment variable
+- **WHEN** the `RTE_LATE_INJECTION` environment variable is set to `true`
+- **THEN** the resolved config's `rteLateInjection` is `true`
+
+#### Scenario: rteLateInjection defaults to false
+- **WHEN** neither the environment variable nor the config key is set
+- **THEN** the resolved config's `rteLateInjection` is `false`
