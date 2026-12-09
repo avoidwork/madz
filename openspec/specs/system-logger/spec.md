@@ -13,7 +13,7 @@ The project SHALL include `pino` as a production dependency in `package.json`.
 - **THEN** `pino` is resolved and importable via `import pino from "pino"`
 
 ### Requirement: Logger module exports structured logging methods
-The `src/logger.js` module SHALL export `logger` with methods `info`, `warn`, `error`, `debug`, and `fatal`. Each method accepts a message string and an optional structured data object.
+The `src/shared/logger.js` module SHALL export `logger` with methods `info`, `warn`, `error`, `debug`, and `fatal`. Each method accepts a message string and an optional structured data object.
 
 #### Scenario: Info method writes to logger
 - **WHEN** `logger.info("startup")` is called
@@ -134,11 +134,11 @@ All `src/` files SHALL replace `console.log`, `console.warn`, and `console.error
 - **THEN** no `console.error` calls remain; `logger.error` is used instead
 
 #### Scenario: Console removed from scheduler
-- **WHEN** reviewing `src/scheduler/autoSchedule.js`
+- **WHEN** reviewing `src/scheduler/cron.js`
 - **THEN** no `console.warn` calls remain; `logger.warn` is used instead
 
 #### Scenario: Console removed from tools
-- **WHEN** reviewing `src/tools/cron.js`
+- **WHEN** reviewing `src/tools/cron/index.js`
 - **THEN** no `console.warn` calls remain; `logger.warn` is used instead
 
 #### Scenario: Console removed from gc

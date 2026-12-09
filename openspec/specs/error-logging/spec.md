@@ -6,7 +6,7 @@ TBD - created by archiving change replace-sync-fs-calls-and-silent-catches. Upda
 ## Requirements
 
 ### Requirement: All catch blocks log errors
-The system SHALL log all caught errors using the structured `logger` singleton from `src/logger.js`. No bare `catch {}` blocks are permitted per AGENTS.md §1.1. This includes silent catch forms — `catch (_err) { return ...; }` and `.catch(() => {})` — which SHALL either log the error or carry an explicit comment documenting why the swallow is intentional.
+The system SHALL log all caught errors using the structured `logger` singleton from `src/shared/logger.js`. No bare `catch {}` blocks are permitted per AGENTS.md §1.1. This includes silent catch forms — `catch (_err) { return ...; }` and `.catch(() => {})` — which SHALL either log the error or carry an explicit comment documenting why the swallow is intentional.
 
 #### Scenario: Expected failures use debug level
 - **WHEN** a file not found error occurs during skill discovery
