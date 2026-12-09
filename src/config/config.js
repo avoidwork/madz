@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isRteLateInjection as _isRteLateInjection, _setRteLateInjection } from "./rte.js";
 import {
 	ProvidersSchema,
 	SearchConfigSchema,
@@ -139,12 +138,11 @@ export function getSubAgentReasoning(agentName) {
  * Whether the harness is running in RTE late-injection mode, where it must not
  * enforce required headers or config values for provider authorization and
  * defers all auth decoration to the runtime environment (RTE).
- * Delegates to `rte.js` — the single source of truth shared with the schema
- * credential gate — so the gate and the runtime never disagree.
  * @returns {boolean} True when `rteLateInjection` is enabled
  */
 export function isRteLateInjection() {
-	return _isRteLateInjection();
+	const resolved = getResolvedConfig?.() ?? DEFAULT_CONFIG;
+	return resolved.rteLateInjection === true;
 }
 
 // Module-level reference to the resolved config, set by loader.js after loadConfig()
@@ -180,9 +178,6 @@ function normalizeSandboxPaths(config) {
 export function _setResolvedConfig(config) {
 	normalizeSandboxPaths(config);
 	resolvedConfig = config;
-	// Keep the rte.js module value in sync so the schema gate and the runtime
-	// read the same resolved flag (also reset to false when config is null).
-	_setRteLateInjection(config?.rteLateInjection === true);
 }
 
 /**
