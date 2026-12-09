@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { ConfigSchema, _setResolvedConfig } from "./config.js";
+import { _setRteLateInjection } from "./rte.js";
 import { applyDotPathMutation, assignPath } from "./patch.js";
 import { parseValue } from "./parse.js";
 
@@ -889,6 +890,11 @@ export function loadConfig() {
 	// Strip null / empty-string values so blank YAML fields (e.g. `endpoint:`,
 	// `apiKey:`) are treated as "not set" rather than failing validation.
 	stripNullValues(resolved);
+	// Publish the resolved RTE flag before validation so the schema credential
+	// gate (schemas/api.js) sees the value from every source — the
+	// RTE_LATE_INJECTION env var, config.yaml, or MADZ_ENV_ALIAS_MAP — rather
+	// than reading the raw env var itself.
+	_setRteLateInjection(resolved.rteLateInjection === true);
 	const config = validateConfig(resolved);
 	// Capture the original working directory before any chdir happens
 	config.cwd = process.cwd();
