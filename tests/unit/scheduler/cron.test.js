@@ -1602,4 +1602,27 @@ describe("writeEnvCron hardening", () => {
 		assert.deepStrictEqual(result, { written: false, skipped: true });
 		assert.strictEqual(readFileSync(envPath, "utf-8"), "export KEEP='me'\n");
 	});
+
+	it("does not persist variables that look like secrets", async () => {
+		process.env.FOO_TOKEN = "t";
+		process.env.BAR_API_KEY = "k";
+		process.env.BAZ_PASSWORD = "p";
+		try {
+			await writeEnvCron(dir);
+			const content = readFileSync(envPath, "utf-8");
+			assert.ok(content.includes("export __TEST_CRON_OK='yes'"));
+			assert.ok(!content.includes("FOO_TOKEN"));
+			assert.ok(!content.includes("BAR_API_KEY"));
+			assert.ok(!content.includes("BAZ_PASSWORD"));
+		} finally {
+			delete process.env.FOO_TOKEN;
+			delete process.env.BAR_API_KEY;
+			delete process.env.BAZ_PASSWORD;
+		}
+	});
+
+	it("writes .env.cron with mode 0600", async () => {
+		await writeEnvCron(dir);
+		assert.strictEqual(statSync(envPath).mode & 0o777, 0o600);
+	});
 });
