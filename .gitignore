@@ -11,7 +11,9 @@ tmp
 *-archive-output.md
 *-archive-error.md
 review-state-*.md
+!src/memory
 .env
 .env.cron
 memory/tools/webhooks.json
+!tests/unit/memory/
 .DS_Store
