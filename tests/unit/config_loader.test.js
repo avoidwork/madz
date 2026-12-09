@@ -869,6 +869,24 @@ describe("applyEnvAliasMap — env-var alias map application", () => {
 		);
 	});
 
+	it("resolves a record destination to a dynamic key", () => {
+		const map = { INJECTED_MCP_URL: "MCP_<SERVER>_URL" };
+		process.env[ENV_ALIAS_MAP_VAR] = Buffer.from(JSON.stringify(map)).toString("base64");
+		process.env.INJECTED_MCP_URL = "https://mcp.example.com";
+		const config = {};
+		applyEnvAliasMap(config);
+		assert.strictEqual(config.mcp["<server>"].url, "https://mcp.example.com");
+	});
+
+	it("resolves a record sub-path destination", () => {
+		const map = { INJECTED_MCP_HEADERS: "MCP_<SERVER>_HEADERS" };
+		process.env[ENV_ALIAS_MAP_VAR] = Buffer.from(JSON.stringify(map)).toString("base64");
+		process.env.INJECTED_MCP_HEADERS = "bearer-token";
+		const config = {};
+		applyEnvAliasMap(config);
+		assert.strictEqual(config.mcp["<server>"].headers, "bearer-token");
+	});
+
 	it("does not interpolate a resolved value into an error message", () => {
 		const map = { JIRA_CORP_TOKEN: "JIRA_TOKEN" };
 		process.env[ENV_ALIAS_MAP_VAR] = Buffer.from(JSON.stringify(map)).toString("base64");
