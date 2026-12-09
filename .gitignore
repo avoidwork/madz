@@ -2,7 +2,6 @@ downloads
 memory
 node_modules
 projects
-skills
 tmp
 *-feature-goals.md
 *-feature-prompt.md
@@ -12,13 +11,7 @@ tmp
 *-archive-output.md
 *-archive-error.md
 review-state-*.md
-!src/downloads
-!src/memory
-!src/skills
-!src/tools/skills
 .env
 .env.cron
 memory/tools/webhooks.json
-!tests/unit/memory/
-!tests/unit/skills/
 .DS_Store
