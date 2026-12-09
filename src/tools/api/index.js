@@ -155,6 +155,25 @@ function buildAuthHeader(auth) {
 }
 
 /**
+ * Resolve the host-pinning policy for a named credential profile. This is a
+ * policy lookup, not credential resolution: it never reads secrets, so it is
+ * safe to call under RTE late injection.
+ * @param {string} name - Credential profile name
+ * @param {object} policy - Parsed API policy
+ * @returns {{ hosts: string[] }|{ error: string }}
+ */
+export function resolveHostPolicy(name, policy) {
+	const profile = policy.credentials[name];
+	if (!profile) {
+		const known = Object.keys(policy.credentials);
+		return {
+			error: `Unknown credential: ${name}${known.length ? ` (available: ${known.join(", ")})` : ""}`,
+		};
+	}
+	return { hosts: profile.hosts };
+}
+
+/**
  * Resolve a named credential profile from policy and the environment. The secret
  * is read here, server-side, and never appears in tool input or output.
  * @param {string} name - Credential profile name
@@ -163,13 +182,9 @@ function buildAuthHeader(auth) {
  * @returns {{ auth: object, hosts: string[] }|{ error: string }}
  */
 export function resolveCredential(name, policy, env) {
+	const hostPolicy = resolveHostPolicy(name, policy);
+	if (hostPolicy.error) return hostPolicy;
 	const profile = policy.credentials[name];
-	if (!profile) {
-		const known = Object.keys(policy.credentials);
-		return {
-			error: `Unknown credential: ${name}${known.length ? ` (available: ${known.join(", ")})` : ""}`,
-		};
-	}
 	const missing = [profile.tokenEnv, profile.usernameEnv, profile.passwordEnv].filter(
 		(variable) => variable && env[variable] === undefined,
 	);
@@ -745,16 +760,19 @@ export async function apiImpl(input, policy = {}, runtime = {}) {
 
 	let auth;
 	if (credential) {
-		// Under RTE late injection the harness must not enforce credential
-		// resolution: the RTE decorates the Authorization header on the wire,
-		// so the request is sent bare without an auth header.
+		// Host pinning and unknown-credential rejection are policy controls and
+		// run in both modes. Under RTE late injection the harness must not
+		// enforce credential resolution: the RTE decorates the Authorization
+		// header on the wire, so the request is sent bare without an auth header.
+		const hostPolicy = resolveHostPolicy(credential, parsedPolicy);
+		if (hostPolicy.error) return { ok: false, error: hostPolicy.error };
+		const host = new URL(url).hostname;
+		if (hostPolicy.hosts.length > 0 && !hostPolicy.hosts.some((h) => hostMatchesPattern(host, h))) {
+			return { ok: false, error: `Credential ${credential} is not permitted for host ${host}` };
+		}
 		if (!isRteLateInjection()) {
 			const resolved = resolveCredential(credential, parsedPolicy, runtime.env ?? process.env);
 			if (resolved.error) return { ok: false, error: resolved.error };
-			const host = new URL(url).hostname;
-			if (resolved.hosts.length > 0 && !resolved.hosts.some((h) => hostMatchesPattern(host, h))) {
-				return { ok: false, error: `Credential ${credential} is not permitted for host ${host}` };
-			}
 			auth = resolved.auth;
 		}
 	}
