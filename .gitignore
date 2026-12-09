@@ -11,6 +11,7 @@ tmp
 *-archive-output.md
 *-archive-error.md
 review-state-*.md
+!src/downloads
 !src/memory
 .env
 .env.cron
