@@ -574,6 +574,11 @@ async function indexProjects({ createVectorStore, createEmbedder, reindex }) {
  * @returns {Promise<Object|null>}
  */
 async function getCopilotAuthPrompt() {
+	// Under RTE late injection the RTE decorates the Authorization header on
+	// the wire, so the harness must not run the device flow at startup.
+	const { isRteLateInjection } = await import("./src/config/config.js");
+	if (isRteLateInjection()) return null;
+
 	const { getActiveProviderName } = await import("./src/provider/index.js");
 	const activeProvider = config?.providers?.[getActiveProviderName(config)] || {};
 	if (activeProvider.type !== "github-copilot") return null;
@@ -722,4 +727,5 @@ export {
 	loadContext,
 	readMemoryFile,
 	parseArgs,
+	getCopilotAuthPrompt,
 };
