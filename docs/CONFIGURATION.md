@@ -104,6 +104,7 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `<name>.authProvider.callbackPort`  | `3000`                           | Port for the browser flow's callback server; `0` lets the OS assign a free port                                                                             |
 |                 | `<name>.agents`                     | `["orchestrator"]`               | Agent types that receive the server's tools                                                                                                                 |
 | `persistence`   | `mode`                              | `sqlite`                         | Storage backend (`memory`, `sqlite`)                                                                                                                        |
+| `rteLateInjection` | _(top-level)_                   | `false`                          | RTE late-injection mode: the harness sends bare requests and does not enforce provider credential requirements; the RTE decorates auth on the wire. Env var: `RTE_LATE_INJECTION` (see [RTE Late Injection](#rte-late-injection)) |
 | `search`        | `tavily.apiKey`                     | _(empty)_                        | Tavily search API key                                                                                                                                       |
 | `sql`           | `postgres.host`                     | _(empty)_                        | Postgres host                                                                                                                                               |
 |                 | `postgres.port`                     | `5432`                           | Postgres port                                                                                                                                               |
@@ -368,3 +369,37 @@ Example: to remap a runtime-injected `JIRA_CORP_TOKEN` onto the `JIRA_TOKEN` tha
 export MADZ_ENV_ALIAS_MAP="$(printf '%s' '{"JIRA_CORP_TOKEN":"JIRA_TOKEN"}' | base64)"
 export JIRA_CORP_TOKEN="corp-secret"
 ```
+### RTE Late Injection
+
+`rteLateInjection` (env var `RTE_LATE_INJECTION`, default `false`) is an opt-in mode for deployments where a runtime environment (RTE) — a sandbox, sidecar proxy, or service mesh — decorates outgoing requests with credentials on the wire. The harness sends bare requests and stops enforcing credential requirements, so madz can run in an environment where it holds no secrets at all.
+
+```yaml
+rteLateInjection: true
+```
+
+**What the mode disables:**
+
+- **Provider credential enforcement.** The OpenAI provider no longer throws when `credentials.apiKey` is absent; a non-secret placeholder is passed so the SDK's credential check passes and the request goes out bare. Credentials that *are* present are still honored and used.
+- **`api` tool credential resolution.** When a request names a `credential` profile, resolution is skipped and no `Authorization` header is attached — the request is sent bare for the RTE to decorate.
+- **Copilot device flow.** The startup device-code prompt and the 401 re-auth handler are short-circuited; the harness never runs the OAuth device flow.
+- **Schema-level credential checks.** Credential profiles may omit the fields that would otherwise be required (`tokenEnv`, `usernameEnv`, `passwordEnv`) and still pass config validation.
+
+**What the mode does *not* disable:**
+
+- The `api` tool allowlist, rate limiting, redirect re-validation, and max body size all remain enforced.
+- Sandbox path and URL filtering (`src/sandbox/`) is unaffected.
+- **Caveat — credential `hosts` pinning is currently unenforced under this mode.** The `hosts` restriction on a credential profile is checked as part of credential resolution, which late injection skips, so a pinned credential can be sent bare to any host the allowlist permits. This is tracked in [#2316](https://github.com/avoidwork/madz/issues/2316); do not rely on `hosts` pinning while `rteLateInjection` is enabled.
+
+**The RTE must decorate auth on the wire.** Bare requests carry no `Authorization` header. If the RTE does not inject one, the request fails with the provider's own auth error — there is no fallback.
+
+**Worked sandbox example.** Enable the mode and remap whatever the RTE injects onto the env vars madz expects, using the [environment variable alias map](#environment-variable-alias-map):
+
+```bash
+export RTE_LATE_INJECTION=true
+# The RTE injects the provider key as OPENAI_SANDBOX_KEY; madz derives
+# OPENAI_API_KEY for providers.openai.credentials.apiKey.
+export MADZ_ENV_ALIAS_MAP="$(printf '%s' '{"OPENAI_SANDBOX_KEY":"OPENAI_API_KEY"}' | base64)"
+export OPENAI_SANDBOX_KEY="injected-by-the-rte"
+```
+
+With the alias map in place, the RTE-injected value lands where madz reads it, and any credential that *is* resolved is used normally — late injection relaxes the *requirement*, it does not discard what is present.
