@@ -25,10 +25,6 @@ The system SHALL use `node:fs/promises` for all fs operations (`readFile`, `writ
 ### Requirement: No blocking fs in async call chains
 The system SHALL ensure that no file in the async call chain uses blocking fs operations. If a function is called from an async context, all fs operations within it and its transitive callees must be async.
 
-#### Scenario: detectShebang uses async fs
-- **WHEN** `detectShebang()` in `src/sandbox/runner.js` reads a script's first line
-- **THEN** it uses `readFile` and `access` from `node:fs/promises` instead of `readFileSync` and `existsSync`
-
 #### Scenario: discoverSkills uses async fs
 - **WHEN** `discoverSkills()` in `src/skills/discoverer.js` scans skill directories
 - **THEN** it uses `readdir`, `stat`, `readFile`, and `access` from `node:fs/promises` instead of sync equivalents

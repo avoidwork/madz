@@ -75,7 +75,7 @@ The system SHALL inject a silent "You're looping." nudge into the streaming pipe
 
 #### Scenario: Nudge follows existing pattern
 - **WHEN** the loop nudge is injected
-- **THEN** it uses the same message handling pattern as RECURSION_LIMIT_MESSAGE in react.js
+- **THEN** it uses the same message handling pattern as the historical RECURSION_LIMIT_MESSAGE nudge (the original `react.js` implementation no longer exists; the pattern lives on in the stream consumption layer)
 
 ### Requirement: Per-Stream Sampler State
 The system SHALL maintain sentence sampler state per-stream, resetting the sliding window and buffer when a stream ends or is aborted.
@@ -93,19 +93,19 @@ The system SHALL maintain sentence sampler state per-stream, resetting the slidi
 - **THEN** each stream has its own independent sentence detector and sliding window tracker
 
 ### Requirement: Integration with Streaming Pipeline
-The system SHALL integrate the sentence sampler into `callReactAgentStreaming()` in `src/agent/react.js`, hooking into the `on_chat_model_stream` event handler without modifying chunk data.
+The system SHALL integrate the loop detector into the stream consumption layer (`consumeStream()` in `src/stream/consume.js`), which receives chunks from the agent's streaming events and passes them to an injected `loopDetector` (created by `createSegmentLoopDetector()` in `src/stream/loopDetector.js`) without modifying chunk data.
 
 #### Scenario: Sampler intercepts chunks without modification
-- **WHEN** text chunks arrive via on_chat_model_stream events
-- **THEN** the sentence sampler receives the chunks for analysis but does not modify them before passing to the callback
+- **WHEN** text chunks arrive via the agent's streaming events
+- **THEN** the sentence sampler receives the chunks for analysis but does not modify them before passing them to the callback
 
 #### Scenario: Sampler is positioned between chunk processing and callback
-- **WHEN** a streaming event loop processes events
+- **WHEN** `consumeStream()` drains the agent stream
 - **THEN** the sentence sampler sits between the raw chunk processing and the callback invocation
 
 #### Scenario: Stream cleanup resets sampler
 - **WHEN** the streaming loop exits (normal completion, error, or abort)
-- **THEN** the sampler state is cleaned up and no memory leaks occur
+- **THEN** `loopDetector.reset()` is called and the sampler state is cleaned up so no memory leaks occur
 
 ### Requirement: Word Chain Loop Detection
 The system SHALL flag a loop when a word chain of `loopDetection.minChain` (default 3) to `loopDetection.maxChain` (default 8) words recurs more than `loopDetection.threshold` times anywhere in the recent word window. Chains are compared as exact normalized token sequences, so they are found across sentence and paragraph boundaries, not just back-to-back at the tail. This catches a model that keeps rephrasing the same thought in different sentences across multiple paragraphs, where no whole sentence is identical.
