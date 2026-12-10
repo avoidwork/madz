@@ -66,11 +66,7 @@ describe("scanFiles", () => {
 	it("still excludes .git and other excluded dot-directories", async () => {
 		mkdirSync(join(tmpDir, ".venv", "lib"), { recursive: true });
 		writeFileSync(join(tmpDir, ".venv", "lib", "pkg.js"), "vendored");
-		const files = await scanFiles(tmpDir, ["**/*.js"], [
-			"node_modules/**",
-			".git/**",
-			".venv/**",
-		]);
+		const files = await scanFiles(tmpDir, ["**/*.js"], ["node_modules/**", ".git/**", ".venv/**"]);
 		assert.ok(!files.some((f) => f.includes(".venv")), ".venv must stay excluded");
 		assert.ok(!files.some((f) => f.startsWith(".git/")), ".git must stay excluded");
 	});

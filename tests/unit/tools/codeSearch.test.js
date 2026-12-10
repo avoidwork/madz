@@ -402,7 +402,10 @@ describe("searchCode tool", () => {
 		}
 
 		// Fulltext: score is the bm25 rank (lower is better).
-		const fulltext = await searchCodeImpl({ query: "parseConfig", topK: 5, mode: "fulltext" }, opts);
+		const fulltext = await searchCodeImpl(
+			{ query: "parseConfig", topK: 5, mode: "fulltext" },
+			opts,
+		);
 		assert.strictEqual(fulltext.ok, true);
 		for (const r of fulltext.results) {
 			assert.ok(typeof r.score === "number", "fulltext rows must carry a numeric score");
@@ -416,6 +419,9 @@ describe("searchCode tool", () => {
 		const desc = (json.properties?.mode?.description ?? "").toLowerCase();
 		assert.ok(desc.length > 0, "mode description should be present");
 		assert.ok(desc.includes("higher"), "Schema must state that higher is better for the RRF score");
-		assert.ok(desc.includes("lower"), "Schema must state that lower is better for distance and rank");
+		assert.ok(
+			desc.includes("lower"),
+			"Schema must state that lower is better for distance and rank",
+		);
 	});
 });

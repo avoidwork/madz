@@ -97,7 +97,7 @@ export async function chunkContentTokens(filePath, content, options = {}) {
 	// Cumulative token count per line boundary, so a token offset can be mapped
 	// back to a line without re-tokenizing.
 	/** @type {number[]} */
-	const lineEndTokens = new Array(totalLines);
+	const lineEndTokens = Array.from({ length: totalLines });
 	let running = 0;
 	for (let i = 0; i < totalLines; i++) {
 		running += countTokens(tokenizer, lines[i]) + 1; // +1 for the newline

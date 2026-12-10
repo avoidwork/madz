@@ -145,10 +145,18 @@ describe("chunkContentTokens", () => {
 			chunkContentTokens("t.js", "a", { tokenBudget: 0, tokenizer: stubTokenizer }),
 		);
 		await assert.rejects(() =>
-			chunkContentTokens("t.js", "a", { tokenBudget: 10, tokenOverlap: 10, tokenizer: stubTokenizer }),
+			chunkContentTokens("t.js", "a", {
+				tokenBudget: 10,
+				tokenOverlap: 10,
+				tokenizer: stubTokenizer,
+			}),
 		);
 		await assert.rejects(() =>
-			chunkContentTokens("t.js", "a", { tokenBudget: 10, tokenOverlap: -1, tokenizer: stubTokenizer }),
+			chunkContentTokens("t.js", "a", {
+				tokenBudget: 10,
+				tokenOverlap: -1,
+				tokenizer: stubTokenizer,
+			}),
 		);
 	});
 
