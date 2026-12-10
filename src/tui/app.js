@@ -17,7 +17,6 @@ import { createSubagentStore, updateSubagentStore } from "./subagentStore.js";
 import { setProjectCwd } from "../workspace/project.js";
 import { logger } from "../shared/logger.js";
 import { getActiveProviderConfig } from "../provider/index.js";
-import { isRteLateInjection } from "../config/config.js";
 import { useMouseScroll, scaleScrollDelta } from "./useMouseScroll.js";
 import { MouseProvider } from "@ink-tools/ink-mouse";
 import { MouseGate } from "./headerClick.js";
@@ -320,11 +319,9 @@ function App({
 	// Register the 401 re-auth handler. When a Copilot request returns 401, the
 	// interceptor clears the token and calls this, which re-acquires a fresh
 	// device code and re-emits the prompt + poll. Only active when the provider
-	// is Copilot. Under RTE late injection the RTE decorates auth on the wire,
-	// so the device flow is skipped entirely and requests go out bare.
+	// is Copilot.
 	useEffect(() => {
 		if (activeProvider.type !== "github-copilot") return;
-		if (isRteLateInjection()) return;
 		let disposed = false;
 		const myGen = ++authHandlerGenRef.current;
 		import("../provider/copilotAuth.js")
