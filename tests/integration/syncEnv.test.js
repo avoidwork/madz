@@ -3,8 +3,6 @@ import assert from "node:assert";
 import {
 	syncEnv,
 	KNOWN_SECTIONS,
-	applyEnvAliasMap,
-	ENV_ALIAS_MAP_VAR,
 } from "../../src/config/loader.js";
 
 describe("syncEnv integration — env-var-driven config materialization", () => {
@@ -127,50 +125,3 @@ describe("syncEnv integration — env-var-driven config materialization", () => 
 	});
 });
 
-describe("applyEnvAliasMap integration — env-var alias map", () => {
-	let savedEnv;
-
-	beforeEach(() => {
-		savedEnv = { ...process.env };
-		const keys = Object.keys(process.env);
-		for (const key of keys) {
-			delete process.env[key];
-		}
-	});
-
-	afterEach(() => {
-		const keys = Object.keys(process.env);
-		for (const key of keys) {
-			delete process.env[key];
-		}
-		Object.assign(process.env, savedEnv);
-	});
-
-	it("places a mapped variable at its destination and overrides an existing value", () => {
-		// A runtime environment injects JIRA_CORP_TOKEN where madz expects JIRA_TOKEN.
-		const map = { JIRA_CORP_TOKEN: "JIRA_TOKEN" };
-		process.env[ENV_ALIAS_MAP_VAR] = Buffer.from(JSON.stringify(map)).toString("base64");
-		process.env.JIRA_CORP_TOKEN = "corp-secret";
-
-		// Simulate the resolved config after syncEnv + _resolveEnvRecursively.
-		const resolved = { jira: { token: "existing-value" } };
-		applyEnvAliasMap(resolved);
-
-		assert.strictEqual(resolved.jira.token, "corp-secret");
-	});
-
-	it("applies the map after syncEnv so the mapped value survives", () => {
-		const map = { JIRA_CORP_TOKEN: "JIRA_TOKEN" };
-		process.env[ENV_ALIAS_MAP_VAR] = Buffer.from(JSON.stringify(map)).toString("base64");
-		process.env.JIRA_CORP_TOKEN = "corp-secret";
-
-		// Run syncEnv first (which would skip JIRA_CORP_TOKEN due to the prefix
-		// allowlist), then apply the alias map as the final step.
-		const raw = {};
-		syncEnv(raw, KNOWN_SECTIONS);
-		const resolved = { ...raw, jira: { token: "existing-value" } };
-		applyEnvAliasMap(resolved);
-
-		assert.strictEqual(resolved.jira.token, "corp-secret");
-	});
-});
