@@ -127,11 +127,20 @@ describe("indexCode tool", () => {
 
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(result.results.length, 1);
-		assert.deepStrictEqual(result.results[0], { name: "madz", indexed: 2, skipped: 1, errors: 0 });
+		// The result now carries the indexer's full breakdown plus elapsed time.
+		assert.strictEqual(result.results[0].name, "madz");
+		assert.strictEqual(result.results[0].indexed, 2);
+		assert.strictEqual(result.results[0].skipped, 1);
+		assert.strictEqual(result.results[0].errors, 0);
+		assert.strictEqual(result.results[0].removed, 0);
+		assert.strictEqual(result.results[0].skippedByExclude, 0);
+		assert.ok(typeof result.results[0].elapsedMs === "number", "elapsedMs should be reported");
 		assert.ok(dispatched, "pool.run should have been called");
 		assert.strictEqual(dispatched.dbPath, "/tmp/test.db");
 		assert.strictEqual(dispatched.rootDir, "/tmp");
 		assert.strictEqual(dispatched.force, false);
+		assert.strictEqual(dispatched.tokenBudget, 384);
+		assert.strictEqual(dispatched.tokenOverlap, 32);
 	});
 
 	it("resolves relative dbPath and rootDir against config.cwd, not process.cwd()", async () => {
@@ -231,7 +240,68 @@ describe("indexCode tool", () => {
 		assert.strictEqual(result.ok, true);
 		assert.strictEqual(calls.length, 2);
 		assert.strictEqual(result.results.length, 2);
-		assert.deepStrictEqual(result.results[0], { name: "madz", indexed: 1, skipped: 0, errors: 0 });
-		assert.deepStrictEqual(result.results[1], { name: "other", indexed: 1, skipped: 0, errors: 0 });
+		assert.strictEqual(result.results[0].name, "madz");
+		assert.strictEqual(result.results[0].indexed, 1);
+		assert.strictEqual(result.results[1].name, "other");
+		assert.strictEqual(result.results[1].indexed, 1);
+	});
+
+	it("indexes projects concurrently rather than sequentially", async () => {
+		const { indexCodeImpl } = await import("../../../src/tools/code/indexCode.js");
+		let inFlight = 0;
+		let maxInFlight = 0;
+		mock.method(pool, "run", async () => {
+			inFlight++;
+			maxInFlight = Math.max(maxInFlight, inFlight);
+			// Yield so a sequential implementation would never overlap.
+			await new Promise((r) => setTimeout(r, 20));
+			inFlight--;
+			return { indexed: 1, skipped: 0, errors: 0 };
+		});
+
+		await indexCodeImpl(
+			{},
+			{
+				vector: {
+					projects: {
+						a: { dbPath: "/tmp/a.db" },
+						b: { dbPath: "/tmp/b.db" },
+						c: { dbPath: "/tmp/c.db" },
+					},
+				},
+			},
+		);
+
+		assert.ok(
+			maxInFlight > 1,
+			`Expected concurrent pool runs, observed max ${maxInFlight} in flight`,
+		);
+	});
+
+	it("one failing project does not block the others", async () => {
+		const { indexCodeImpl } = await import("../../../src/tools/code/indexCode.js");
+		mock.method(pool, "run", async (task) => {
+			if (task.dbPath === "/tmp/bad.db") throw new Error("boom");
+			return { indexed: 1, skipped: 0, errors: 0 };
+		});
+
+		const result = await indexCodeImpl(
+			{},
+			{
+				vector: {
+					projects: {
+						good: { dbPath: "/tmp/good.db" },
+						bad: { dbPath: "/tmp/bad.db" },
+					},
+				},
+			},
+		);
+
+		assert.strictEqual(result.ok, true);
+		assert.strictEqual(result.results.length, 2);
+		const good = result.results.find((r) => r.name === "good");
+		const bad = result.results.find((r) => r.name === "bad");
+		assert.strictEqual(good.indexed, 1);
+		assert.strictEqual(bad.error, "boom");
 	});
 });

@@ -18,6 +18,10 @@ export const DEFAULT_EXCLUDE = [
 	".worktrees/**",
 	"coverage/**",
 	"dist/**",
+	".venv/**",
+	".cache/**",
+	".next/**",
+	".turbo/**",
 ];
 
 /** Binary file extensions (lowercase, with leading dot). */

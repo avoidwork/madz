@@ -8,6 +8,31 @@ const config = loadConfig();
 const vectorConfig = config.vector || {};
 
 /**
+ * Module-scope embedder cache keyed by provider and API key, mirroring the
+ * pattern in `indexerWorker.js`. Constructing an embedder is cheap, but each
+ * instance holds its own pipeline promise, so reusing one avoids re-warming
+ * the model on every search.
+ * @type {Map<string, object>}
+ */
+const embedderCache = new Map();
+
+/**
+ * Get a memoized embedder for the given provider and key.
+ * @param {string} model - Provider label ("local" or "openai")
+ * @param {string|undefined} apiKey - OpenAI API key
+ * @returns {object} Embedder instance
+ */
+function getEmbedder(model, apiKey) {
+	const cacheKey = `${model}\0${apiKey ?? ""}`;
+	let embedder = embedderCache.get(cacheKey);
+	if (!embedder) {
+		embedder = createEmbedder({ model, openaiApiKey: apiKey });
+		embedderCache.set(cacheKey, embedder);
+	}
+	return embedder;
+}
+
+/**
  * Escape a glob pattern into a safe regular expression source.
  * Only `*` is treated as a wildcard; all other regex metacharacters are
  * escaped so a user-supplied fileFilter cannot throw or match unexpectedly.
@@ -32,6 +57,12 @@ function applyFileFilter(results, fileFilter) {
 
 /**
  * Format raw store results into the tool's public shape.
+ *
+ * Score semantics differ by mode and are documented in the tool schema:
+ * hybrid returns the fused RRF score (higher is better), vector returns the
+ * cosine distance (lower is better), and fulltext returns the bm25 rank
+ * (lower is better).
+ *
  * @param {Array<object>} results - Raw search results from the store
  * @param {string} source - Result source label ("vector", "fulltext", or "hybrid")
  * @returns {Array<object>} Formatted results
@@ -41,7 +72,8 @@ function formatResults(results, source) {
 		let score;
 		if (source === "fulltext") score = r.rank;
 		else if (source === "vector") score = r.distance;
-		else score = r.source === "fulltext" ? r.rank : r.distance;
+		// Hybrid: use the fused RRF score, the only value comparable across rows.
+		else score = r.score;
 
 		return {
 			filePath: r.filePath,
@@ -135,11 +167,7 @@ export async function searchCodeImpl(input, options = {}) {
 
 		// Hybrid mode — run both vector and FTS, merge via RRF
 		if (mode === "hybrid") {
-			// Create embedder
-			const embedder = createEmbedder({
-				model: cfg.model || "local",
-				openaiApiKey: cfg.openaiApiKey || options.openaiApiKey,
-			});
+			const embedder = getEmbedder(cfg.model || "local", cfg.openaiApiKey || options.openaiApiKey);
 
 			// Embed the query
 			let embeddings;
@@ -177,11 +205,7 @@ export async function searchCodeImpl(input, options = {}) {
 		}
 
 		// Default: vector mode (existing behavior)
-		// Create embedder
-		const embedder = createEmbedder({
-			model: cfg.model || "local",
-			openaiApiKey: cfg.openaiApiKey || options.openaiApiKey,
-		});
+		const embedder = getEmbedder(cfg.model || "local", cfg.openaiApiKey || options.openaiApiKey);
 
 		// Embed the query
 		let embeddings;
@@ -251,6 +275,8 @@ export const CodeSearchSchema = z.object({
 		.enum(["vector", "fulltext", "hybrid"])
 		.default("hybrid")
 		.describe(
-			"Search mode: 'vector' (semantic similarity), 'fulltext' (keyword FTS5), or 'hybrid' (both with RRF fusion)",
+			"Search mode: 'vector' (semantic similarity), 'fulltext' (keyword FTS5), or 'hybrid' (both with RRF fusion). " +
+				"Score semantics differ by mode: hybrid returns the fused RRF score (HIGHER is better), " +
+				"vector returns the cosine distance (LOWER is better), fulltext returns the bm25 rank (LOWER is better).",
 		),
 });

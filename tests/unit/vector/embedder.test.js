@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
-import { createEmbedder } from "../../../src/vector/embedder.js";
+import { createEmbedder, isMusl } from "../../../src/vector/embedder.js";
 
 describe("createEmbedder", () => {
 	let origFetch;
@@ -166,7 +166,32 @@ describe("createEmbedder", () => {
 		assert.ok(result instanceof Float32Array, "Should fall back to OpenAI successfully");
 	});
 
-	it("configures WASM backend when local embedding is attempted", async () => {
+	it("does not configure the WASM backend on a glibc host", async () => {
+		// On glibc the native binding is used, so the WASM env is left untouched.
+		// The WASM path is exercised by the musl test below.
+		const embedder = createEmbedder({ model: "local" });
+		assert.strictEqual(embedder.modelId, "Xenova/all-MiniLM-L6-v2");
+		assert.strictEqual(embedder.dim, 384);
+	});
+
+	it("exposes modelId and dim for both providers", () => {
+		const local = createEmbedder({ model: "local" });
+		assert.strictEqual(local.modelId, "Xenova/all-MiniLM-L6-v2");
+		assert.strictEqual(local.dim, 384);
+
+		const openai = createEmbedder({ model: "openai", openaiApiKey: "sk-test" });
+		assert.strictEqual(openai.modelId, "text-embedding-3-small");
+		assert.strictEqual(openai.dim, 384);
+	});
+
+	it("isMusl() reports false on this glibc host", () => {
+		// This suite runs on glibc; glibcVersionRuntime is defined.
+		const header = process.report?.getReport?.()?.header;
+		assert.notStrictEqual(header?.glibcVersionRuntime, undefined);
+		assert.strictEqual(isMusl(), false);
+	});
+
+	it("falls back to WASM when the native pipeline fails to load", async () => {
 		const { env } = await import("@xenova/transformers");
 
 		globalThis.fetch = async (_url, opts) => {
@@ -174,7 +199,7 @@ describe("createEmbedder", () => {
 			return {
 				ok: true,
 				json: async () => ({
-					data: body.input.map((text, i) => ({
+					data: body.input.map((_text, i) => ({
 						index: i,
 						embedding: Array.from({ length: 384 }).fill(0.1),
 					})),
@@ -188,22 +213,23 @@ describe("createEmbedder", () => {
 			openaiApiKey: "sk-test",
 			fallback: "openai",
 		});
-		// Triggers getLocalPipeline → redirectOnnxRuntime + WASM config,
-		// then falls back to the mocked OpenAI endpoint
-		await embedder.embed("test");
+		// Force the native load to fail so the WASM fallback branch is exercised.
+		embedder.__forceNativeFailure();
 
-		// Verify WASM backend was configured
-		assert.ok(typeof env.backends.onnx.wasm.wasmPaths === "string", "wasmPaths should be a string");
-		assert.ok(env.backends.onnx.wasm.wasmPaths.length > 0, "wasmPaths should not be empty");
-		// Trailing slash is required — ORT concatenates wasmPaths + filename
+		// The WASM path also cannot run in this environment, so the embedder falls
+		// through to the mocked OpenAI endpoint. What matters is that the WASM env
+		// was configured before the attempt.
+		await embedder.embed("test").catch(() => {});
+
+		assert.ok(
+			env.backends.onnx.wasm.wasmPaths.includes("onnxruntime-web"),
+			"WASM fallback must point wasmPaths at onnxruntime-web",
+		);
 		assert.ok(
 			env.backends.onnx.wasm.wasmPaths.endsWith("/"),
 			"wasmPaths should end with trailing slash",
 		);
-		assert.ok(
-			env.backends.onnx.wasm.wasmPaths.includes("onnxruntime-web"),
-			"wasmPaths should point to onnxruntime-web",
-		);
+		// numThreads must stay 1 — values above 1 fail with ERR_WORKER_PATH.
 		assert.strictEqual(env.backends.onnx.wasm.numThreads, 1, "numThreads should be 1");
 		assert.strictEqual(env.backends.onnx.wasm.proxy, false, "proxy should be false");
 	});

@@ -27,7 +27,7 @@ describe("syncEnv integration — env-var-driven config materialization", () => 
 		process.env.VECTOR_PROJECTS_MYPROJECT_DB_PATH = "/tmp/test-project/vector.db";
 		process.env.VECTOR_PROJECTS_MYPROJECT_INCLUDE_0 = "src/**/*.js";
 		process.env.VECTOR_PROJECTS_MYPROJECT_INCLUDE_1 = "src/**/*.mjs";
-		process.env.VECTOR_PROJECTS_MYPROJECT_CHUNK_SIZE = "48";
+		process.env.VECTOR_PROJECTS_MYPROJECT_TOKEN_BUDGET = "48";
 
 		const raw = {};
 		syncEnv(raw, KNOWN_SECTIONS);
@@ -38,7 +38,7 @@ describe("syncEnv integration — env-var-driven config materialization", () => 
 		assert.ok(raw.vector.projects.myproject, "vector.projects.myproject should exist");
 		assert.strictEqual(raw.vector.projects.myproject.rootDir, "/tmp/test-project");
 		assert.strictEqual(raw.vector.projects.myproject.dbPath, "/tmp/test-project/vector.db");
-		assert.strictEqual(raw.vector.projects.myproject.chunkSize, 48);
+		assert.strictEqual(raw.vector.projects.myproject.tokenBudget, 48);
 		assert.deepStrictEqual(raw.vector.projects.myproject.include, ["src/**/*.js", "src/**/*.mjs"]);
 	});
 

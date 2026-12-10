@@ -342,4 +342,86 @@ describe("searchCode tool", () => {
 			"source should be present",
 		);
 	});
+
+	it("returns a comparable score in every mode", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const scoreDb = join(tmpDir, "scores.db");
+		const scoreStore = await createVectorStore(scoreDb, { fulltext: true });
+		await scoreStore.init();
+
+		const vec = new Float32Array(384).fill(0.1);
+		scoreStore.insertChunks([
+			{
+				filePath: "both.js",
+				lineStart: 1,
+				lineEnd: 5,
+				content: "parseConfig reads the config file",
+				embedding: vec,
+			},
+			{
+				filePath: "fts-only.js",
+				lineStart: 1,
+				lineEnd: 5,
+				content: "parseConfig parses configuration",
+				embedding: new Float32Array(384).fill(0.9),
+			},
+		]);
+		scoreStore.close();
+
+		const { searchCodeImpl } = await import("../../../src/tools/code/searchCode.js");
+		const opts = {
+			vector: { projects: { test: { dbPath: scoreDb, fulltext: true } }, model: "openai" },
+			openaiApiKey: "test-key",
+		};
+
+		// Hybrid: score is the fused RRF value, monotonically non-increasing.
+		const hybrid = await searchCodeImpl({ query: "parseConfig", topK: 5, mode: "hybrid" }, opts);
+		assert.strictEqual(hybrid.ok, true);
+		for (const r of hybrid.results) {
+			assert.ok(typeof r.score === "number", "hybrid rows must carry a numeric score");
+		}
+		for (let i = 1; i < hybrid.results.length; i++) {
+			assert.ok(
+				hybrid.results[i].score <= hybrid.results[i - 1].score,
+				"hybrid scores must be monotonically non-increasing",
+			);
+		}
+
+		// Vector: score is the cosine distance (lower is better).
+		const vector = await searchCodeImpl({ query: "parseConfig", topK: 5, mode: "vector" }, opts);
+		assert.strictEqual(vector.ok, true);
+		for (const r of vector.results) {
+			assert.ok(typeof r.score === "number", "vector rows must carry a numeric score");
+		}
+		// Ascending: the closest match comes first.
+		for (let i = 1; i < vector.results.length; i++) {
+			assert.ok(
+				vector.results[i].score >= vector.results[i - 1].score,
+				"vector distances must be ascending",
+			);
+		}
+
+		// Fulltext: score is the bm25 rank (lower is better).
+		const fulltext = await searchCodeImpl(
+			{ query: "parseConfig", topK: 5, mode: "fulltext" },
+			opts,
+		);
+		assert.strictEqual(fulltext.ok, true);
+		for (const r of fulltext.results) {
+			assert.ok(typeof r.score === "number", "fulltext rows must carry a numeric score");
+		}
+	});
+
+	it("documents the score direction per mode in the schema", async () => {
+		const { z } = await import("zod");
+		const { CodeSearchSchema } = await import("../../../src/tools/code/searchCode.js");
+		const json = z.toJSONSchema(CodeSearchSchema);
+		const desc = (json.properties?.mode?.description ?? "").toLowerCase();
+		assert.ok(desc.length > 0, "mode description should be present");
+		assert.ok(desc.includes("higher"), "Schema must state that higher is better for the RRF score");
+		assert.ok(
+			desc.includes("lower"),
+			"Schema must state that lower is better for distance and rank",
+		);
+	});
 });

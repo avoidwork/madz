@@ -13,6 +13,8 @@ import { debug, warn } from "./fileFilters.js";
 const OPENAI_MODEL = "text-embedding-3-small";
 const DEFAULT_OPENAI_URL = "https://api.openai.com/v1/embeddings";
 export const EMBEDDING_DIM = 384;
+/** Identifier of the local embedding model. Part of the reindex cache key. */
+export const LOCAL_MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 const OPENAI_BATCH_SIZE = 64;
 const LOCAL_BATCH_SIZE = 16;
 const MAX_CHUNK_CHARS = 8000;
@@ -33,6 +35,23 @@ function getOrtWasmDir() {
 }
 
 let onnxRedirected = false;
+let wasmFallbackLogged = false;
+
+/**
+ * Detect a musl libc host, where the native onnxruntime binding crashes with
+ * ERR_DLOPEN_FAILED. glibc builds expose `glibcVersionRuntime`; musl builds do not.
+ *
+ * @returns {boolean} True when the host C library is not glibc
+ */
+export function isMusl() {
+	try {
+		const header = process.report?.getReport?.()?.header;
+		return header?.glibcVersionRuntime === undefined;
+	} catch {
+		// If the report is unavailable, assume the safer path (WASM).
+		return true;
+	}
+}
 
 /**
  * Redirect the CJS require cache so that `require("onnxruntime-node")`
@@ -84,10 +103,12 @@ function checkDim(vec, source) {
  * @param {"openai"|null} [options.fallback] - Opt-in fallback provider when local fails
  *   (default: none — code is never sent to a remote service unless requested)
  * @param {string} [options.baseURL] - Override OpenAI embeddings endpoint (must be https)
- * @returns {{ embed: (texts: string|string[]) => Promise<Float32Array|Float32Array[]> }}
+ * @returns {{ embed: (texts: string|string[]) => Promise<Float32Array|Float32Array[]>, modelId: string, dim: number }}
  */
 export function createEmbedder(options = {}) {
 	const { model = "local", openaiApiKey, fallback = null, baseURL } = options;
+	/** @type {boolean} Test seam — see __forceNativeFailure. */
+	let forceNativeFailure = false;
 
 	let endpoint = DEFAULT_OPENAI_URL;
 	if (baseURL !== undefined && baseURL !== null) {
@@ -109,16 +130,47 @@ export function createEmbedder(options = {}) {
 	/**
 	 * Load the local transformers.js pipeline lazily; the load promise is
 	 * cached and cleared on failure so a later call can retry.
+	 *
+	 * Backend selection: the native onnxruntime binding is used on glibc hosts.
+	 * On musl — where the native binding crashes with ERR_DLOPEN_FAILED — or when
+	 * the native load throws, the WASM build is used instead and the fallback is
+	 * logged once.
 	 * @returns {Promise<Function>}
 	 */
 	function getLocalPipeline() {
 		pipelinePromise ??= (async () => {
-			redirectOnnxRuntime();
+			if (isMusl()) redirectOnnxRuntime();
 			const { env, pipeline } = await import("@xenova/transformers");
-			env.backends.onnx.wasm.wasmPaths = getOrtWasmDir();
-			env.backends.onnx.wasm.numThreads = 1;
-			env.backends.onnx.wasm.proxy = false;
-			return pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", { quantized: true });
+			if (onnxRedirected) {
+				env.backends.onnx.wasm.wasmPaths = getOrtWasmDir();
+				// numThreads MUST stay 1: values above 1 fail to spawn the threaded
+				// WASM worker on this runtime (ERR_WORKER_PATH — the worker is created
+				// from a blob: URL, which Node rejects). Do not raise it.
+				env.backends.onnx.wasm.numThreads = 1;
+				env.backends.onnx.wasm.proxy = false;
+			}
+			try {
+				if (forceNativeFailure) {
+					throw new Error("simulated native binding failure");
+				}
+				return await pipeline("feature-extraction", LOCAL_MODEL_ID, { quantized: true });
+			} catch (nativeErr) {
+				if (onnxRedirected) throw nativeErr;
+				// Native load failed on a host we expected to support it. Fall back
+				// to WASM once, logging the reason a single time.
+				redirectOnnxRuntime();
+				if (!wasmFallbackLogged) {
+					wasmFallbackLogged = true;
+					warn(
+						`native onnxruntime failed to load (${nativeErr?.message}); falling back to the WASM backend`,
+					);
+				}
+				const { env: env2, pipeline: pipeline2 } = await import("@xenova/transformers");
+				env2.backends.onnx.wasm.wasmPaths = getOrtWasmDir();
+				env2.backends.onnx.wasm.numThreads = 1;
+				env2.backends.onnx.wasm.proxy = false;
+				return pipeline2("feature-extraction", LOCAL_MODEL_ID, { quantized: true });
+			}
 		})().catch((err) => {
 			pipelinePromise = null;
 			debug(`local pipeline load failed: ${err?.message}`);
@@ -256,5 +308,19 @@ export function createEmbedder(options = {}) {
 		return isSingle ? results[0] : results;
 	}
 
-	return { embed };
+	/**
+	 * Test seam: force the next local pipeline load to fail, so the WASM fallback
+	 * path can be exercised without an actual native-binding failure. Not part of
+	 * the public API.
+	 */
+	function __forceNativeFailure() {
+		forceNativeFailure = true;
+	}
+
+	return {
+		embed,
+		modelId: model === "local" ? LOCAL_MODEL_ID : OPENAI_MODEL,
+		dim: EMBEDDING_DIM,
+		__forceNativeFailure,
+	};
 }

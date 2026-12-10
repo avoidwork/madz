@@ -55,8 +55,8 @@ function getEmbedder(model, apiKey, fallback) {
  * @param {string} config.rootDir - Project root directory to scan
  * @param {string[]} [config.include] - Glob patterns for files to include
  * @param {string[]} [config.exclude] - Glob patterns for files to exclude
- * @param {number} [config.chunkSize] - Lines per chunk
- * @param {number} [config.chunkOverlap] - Overlap between chunks
+ * @param {number} [config.tokenBudget] - Maximum tokens per chunk
+ * @param {number} [config.tokenOverlap] - Overlap tokens between chunks
  * @param {number} [config.maxFileSize] - Max file size in bytes
  * @param {boolean} [config.force] - Force re-index all files
  * @param {string} [config.model] - Embedding provider model
@@ -65,7 +65,7 @@ function getEmbedder(model, apiKey, fallback) {
  * @param {boolean} [config.fulltext] - Enable FTS5 full-text search
  * @param {string} [config.ftsTokenize] - FTS5 tokenizer configuration
  * @param {AbortSignal} [config.signal] - Optional abort signal (only usable in-process)
- * @returns {Promise<{indexed: number, skipped: number, errors: number, removed: number, errorDetails: Array<{file: string, message: string}>}>}
+ * @returns {Promise<{indexed: number, skipped: number, errors: number, removed: number, skippedByExclude: number, errorDetails: Array<{file: string, message: string}>}>}
  */
 export default async function indexWorker(config) {
 	const {
@@ -73,8 +73,8 @@ export default async function indexWorker(config) {
 		rootDir,
 		include,
 		exclude,
-		chunkSize,
-		chunkOverlap,
+		tokenBudget,
+		tokenOverlap,
 		maxFileSize,
 		force,
 		model,
@@ -103,10 +103,12 @@ export default async function indexWorker(config) {
 				rootDir: rootDir ?? ".",
 				include: include ?? DEFAULT_INCLUDE,
 				exclude: exclude ?? DEFAULT_EXCLUDE,
-				chunkSize: chunkSize ?? 96,
-				chunkOverlap: chunkOverlap ?? 16,
+				tokenBudget,
+				tokenOverlap,
 				maxFileSize: maxFileSize ?? getDefaultMaxFileSize(),
 				model: embedModel,
+				modelId: embedder.modelId,
+				dim: embedder.dim,
 				force: force ?? false,
 				signal,
 			});

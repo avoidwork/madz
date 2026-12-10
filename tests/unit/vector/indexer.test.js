@@ -51,12 +51,34 @@ describe("scanFiles", () => {
 		assert.strictEqual(files.length, 0);
 	});
 
-	it("skips hidden files and directories", async () => {
-		mkdirSync(join(tmpDir, ".hidden-dir"), { recursive: true });
-		writeFileSync(join(tmpDir, ".hidden-dir", "secret.js"), "hidden");
-		writeFileSync(join(tmpDir, ".hidden.js"), "also hidden");
-		const files = await scanFiles(tmpDir, ["**/*.js"], ["node_modules/**", ".git/**"]);
-		assert.ok(!files.some((f) => f.includes(".hidden")), "Should not include hidden files");
+	it("indexes dot-directories matched by the patterns", async () => {
+		// The blanket dot-skip was removed: traversal is governed by exclude patterns
+		// only, so `.github/instructions/` and similar are indexed when they match.
+		mkdirSync(join(tmpDir, ".github", "instructions"), { recursive: true });
+		writeFileSync(join(tmpDir, ".github", "instructions", "rule.md"), "# rule");
+		const files = await scanFiles(tmpDir, ["**/*.md"], ["node_modules/**", ".git/**"]);
+		assert.ok(
+			files.includes(".github/instructions/rule.md"),
+			"Dot-directory files matching the include pattern must be indexed",
+		);
+	});
+
+	it("still excludes .git and other excluded dot-directories", async () => {
+		mkdirSync(join(tmpDir, ".venv", "lib"), { recursive: true });
+		writeFileSync(join(tmpDir, ".venv", "lib", "pkg.js"), "vendored");
+		const files = await scanFiles(tmpDir, ["**/*.js"], ["node_modules/**", ".git/**", ".venv/**"]);
+		assert.ok(!files.some((f) => f.includes(".venv")), ".venv must stay excluded");
+		assert.ok(!files.some((f) => f.startsWith(".git/")), ".git must stay excluded");
+	});
+
+	it("reports the number of files skipped by exclusion", async () => {
+		mkdirSync(join(tmpDir, "node_modules", "pkg"), { recursive: true });
+		writeFileSync(join(tmpDir, "node_modules", "pkg", "index.js"), "dep");
+		let excluded = -1;
+		await scanFiles(tmpDir, ["**/*.js"], ["node_modules/**"], (n) => {
+			excluded = n;
+		});
+		assert.ok(excluded >= 1, `Expected at least 1 excluded file, got ${excluded}`);
 	});
 
 	it("skips binary extensions", async () => {
@@ -226,5 +248,69 @@ describe("reindex", () => {
 		assert.strictEqual(result.errors, 0);
 		store.close();
 		rmSync(emptyDir, { recursive: true, force: true });
+	});
+
+	it("forces a full reindex when the embedding model identity changes", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const modelDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-model-"));
+		mkdirSync(join(modelDir, "src"), { recursive: true });
+		writeFileSync(join(modelDir, "src", "a.js"), "const a = 1;");
+
+		const store = await createVectorStore(join(modelDir, "vector.db"));
+		await store.init();
+
+		/** Embedder stub returning a fixed 384-dim vector. */
+		const stubEmbedder = (modelId) => ({
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId,
+			dim: 384,
+		});
+
+		const opts = { rootDir: modelDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder("model-A"), opts);
+		assert.strictEqual(first.indexed, 1);
+
+		// Same model: the mtime cache skips the unchanged file.
+		const second = await reindex(store, stubEmbedder("model-A"), opts);
+		assert.strictEqual(second.indexed, 0, "Unchanged model must not force a reindex");
+
+		// Different model, same dimension: the config hash changes, forcing a reindex.
+		const third = await reindex(store, stubEmbedder("model-B"), opts);
+		assert.strictEqual(third.indexed, 1, "A model swap must force a full reindex");
+
+		store.close();
+		rmSync(modelDir, { recursive: true, force: true });
+	});
+
+	it("reports files skipped by exclusion", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { createEmbedder } = await import("../../../src/vector/embedder.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const exclDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-excl-"));
+		mkdirSync(join(exclDir, "src"), { recursive: true });
+		mkdirSync(join(exclDir, "node_modules", "pkg"), { recursive: true });
+		writeFileSync(join(exclDir, "src", "a.js"), "const a = 1;");
+		writeFileSync(join(exclDir, "node_modules", "pkg", "index.js"), "const d = 1;");
+
+		const store = await createVectorStore(join(exclDir, "vector.db"));
+		await store.init();
+		const embedder = createEmbedder({ model: "openai", openaiApiKey: "sk-test" });
+
+		const result = await reindex(store, embedder, {
+			rootDir: exclDir,
+			include: ["**/*.js"],
+			exclude: ["node_modules/**"],
+		});
+
+		assert.ok(
+			result.skippedByExclude >= 1,
+			`Expected at least 1 file skipped by exclusion, got ${result.skippedByExclude}`,
+		);
+		store.close();
+		rmSync(exclDir, { recursive: true, force: true });
 	});
 });

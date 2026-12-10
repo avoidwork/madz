@@ -2,7 +2,8 @@ import { constants as fsConstants } from "node:fs";
 import { open, readdir, realpath, rename, writeFile, readFile, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, relative, sep } from "node:path";
-import { chunkContent } from "./chunker.js";
+import { chunkContentTokens, DEFAULT_TOKEN_BUDGET, DEFAULT_TOKEN_OVERLAP } from "./chunker.js";
+import { LOCAL_MODEL_ID, EMBEDDING_DIM } from "./embedder.js";
 import {
 	DEFAULT_EXCLUDE,
 	DEFAULT_INCLUDE,
@@ -109,15 +110,19 @@ function toPosix(p) {
 
 /**
  * Recursively scan a directory for source files matching include/exclude patterns.
- * Binary and secret-looking files are skipped.
+ * Binary and secret-looking files are skipped. Directory traversal is governed by
+ * the exclude patterns — dot-prefixed directories are NOT skipped unconditionally,
+ * so `.github/instructions/` and similar are indexed when the patterns match.
  *
  * @param {string} rootDir - Root directory to scan
  * @param {string[]} includePatterns - Glob patterns for files to include
  * @param {string[]} excludePatterns - Glob patterns for files to exclude
+ * @param {function} [onExcluded] - Called with the number of files skipped by exclusion
  * @returns {Promise<string[]>} Array of file paths (POSIX separators) relative to rootDir
  */
-async function scanFiles(rootDir, includePatterns, excludePatterns) {
+async function scanFiles(rootDir, includePatterns, excludePatterns, onExcluded) {
 	const files = [];
+	let excluded = 0;
 	const includes = compileAll(includePatterns);
 	const excludes = compileAll(excludePatterns);
 	const isExcluded = (rel) => excludes.some((re) => re.test(rel));
@@ -135,14 +140,18 @@ async function scanFiles(rootDir, includePatterns, excludePatterns) {
 			const fullPath = join(dir, entry.name);
 			const relPath = toPosix(relative(rootDir, fullPath));
 
-			if (entry.name.startsWith(".")) continue;
-
 			if (entry.isDirectory()) {
-				if (isExcluded(relPath + "/")) continue;
+				if (isExcluded(relPath + "/")) {
+					excluded++;
+					continue;
+				}
 				await walk(fullPath);
 			} else if (entry.isFile()) {
 				if (isBinaryPath(entry.name) || isSecretFile(entry.name)) continue;
-				if (isExcluded(relPath)) continue;
+				if (isExcluded(relPath)) {
+					excluded++;
+					continue;
+				}
 				if (includes.some((re) => re.test(relPath))) {
 					files.push(relPath);
 				}
@@ -151,6 +160,7 @@ async function scanFiles(rootDir, includePatterns, excludePatterns) {
 	}
 
 	await walk(rootDir);
+	onExcluded?.(excluded);
 	return files.sort();
 }
 
@@ -190,40 +200,57 @@ async function readConfined(realRoot, fullPath) {
  * @param {object} embedder - Embedder instance (from createEmbedder)
  * @param {object} options - Indexing options
  * @param {string} options.rootDir - Project root directory
- * @param {number} [options.chunkSize=96] - Lines per chunk
- * @param {number} [options.chunkOverlap=16] - Overlap between chunks
+ * @param {number} [options.tokenBudget=384] - Maximum tokens per chunk
+ * @param {number} [options.tokenOverlap=32] - Overlap tokens between chunks
  * @param {number} [options.maxFileSize] - Max file size in bytes (default: `vector.maxFileSize`)
  * @param {string[]} [options.include] - Include patterns
  * @param {string[]} [options.exclude] - Exclude patterns
  * @param {string} [options.model] - Embedding model label (part of the config hash)
+ * @param {string} [options.modelId] - Embedding model identifier (part of the config hash)
+ * @param {number} [options.dim] - Embedding dimension (part of the config hash)
  * @param {boolean} [options.force=false] - Force re-index all files
  * @param {function} [options.onProgress] - Progress callback (current, total, filePath)
  * @param {AbortSignal} [options.signal] - Abort signal
- * @returns {Promise<{indexed: number, skipped: number, errors: number, removed: number, errorDetails: Array<{file: string, message: string}>}>}
+ * @param {Function} [options.tokenizer] - Tokenizer callable (injected for tests)
+ * @returns {Promise<{indexed: number, skipped: number, errors: number, removed: number, skippedByExclude: number, errorDetails: Array<{file: string, message: string}>}>}
  */
 export async function reindex(store, embedder, options) {
 	const {
 		rootDir,
-		chunkSize = 96,
-		chunkOverlap = 16,
+		tokenBudget = DEFAULT_TOKEN_BUDGET,
+		tokenOverlap = DEFAULT_TOKEN_OVERLAP,
 		maxFileSize = getDefaultMaxFileSize(),
 		include = DEFAULT_INCLUDE,
 		exclude = DEFAULT_EXCLUDE,
 		model,
+		modelId = embedder?.modelId ?? LOCAL_MODEL_ID,
+		dim = embedder?.dim ?? EMBEDDING_DIM,
 		force = false,
 		onProgress,
 		signal,
+		tokenizer,
 	} = options;
 
 	if (!rootDir) throw new Error("reindex: rootDir is required");
-	// Validates chunkSize / overlap up front (throws RangeError)
-	chunkContent("", "", chunkSize, chunkOverlap);
 
 	const realRoot = await realpath(rootDir);
 	const dbPath = store.dbPath;
 
+	// The hash includes the embedding model identity, so swapping models (even a
+	// same-dimension one) invalidates the mtime cache and forces a full reindex
+	// rather than silently mixing incompatible vectors.
 	const configHash = createHash("sha256")
-		.update(JSON.stringify({ model: model ?? null, chunkSize, chunkOverlap, include, exclude }))
+		.update(
+			JSON.stringify({
+				model: model ?? null,
+				modelId,
+				dim,
+				tokenBudget,
+				tokenOverlap,
+				include,
+				exclude,
+			}),
+		)
 		.digest("hex");
 
 	let mtimeCache = force ? {} : await loadMtimeCache(dbPath);
@@ -238,10 +265,13 @@ export async function reindex(store, embedder, options) {
 	let indexed = 0;
 	let skipped = 0;
 	let removed = 0;
+	let skippedByExclude = 0;
 	const errorDetails = [];
 
 	try {
-		const files = await scanFiles(realRoot, include, exclude);
+		const files = await scanFiles(realRoot, include, exclude, (count) => {
+			skippedByExclude += count;
+		});
 		const fileSet = new Set(files);
 
 		// Remove files that no longer exist / are no longer matched
@@ -286,7 +316,11 @@ export async function reindex(store, embedder, options) {
 					continue;
 				}
 
-				const chunks = chunkContent(relPath, file.content, chunkSize, chunkOverlap);
+				const chunks = await chunkContentTokens(relPath, file.content, {
+					tokenBudget,
+					tokenOverlap,
+					tokenizer,
+				});
 				if (chunks.length === 0) {
 					skipped++;
 					continue;
@@ -324,7 +358,7 @@ export async function reindex(store, embedder, options) {
 		}
 	}
 
-	return { indexed, skipped, errors: errorDetails.length, removed, errorDetails };
+	return { indexed, skipped, errors: errorDetails.length, removed, skippedByExclude, errorDetails };
 }
 
 export { scanFiles };
