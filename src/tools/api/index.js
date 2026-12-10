@@ -8,7 +8,6 @@ import { pipeline } from "node:stream/promises";
 import { filterUrl, hostMatchesPattern } from "../../sandbox/urlFilter.js";
 import { ApiSchema } from "../../config/schemas/api.js";
 import { loadConfig } from "../../config/loader.js";
-import { isRteLateInjection } from "../../config/config.js";
 import { logger } from "../../shared/logger.js";
 import { validatePath } from "../common.js";
 import { DEFAULT_RATE_LIMIT, createRateLimiter } from "./rateLimiter.js";
@@ -745,18 +744,13 @@ export async function apiImpl(input, policy = {}, runtime = {}) {
 
 	let auth;
 	if (credential) {
-		// Under RTE late injection the harness must not enforce credential
-		// resolution: the RTE decorates the Authorization header on the wire,
-		// so the request is sent bare without an auth header.
-		if (!isRteLateInjection()) {
-			const resolved = resolveCredential(credential, parsedPolicy, runtime.env ?? process.env);
-			if (resolved.error) return { ok: false, error: resolved.error };
-			const host = new URL(url).hostname;
-			if (resolved.hosts.length > 0 && !resolved.hosts.some((h) => hostMatchesPattern(host, h))) {
-				return { ok: false, error: `Credential ${credential} is not permitted for host ${host}` };
-			}
-			auth = resolved.auth;
+		const resolved = resolveCredential(credential, parsedPolicy, runtime.env ?? process.env);
+		if (resolved.error) return { ok: false, error: resolved.error };
+		const host = new URL(url).hostname;
+		if (resolved.hosts.length > 0 && !resolved.hosts.some((h) => hostMatchesPattern(host, h))) {
+			return { ok: false, error: `Credential ${credential} is not permitted for host ${host}` };
 		}
+		auth = resolved.auth;
 	}
 
 	const cwd = loadConfig().cwd || process.cwd();

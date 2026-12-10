@@ -3,8 +3,7 @@ import assert from "node:assert";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeApiRequest as rawMakeApiRequest, apiImpl } from "../../src/tools/api/index.js";
-import { ApiSchema } from "../../src/config/schemas/api.js";
+import { makeApiRequest as rawMakeApiRequest } from "../../src/tools/api/index.js";
 
 // No rate limiting in tests.
 const makeApiRequest = (url, options = {}) => rawMakeApiRequest(url, { rateLimit: 0, ...options });
@@ -167,36 +166,6 @@ describe("api integration tests", () => {
 			assert.strictEqual(result.status, 200);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-});
-
-describe("api RTE late injection integration", () => {
-	it("sends a request without an Authorization header when the flag is enabled", async () => {
-		const configModule = await import("../../src/config/config.js");
-		configModule._setResolvedConfig({ rteLateInjection: true });
-		const policy = ApiSchema.parse({
-			credentials: { github: { type: "bearer", tokenEnv: "GH_TOKEN" } },
-		});
-		let captured;
-		const origFetch = globalThis.fetch;
-		globalThis.fetch = async (_url, init) => {
-			captured = init;
-			return new Response("{}", { status: 200 });
-		};
-		try {
-			const result = await apiImpl(
-				{ url: "https://api.github.com/user", credential: "github" },
-				policy,
-				{ env: {} },
-			);
-			assert.strictEqual(result.ok, true);
-			const headers = captured?.headers;
-			const headerObj = headers instanceof Headers ? headers : new Headers(headers);
-			assert.strictEqual(headerObj.get("Authorization"), null);
-		} finally {
-			configModule._setResolvedConfig(null);
-			globalThis.fetch = origFetch;
 		}
 	});
 });

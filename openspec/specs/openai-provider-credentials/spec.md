@@ -28,7 +28,7 @@ The system SHALL pass an explicitly configured `credentials.apiKey` through to t
 
 ### Requirement: Existing credential paths are preserved
 
-The system SHALL NOT change the credential behavior of the Copilot, Azure, Bedrock, or RTE late-injection paths.
+The system SHALL NOT change the credential behavior of the Copilot or Azure paths.
 
 #### Scenario: RTE late injection
 - **WHEN** RTE late injection is active and apiKey is absent

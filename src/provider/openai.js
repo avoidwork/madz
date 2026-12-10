@@ -7,7 +7,6 @@ import { logger } from "../shared/logger.js";
 import { createCopilotFetch, base } from "./copilotAuth.js";
 import { withLlmCallSpan } from "../telemetry/llmInstrumenter.js";
 import { getSharedTokenBudget } from "./shared.js";
-import { isRteLateInjection } from "../config/config.js";
 
 let patchWarned = false;
 
@@ -89,18 +88,10 @@ export function createChatModel(config, options = {}) {
 	} else {
 		const apiKey = config.credentials?.apiKey;
 		if (!apiKey) {
-			// Under RTE late injection the harness must not enforce credential
-			// presence: the RTE decorates the Authorization header on the wire.
-			// Pass a placeholder so the SDK's credential check passes and the
-			// request goes out bare, mirroring the Copilot placeholder pattern.
-			if (isRteLateInjection()) {
-				opts.apiKey = "rte-late-injection";
-			} else {
-				// Local OpenAI-compatible hosts (vLLM, Ollama) do not require an
-				// API key. Pass a non-secret placeholder so the SDK's credential
-				// check passes; local endpoints ignore the Authorization header.
-				opts.apiKey = "not-needed";
-			}
+			// Local OpenAI-compatible hosts (vLLM, Ollama) do not require an
+			// API key. Pass a non-secret placeholder so the SDK's credential
+			// check passes; local endpoints ignore the Authorization header.
+			opts.apiKey = "not-needed";
 		} else {
 			opts.apiKey = apiKey;
 		}
