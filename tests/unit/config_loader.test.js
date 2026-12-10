@@ -680,4 +680,3 @@ describe("_setResolvedConfig — sandbox path normalization", () => {
 		assert.deepStrictEqual(config.sandbox.paths, ["./", "/tmp"]);
 	});
 });
-

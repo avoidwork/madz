@@ -1,9 +1,6 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import {
-	syncEnv,
-	KNOWN_SECTIONS,
-} from "../../src/config/loader.js";
+import { syncEnv, KNOWN_SECTIONS } from "../../src/config/loader.js";
 
 describe("syncEnv integration — env-var-driven config materialization", () => {
 	let savedEnv;
@@ -124,4 +121,3 @@ describe("syncEnv integration — env-var-driven config materialization", () => 
 		assert.strictEqual(raw.vector.projects.integration.rootDir, "/tmp/int");
 	});
 });
-
