@@ -364,6 +364,35 @@ const MAX_CACHE_SIZE = 500;
 const parseCache = lru(MAX_CACHE_SIZE);
 const STREAMING_CURSOR_RE = new RegExp(STREAMING_CURSOR, "g");
 
+// --- Utility: List-shaped code block normalization ---
+// marked treats content indented 4+ spaces as a code block and preserves
+// blank lines verbatim. When such content is actually a list (every
+// non-blank line is a list item), de-indent it so it parses as a list
+// instead, preventing spurious blank lines between nested items.
+const LIST_ITEM_LINE_RE = /^\s*([*-]|\d+\.)\s/;
+
+/**
+ * De-indent content that marked would parse as a code block but is
+ * actually a list: minimum non-blank-line indentation of 4+ spaces and
+ * every non-blank line matching a list-item pattern. Returns the text
+ * unchanged when it does not qualify (genuine or mixed code blocks).
+ * @param {string} text - Raw markdown text
+ * @returns {string} De-indented text, or the original when not a list block
+ */
+export function deIndentListCodeBlock(text) {
+	const lines = text.split("\n");
+	const nonBlank = lines.filter((l) => l.trim() !== "");
+	if (nonBlank.length === 0) return text;
+	const indents = nonBlank.map((l) => l.match(/^ */)[0].length);
+	const minIndent = Math.min(...indents);
+	if (minIndent < 4) return text;
+	const allListItems = nonBlank.every((l) => LIST_ITEM_LINE_RE.test(l));
+	if (!allListItems) return text;
+	return lines
+		.map((l) => (l.startsWith(" ".repeat(minIndent)) ? l.slice(minIndent) : l))
+		.join("\n");
+}
+
 // --- Public API (preserved) ---
 
 /**
@@ -375,6 +404,9 @@ const STREAMING_CURSOR_RE = new RegExp(STREAMING_CURSOR, "g");
 export function parseMarkdownWithLinks(markdown) {
 	// Untrusted text: drop terminal control characters before parsing.
 	markdown = sanitizeForTerminal(markdown);
+	// Normalize list-shaped code blocks so over-indented nested lists
+	// render as lists instead of preserving verbatim blank lines.
+	markdown = deIndentListCodeBlock(markdown);
 	const cached = parseCache.get(markdown);
 	if (cached !== undefined) {
 		return cached;
