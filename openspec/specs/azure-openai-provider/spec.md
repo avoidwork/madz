@@ -2,9 +2,7 @@
 
 ## Purpose
 TBD - created by archiving change azure-openai-provider. Update Purpose after archive.
-
 ## Requirements
-
 ### Requirement: Azure OpenAI provider configuration
 The system SHALL support an `azure-openai` provider type in the config schema that does not require a static `credentials.apiKey`. The `AzureProviderConfigSchema` SHALL include an `enabled` boolean field defaulting to `true`, a `model` field (the deployment name), an optional `endpoint`, an optional `apiVersion`, `temperature`, `maxTokens`, `contextWindow`, `reasoning`, and `rateLimit`, and SHALL NOT include a `credentials` block.
 
@@ -33,7 +31,7 @@ The system SHALL support an `azure-openai` provider type in the config schema th
 - **THEN** config validation fails with a clear error
 
 ### Requirement: Azure provider factory builds AzureChatOpenAI
-The system SHALL provide a factory that builds an `AzureChatOpenAI` instance for `type: "azure-openai"`, reading `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` (or `AZURE_OPENAI_API_INSTANCE_NAME`), `AZURE_OPENAI_API_DEPLOYMENT_NAME`, and optional `AZURE_OPENAI_API_VERSION` from `process.env`. When RTE late injection is active, the factory SHALL NOT require `AZURE_OPENAI_API_KEY` and SHALL use a non-secret placeholder key so the request is sent bare for the RTE to decorate.
+The system SHALL provide a factory that builds an `AzureChatOpenAI` instance for `type: "azure-openai"`, reading `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` (or `AZURE_OPENAI_API_INSTANCE_NAME`), `AZURE_OPENAI_API_DEPLOYMENT_NAME`, and optional `AZURE_OPENAI_API_VERSION` from `process.env`.
 
 #### Scenario: Factory returns AzureChatOpenAI
 - **WHEN** `createAzureChatModel` is called with a valid `azure-openai` config and the required env vars are set
@@ -52,20 +50,12 @@ The system SHALL provide a factory that builds an `AzureChatOpenAI` instance for
 - **THEN** the factory uses the deployment name as the model
 
 #### Scenario: Missing API key throws a clear error
-- **WHEN** `AZURE_OPENAI_API_KEY` is unset and RTE late injection is not active
+- **WHEN** `AZURE_OPENAI_API_KEY` is unset
 - **THEN** the factory throws an error naming `AZURE_OPENAI_API_KEY`
-
-#### Scenario: Missing API key is tolerated under RTE late injection
-- **WHEN** `AZURE_OPENAI_API_KEY` is unset and RTE late injection is active
-- **THEN** the factory returns an `AzureChatOpenAI` instance using a non-secret placeholder key, and the request is sent bare for the RTE to decorate
-
-#### Scenario: Real API key is honored under RTE late injection
-- **WHEN** `AZURE_OPENAI_API_KEY` is set and RTE late injection is active
-- **THEN** the factory uses the real key rather than the placeholder
 
 #### Scenario: Missing endpoint throws a clear error
 - **WHEN** both `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_INSTANCE_NAME` are unset
-- **THEN** the factory throws an error naming the missing variable, including when RTE late injection is active
+- **THEN** the factory throws an error naming the missing variable
 
 #### Scenario: Missing deployment name throws a clear error
 - **WHEN** `AZURE_OPENAI_API_DEPLOYMENT_NAME` is unset
@@ -115,3 +105,4 @@ The system SHALL validate the `azure-openai` provider config against `AzureProvi
 #### Scenario: Non-https endpoint is rejected
 - **WHEN** an `azure-openai` provider config specifies an `endpoint` with a non-`https` scheme
 - **THEN** the schema rejects it with a validation error
+

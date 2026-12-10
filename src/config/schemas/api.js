@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isRteLateInjection } from "../rte.js";
 
 /**
  * A named credential profile for the `api` tool. Secrets are never stored in
@@ -23,11 +22,10 @@ export const ApiCredentialSchema = z
 	.superRefine((profile, ctx) => {
 		// Under RTE late injection the harness must not enforce credential
 		// presence: the RTE decorates auth on the wire, so an unset credential
-		// is accepted rather than rejected. The flag is read from the resolved
-		// config via `rte.js` (set by loader.js before validation), so the gate
-		// honors the flag from every source — env var, config.yaml, or alias
-		// map — and never disagrees with the runtime `isRteLateInjection()`.
-		if (isRteLateInjection()) return;
+		// is accepted rather than rejected. The flag is read from the env var
+		// directly because the schema is parsed before the resolved config is
+		// available (and importing config.js here would be circular).
+		if (process.env.RTE_LATE_INJECTION === "true") return;
 		const require = (field) =>
 			ctx.addIssue({ code: "custom", path: [field], message: `${field} is required` });
 		if (profile.type === "bearer" && !profile.tokenEnv) require("tokenEnv");

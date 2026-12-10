@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { ConfigSchema, _setResolvedConfig } from "./config.js";
-import { _setRteLateInjection } from "./rte.js";
 import { applyDotPathMutation, assignPath } from "./patch.js";
 import { parseValue } from "./parse.js";
 
@@ -271,163 +270,6 @@ function _pathToEnvName(path) {
 	return filtered.map(_toUpperSnake).join("_");
 }
 
-/// -- env-name → dot-path resolution (shared by syncEnv and applyEnvAliasMap) ---
-
-/**
- * Resolve an environment variable name to a config dot-path.
- *
- * Resolution order:
- * 1. Direct lookup in the schema-driven reverse map.
- * 2. Indexed array env vars (e.g., POPPY_REDIRECT_URIS_0): strip a trailing
- *    numeric segment, look up the base path, append the index.
- * 3. Record patterns: match the env name against `__record__:<envPrefix>`
- *    markers so dynamic record keys (e.g. `MCP_<SERVER>_URL` →
- *    `mcp.<server>.url`) resolve at runtime. Sub-path templates
- *    (`__subpath__:`) and nested record fields (`__record_subpath__:`) are
- *    consulted for the remaining segments.
- * 4. Heuristic derivation from the env name (`_derivePathFromEnvName`),
- *    only when `allowHeuristic` is true.
- *
- * Returns `null` when no strategy resolves the name.
- *
- * @param {string} envName - Environment variable name (e.g., "MCP_DOCS_URL")
- * @param {Map<string, string>} reverseMap - Schema-driven reverse map
- * @param {string[]} knownSections - Top-level config section names
- * @param {boolean} [allowHeuristic=true] - Whether the heuristic fallback may run
- * @returns {string|null} Dot-path or null if resolution failed
- */
-function _resolveEnvNameToDotPath(envName, reverseMap, knownSections, allowHeuristic = true) {
-	// Look up the env var in the reverse map
-	let dotPath = reverseMap.get(envName);
-
-	// Indexed array env vars (e.g., POPPY_REDIRECT_URIS_0): strip a
-	// trailing numeric segment and look up the base path in the reverse
-	// map, then append the index to materialize the array element.
-	if (!dotPath) {
-		const indexedMatch = envName.match(/^(.*)_(\d+)$/);
-		if (indexedMatch) {
-			const basePath = reverseMap.get(indexedMatch[1]);
-			if (basePath) {
-				dotPath = `${basePath}.${indexedMatch[2]}`;
-			}
-		}
-	}
-
-	// Fallback: check record patterns for dynamic key matching
-	if (!dotPath) {
-		// Collect record pattern markers for dynamic key matching.
-		// __record__:<envPrefix> → <dotPrefix> marks a z.record() container.
-		// __subpath__:<envPrefix>:<subEnvName> → <subDotPath> marks sub-paths
-		// within the record's value schema.
-		// __record_subpath__:<envPrefix>:<recordField> → <dotPrefix> marks a
-		// nested record field (e.g. stdio `env`) whose remaining parts form a
-		// flat key rather than a nested path.
-		const recordPatterns = [];
-		const subPathTemplates = new Map();
-		const recordSubPathTemplates = new Map();
-		for (const [key, value] of reverseMap) {
-			if (key.startsWith("__record__:")) {
-				recordPatterns.push({
-					envPrefix: key.slice("__record__:".length),
-					dotPrefix: value,
-				});
-			} else if (key.startsWith("__record_subpath__:")) {
-				// key format: __record_subpath__:<envPrefix>:<recordField>
-				const rest = key.slice("__record_subpath__:".length);
-				const colonIdx = rest.indexOf(":");
-				if (colonIdx > 0) {
-					const envPrefix = rest.slice(0, colonIdx);
-					const recordField = rest.slice(colonIdx + 1).toLowerCase();
-					if (!recordSubPathTemplates.has(envPrefix)) {
-						recordSubPathTemplates.set(envPrefix, new Map());
-					}
-					recordSubPathTemplates.get(envPrefix).set(recordField, value);
-				}
-			} else if (key.startsWith("__subpath__:")) {
-				// key format: __subpath__:<envPrefix>:<subEnvName>
-				const rest = key.slice("__subpath__:".length);
-				const colonIdx = rest.indexOf(":");
-				if (colonIdx > 0) {
-					const envPrefix = rest.slice(0, colonIdx);
-					const subEnvName = rest.slice(colonIdx + 1);
-					if (!subPathTemplates.has(envPrefix)) {
-						subPathTemplates.set(envPrefix, new Map());
-					}
-					subPathTemplates.get(envPrefix).set(subEnvName, value);
-				}
-			}
-		}
-
-		for (const pattern of recordPatterns) {
-			if (envName.startsWith(pattern.envPrefix + "_")) {
-				// Extract the dynamic key and remaining sub-path
-				const suffix = envName.slice(pattern.envPrefix.length + 1);
-				const parts = suffix.split("_");
-
-				// The first part is the dynamic record key
-				const dynamicKey = parts[0].toLowerCase();
-				const restParts = parts.slice(1);
-
-				if (restParts.length === 0) {
-					// Just the record key itself — shouldn't normally happen
-					dotPath = pattern.dotPrefix + "." + dynamicKey;
-				} else {
-					// Try to match the remaining parts against sub-path templates
-					const subEnvName = restParts.join("_");
-					const templates = subPathTemplates.get(pattern.envPrefix);
-					if (templates && templates.has(subEnvName)) {
-						dotPath = pattern.dotPrefix + "." + dynamicKey + "." + templates.get(subEnvName);
-					} else if (templates) {
-						// Indexed array sub-path (e.g. AUTH_PROVIDER_SCOPES_0):
-						// strip a trailing numeric segment and look up the base
-						// template, then append the index to materialize the
-						// array element.
-						const indexedSubMatch = subEnvName.match(/^(.*)_(\d+)$/);
-						if (indexedSubMatch && templates.has(indexedSubMatch[1])) {
-							dotPath =
-								pattern.dotPrefix +
-								"." +
-								dynamicKey +
-								"." +
-								templates.get(indexedSubMatch[1]) +
-								"." +
-								indexedSubMatch[2];
-						}
-					}
-					if (!dotPath) {
-						// Check if the first remaining part is a nested record field
-						// (e.g. stdio `env`). If so, the remaining parts form a flat
-						// key under that field, not a nested path.
-						const recordField = restParts[0].toLowerCase();
-						const recordTemplates = recordSubPathTemplates.get(pattern.envPrefix);
-						if (recordTemplates && recordTemplates.has(recordField)) {
-							const flatKey = restParts.slice(1).join("_");
-							// When the env var names the record field itself with no
-							// trailing segment (e.g. `MCP_FOO_HEADERS`), set the value
-							// at the field directly rather than under an empty key.
-							dotPath = flatKey
-								? pattern.dotPrefix + "." + dynamicKey + "." + recordField + "." + flatKey
-								: pattern.dotPrefix + "." + dynamicKey + "." + recordField;
-						} else {
-							// Fallback: lowercase all remaining segments
-							dotPath =
-								pattern.dotPrefix + "." + dynamicKey + "." + restParts.join(".").toLowerCase();
-						}
-					}
-				}
-				break;
-			}
-		}
-	}
-
-	// Fallback: derive path heuristically
-	if (!dotPath && allowHeuristic) {
-		dotPath = _derivePathFromEnvName(envName, knownSections);
-	}
-
-	return dotPath || null;
-}
-
 /// -- syncEnv: materialize config from environment variables ---
 
 /**
@@ -473,6 +315,49 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 		prefixSet.add(envName.split("_")[0]);
 	}
 
+	// Collect record pattern markers for dynamic key matching.
+	// __record__:<envPrefix> → <dotPrefix> marks a z.record() container.
+	// __subpath__:<envPrefix>:<subEnvName> → <subDotPath> marks sub-paths
+	// within the record's value schema.
+	// __record_subpath__:<envPrefix>:<recordField> → <dotPrefix> marks a
+	// nested record field (e.g. stdio `env`) whose remaining parts form a
+	// flat key rather than a nested path.
+	const recordPatterns = [];
+	const subPathTemplates = new Map();
+	const recordSubPathTemplates = new Map();
+	for (const [key, value] of reverseMap) {
+		if (key.startsWith("__record__:")) {
+			recordPatterns.push({
+				envPrefix: key.slice("__record__:".length),
+				dotPrefix: value,
+			});
+		} else if (key.startsWith("__record_subpath__:")) {
+			// key format: __record_subpath__:<envPrefix>:<recordField>
+			const rest = key.slice("__record_subpath__:".length);
+			const colonIdx = rest.indexOf(":");
+			if (colonIdx > 0) {
+				const envPrefix = rest.slice(0, colonIdx);
+				const recordField = rest.slice(colonIdx + 1).toLowerCase();
+				if (!recordSubPathTemplates.has(envPrefix)) {
+					recordSubPathTemplates.set(envPrefix, new Map());
+				}
+				recordSubPathTemplates.get(envPrefix).set(recordField, value);
+			}
+		} else if (key.startsWith("__subpath__:")) {
+			// key format: __subpath__:<envPrefix>:<subEnvName>
+			const rest = key.slice("__subpath__:".length);
+			const colonIdx = rest.indexOf(":");
+			if (colonIdx > 0) {
+				const envPrefix = rest.slice(0, colonIdx);
+				const subEnvName = rest.slice(colonIdx + 1);
+				if (!subPathTemplates.has(envPrefix)) {
+					subPathTemplates.set(envPrefix, new Map());
+				}
+				subPathTemplates.get(envPrefix).set(subEnvName, value);
+			}
+		}
+	}
+
 	for (const [envName, envValue] of Object.entries(process.env)) {
 		if (envValue === undefined || envValue === null) continue;
 
@@ -480,9 +365,90 @@ export function syncEnv(raw, knownSections = KNOWN_SECTIONS) {
 		const firstSegment = envName.split("_")[0];
 		if (!prefixSet.has(firstSegment)) continue;
 
-		// Resolve the env var to a config dot-path (reverse map, indexed
-		// arrays, record patterns, then heuristic derivation)
-		let dotPath = _resolveEnvNameToDotPath(envName, reverseMap, knownSections);
+		// Look up the env var in the reverse map
+		let dotPath = reverseMap.get(envName);
+
+		// Indexed array env vars (e.g., POPPY_REDIRECT_URIS_0): strip a
+		// trailing numeric segment and look up the base path in the reverse
+		// map, then append the index to materialize the array element.
+		if (!dotPath) {
+			const indexedMatch = envName.match(/^(.*)_(\d+)$/);
+			if (indexedMatch) {
+				const basePath = reverseMap.get(indexedMatch[1]);
+				if (basePath) {
+					dotPath = `${basePath}.${indexedMatch[2]}`;
+				}
+			}
+		}
+
+		// Fallback: check record patterns for dynamic key matching
+		if (!dotPath) {
+			for (const pattern of recordPatterns) {
+				if (envName.startsWith(pattern.envPrefix + "_")) {
+					// Extract the dynamic key and remaining sub-path
+					const suffix = envName.slice(pattern.envPrefix.length + 1);
+					const parts = suffix.split("_");
+
+					// The first part is the dynamic record key
+					const dynamicKey = parts[0].toLowerCase();
+					const restParts = parts.slice(1);
+
+					if (restParts.length === 0) {
+						// Just the record key itself — shouldn't normally happen
+						dotPath = pattern.dotPrefix + "." + dynamicKey;
+					} else {
+						// Try to match the remaining parts against sub-path templates
+						const subEnvName = restParts.join("_");
+						const templates = subPathTemplates.get(pattern.envPrefix);
+						if (templates && templates.has(subEnvName)) {
+							dotPath = pattern.dotPrefix + "." + dynamicKey + "." + templates.get(subEnvName);
+						} else if (templates) {
+							// Indexed array sub-path (e.g. AUTH_PROVIDER_SCOPES_0):
+							// strip a trailing numeric segment and look up the base
+							// template, then append the index to materialize the
+							// array element.
+							const indexedSubMatch = subEnvName.match(/^(.*)_(\d+)$/);
+							if (indexedSubMatch && templates.has(indexedSubMatch[1])) {
+								dotPath =
+									pattern.dotPrefix +
+									"." +
+									dynamicKey +
+									"." +
+									templates.get(indexedSubMatch[1]) +
+									"." +
+									indexedSubMatch[2];
+							}
+						}
+						if (!dotPath) {
+							// Check if the first remaining part is a nested record field
+							// (e.g. stdio `env`). If so, the remaining parts form a flat
+							// key under that field, not a nested path.
+							const recordField = restParts[0].toLowerCase();
+							const recordTemplates = recordSubPathTemplates.get(pattern.envPrefix);
+							if (recordTemplates && recordTemplates.has(recordField)) {
+								const flatKey = restParts.slice(1).join("_");
+								// When the env var names the record field itself with no
+								// trailing segment (e.g. `MCP_FOO_HEADERS`), set the value
+								// at the field directly rather than under an empty key.
+								dotPath = flatKey
+									? pattern.dotPrefix + "." + dynamicKey + "." + recordField + "." + flatKey
+									: pattern.dotPrefix + "." + dynamicKey + "." + recordField;
+							} else {
+								// Fallback: lowercase all remaining segments
+								dotPath =
+									pattern.dotPrefix + "." + dynamicKey + "." + restParts.join(".").toLowerCase();
+							}
+						}
+					}
+					break;
+				}
+			}
+		}
+
+		// Fallback: derive path heuristically
+		if (!dotPath) {
+			dotPath = _derivePathFromEnvName(envName, knownSections);
+		}
 
 		if (!dotPath) continue;
 
@@ -619,13 +585,7 @@ export function applyEnvAliasMap(config) {
 			continue;
 		}
 
-		// Resolve the destination through the same env-name → dot-path
-		// resolution syncEnv uses, so record-typed destinations (e.g.
-		// `MCP_<SERVER>_URL` → `mcp.<server>.url`) resolve as well. The
-		// heuristic fallback is deliberately excluded: the alias map must
-		// only write to destinations the schema actually derives, so a
-		// genuinely invalid destination still throws.
-		const dotPath = _resolveEnvNameToDotPath(destVar, reverseMap, KNOWN_SECTIONS, false);
+		const dotPath = reverseMap.get(destVar);
 		if (!dotPath) {
 			throw new Error(
 				`${ENV_ALIAS_MAP_VAR}: destination "${destVar}" does not resolve to a config path`,
@@ -890,11 +850,6 @@ export function loadConfig() {
 	// Strip null / empty-string values so blank YAML fields (e.g. `endpoint:`,
 	// `apiKey:`) are treated as "not set" rather than failing validation.
 	stripNullValues(resolved);
-	// Publish the resolved RTE flag before validation so the schema credential
-	// gate (schemas/api.js) sees the value from every source — the
-	// RTE_LATE_INJECTION env var, config.yaml, or MADZ_ENV_ALIAS_MAP — rather
-	// than reading the raw env var itself.
-	_setRteLateInjection(resolved.rteLateInjection === true);
 	const config = validateConfig(resolved);
 	// Capture the original working directory before any chdir happens
 	config.cwd = process.cwd();

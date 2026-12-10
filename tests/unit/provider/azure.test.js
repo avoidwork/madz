@@ -2,7 +2,6 @@ import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
 import { createAzureChatModel, resolveAzureEndpoint } from "../../../src/provider/azure.js";
 import { AzureProviderConfigSchema } from "../../../src/config/schemas/providers.js";
-import * as configModule from "../../../src/config/config.js";
 
 const AZURE_ENV_KEYS = [
 	"AZURE_OPENAI_API_KEY",
@@ -20,13 +19,7 @@ function clearAzureEnv() {
 
 function setAzureEnv(overrides = {}) {
 	clearAzureEnv();
-	if ("AZURE_OPENAI_API_KEY" in overrides) {
-		if (overrides.AZURE_OPENAI_API_KEY !== undefined) {
-			process.env.AZURE_OPENAI_API_KEY = overrides.AZURE_OPENAI_API_KEY;
-		}
-	} else {
-		process.env.AZURE_OPENAI_API_KEY = "test-key";
-	}
+	process.env.AZURE_OPENAI_API_KEY = overrides.AZURE_OPENAI_API_KEY ?? "test-key";
 	process.env.AZURE_OPENAI_ENDPOINT =
 		overrides.AZURE_OPENAI_ENDPOINT ?? "https://myresource.openai.azure.com";
 	process.env.AZURE_OPENAI_API_DEPLOYMENT_NAME =
@@ -246,69 +239,5 @@ describe("createAzureChatModel", () => {
 			rateLimit: { maxRetries: 6 },
 		});
 		assert.strictEqual(model.maxTokens, 4096);
-	});
-});
-
-describe("createAzureChatModel RTE late injection credential relaxation", () => {
-	beforeEach(() => clearAzureEnv());
-	afterEach(() => clearAzureEnv());
-
-	it("uses a placeholder apiKey under RTE late injection", () => {
-		setAzureEnv({ AZURE_OPENAI_API_KEY: undefined });
-		configModule._setResolvedConfig({ rteLateInjection: true });
-		try {
-			const model = createAzureChatModel({
-				type: "azure-openai",
-				model: "gpt-4o",
-				temperature: 0.4,
-				maxTokens: -1,
-				rateLimit: { maxRetries: 6 },
-			});
-			assert.strictEqual(model.azureOpenAIApiKey, "rte-late-injection");
-		} finally {
-			configModule._setResolvedConfig(null);
-		}
-	});
-
-	it("throws without a key when the flag is unset", () => {
-		setAzureEnv({ AZURE_OPENAI_API_KEY: undefined });
-		configModule._setResolvedConfig({ rteLateInjection: false });
-		try {
-			assert.throws(
-				() =>
-					createAzureChatModel({
-						type: "azure-openai",
-						model: "gpt-4o",
-						temperature: 0.4,
-						maxTokens: -1,
-						rateLimit: { maxRetries: 6 },
-					}),
-				/AZURE_OPENAI_API_KEY/,
-			);
-		} finally {
-			configModule._setResolvedConfig(null);
-		}
-	});
-
-	it("still throws without an endpoint under late injection", () => {
-		setAzureEnv();
-		delete process.env.AZURE_OPENAI_ENDPOINT;
-		delete process.env.AZURE_OPENAI_API_INSTANCE_NAME;
-		configModule._setResolvedConfig({ rteLateInjection: true });
-		try {
-			assert.throws(
-				() =>
-					createAzureChatModel({
-						type: "azure-openai",
-						model: "gpt-4o",
-						temperature: 0.4,
-						maxTokens: -1,
-						rateLimit: { maxRetries: 6 },
-					}),
-				/AZURE_OPENAI_ENDPOINT|AZURE_OPENAI_API_INSTANCE_NAME/,
-			);
-		} finally {
-			configModule._setResolvedConfig(null);
-		}
 	});
 });

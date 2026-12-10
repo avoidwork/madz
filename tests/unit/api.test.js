@@ -963,62 +963,6 @@ describe("api tool RTE late injection credential bypass", () => {
 		}
 	});
 
-	it("enforces credential host pinning when the flag is set", async () => {
-		const configModule = await import("../../src/config/config.js");
-		configModule._setResolvedConfig({ rteLateInjection: true });
-		try {
-			const { fetch, calls } = stub([res()]);
-			const runtime = { env: {}, fetch, sleep: noSleep };
-			const ok = await apiImpl(
-				{ url: "https://evil.example.net/user", credential: "github" },
-				policy,
-				runtime,
-			);
-			assert.strictEqual(ok.ok, false);
-			assert.match(ok.error, /not permitted for host evil.example.net/);
-			assert.strictEqual(calls.length, 0);
-		} finally {
-			configModule._setResolvedConfig(null);
-		}
-	});
-
-	it("allows a pinned host when the flag is set", async () => {
-		const configModule = await import("../../src/config/config.js");
-		configModule._setResolvedConfig({ rteLateInjection: true });
-		try {
-			const { fetch, calls } = stub([res()]);
-			const runtime = { env: {}, fetch, sleep: noSleep };
-			const ok = await apiImpl(
-				{ url: "https://api.github.com/user", credential: "github" },
-				policy,
-				runtime,
-			);
-			assert.strictEqual(ok.ok, true);
-			assert.strictEqual(calls[0].options.headers.Authorization, undefined);
-		} finally {
-			configModule._setResolvedConfig(null);
-		}
-	});
-
-	it("rejects an unknown credential when the flag is set", async () => {
-		const configModule = await import("../../src/config/config.js");
-		configModule._setResolvedConfig({ rteLateInjection: true });
-		try {
-			const { fetch, calls } = stub([res()]);
-			const runtime = { env: {}, fetch, sleep: noSleep };
-			const ok = await apiImpl(
-				{ url: "https://api.github.com/user", credential: "nope" },
-				policy,
-				runtime,
-			);
-			assert.strictEqual(ok.ok, false);
-			assert.match(ok.error, /Unknown credential: nope/);
-			assert.strictEqual(calls.length, 0);
-		} finally {
-			configModule._setResolvedConfig(null);
-		}
-	});
-
 	it("still resolves the credential when the flag is unset", async () => {
 		const configModule = await import("../../src/config/config.js");
 		configModule._setResolvedConfig({ rteLateInjection: false });

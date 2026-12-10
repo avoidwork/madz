@@ -1,6 +1,5 @@
 import { AzureChatOpenAI } from "@langchain/openai";
 import { getSharedTokenBudget } from "./shared.js";
-import { isRteLateInjection } from "../config/config.js";
 
 /**
  * Configuration for creating an Azure OpenAI chat model.
@@ -75,23 +74,15 @@ export function resolveAzureEndpoint() {
  * @returns {AzureChatOpenAI} A configured AzureChatOpenAI instance
  */
 export function createAzureChatModel(config) {
-	let apiKey = process.env.AZURE_OPENAI_API_KEY;
+	const apiKey = process.env.AZURE_OPENAI_API_KEY;
 	const endpoint = resolveAzureEndpoint();
 	const deploymentName = process.env.AZURE_OPENAI_API_DEPLOYMENT_NAME || config.model;
 	const apiVersion = process.env.AZURE_OPENAI_API_VERSION || config.apiVersion;
 
 	if (!apiKey) {
-		// Under RTE late injection the harness must not enforce credential
-		// presence: the RTE decorates the Authorization header on the wire.
-		// Pass a non-secret placeholder so the SDK's credential check passes
-		// and the request goes out bare, mirroring the OpenAI placeholder path.
-		if (isRteLateInjection()) {
-			apiKey = "rte-late-injection";
-		} else {
-			throw new Error(
-				"Azure OpenAI provider requires AZURE_OPENAI_API_KEY to be set in the environment",
-			);
-		}
+		throw new Error(
+			"Azure OpenAI provider requires AZURE_OPENAI_API_KEY to be set in the environment",
+		);
 	}
 	if (!endpoint) {
 		throw new Error(

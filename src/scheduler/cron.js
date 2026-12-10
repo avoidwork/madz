@@ -1,5 +1,5 @@
 import { exec } from "node:child_process";
-import { chmod, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { logger } from "../shared/logger.js";
 import { isValidCron, isValidName, validateCommand } from "./validate.js";
@@ -19,10 +19,6 @@ const REFLECTION_JOB = {
 
 const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SAFE_SHELL_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
-// Env var names that look like secrets (suffix match, case-insensitive). Variables
-// matching this pattern are never persisted to .env.cron — injected credentials must
-// not outlive the session on durable disk. Mirrored in docker-entrypoint.sh.
-const SECRET_ENV_SUFFIX = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|PASSWD)$/i;
 
 /** @type {string|undefined} */
 let _logPath = undefined;
@@ -59,12 +55,10 @@ function shellQuote(value) {
 }
 
 /**
- * Write the .env.cron file with the environment variables from process.env, excluding
- * variables whose names look like secrets (see SECRET_ENV_SUFFIX).
+ * Write the .env.cron file with all environment variables from process.env.
  * Called on startup so cron jobs can source it for required variables.
- * Idempotent and atomic (temp file + rename); the file is created with mode 0600
- * regardless of umask. Variables whose names are not valid shell identifiers or match
- * the secret pattern are skipped. When the process was itself started by a cron job
+ * Idempotent and atomic (temp file + rename). Variables whose names are not valid
+ * shell identifiers are skipped. When the process was itself started by a cron job
  * (MADZ_CRON=1) the file is left untouched, because cron's minimal environment would
  * otherwise overwrite the full one.
  * @param {string} cwd - The current working directory path
@@ -85,10 +79,6 @@ export async function writeEnvCron(cwd) {
 			logger.debug(`[cron] Skipping env var with invalid name: ${JSON.stringify(key)}`);
 			continue;
 		}
-		if (SECRET_ENV_SUFFIX.test(key)) {
-			logger.debug(`[cron] Skipping secret-looking env var: ${JSON.stringify(key)}`);
-			continue;
-		}
 		// Escape single quotes and wrap in single quotes for shell safety
 		lines.push(`export ${key}='${value.replace(/'/g, "'\\''")}'`);
 	}
@@ -99,9 +89,7 @@ export async function writeEnvCron(cwd) {
 
 	const tmpPath = join(cwd, `.env.cron.${process.pid}.tmp`);
 	try {
-		await writeFile(tmpPath, lines.join("\n") + "\n", { mode: 0o600 });
-		// Explicit chmod defeats umask widening of the mode passed to writeFile
-		await chmod(tmpPath, 0o600);
+		await writeFile(tmpPath, lines.join("\n") + "\n");
 		await rename(tmpPath, envPath);
 		logger.debug(`[cron] Wrote .env.cron with ${lines.length} variables`);
 		return { written: true };

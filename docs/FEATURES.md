@@ -369,8 +369,6 @@ Filesystem and network access for built-in tools is constrained by `src/sandbox/
 
 Skills themselves are `SKILL.md` instruction files interpreted by the agent — they are not spawned into a separate process. There is no per-skill time limit, memory cap, or env-var filter; the container boundary is the isolation boundary. See [THREAT_MODEL.md](docs/THREAT_MODEL.md) for the honest boundary description.
 
-For deployments where a runtime environment decorates auth on the wire instead of the harness holding credentials, see [RTE Late Injection](CONFIGURATION.md#rte-late-injection) in the configuration guide — that mode relaxes credential enforcement and its security boundary is documented there.
-
 ### Telemetry
 
 Optional `@opentelemetry/sdk-node` integration. Configurable exporter (console, OTLP HTTP, OTLP gRPC) and probability sampling.
