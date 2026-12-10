@@ -73,6 +73,9 @@ export const code = tool(codeImpl, {
 		"Search and index project source code via a sqlite-vec vector store. " +
 		"Use action 'search' to find code by meaning (hybrid vector + keyword, full-text, or vector similarity), " +
 		"or action 'index' to build or refresh the index for a project. " +
-		"Both actions operate on the same per-project vector store; index before search.",
+		"Both actions operate on the same per-project vector store; index before search. " +
+		"Score semantics differ by mode: hybrid returns the fused RRF score (higher is better), " +
+		"vector returns cosine distance (lower is better), fulltext returns the bm25 rank (lower is better). " +
+		"See docs/VECTOR_SEARCH.md for the full subsystem reference.",
 	schema: CodeToolSchema,
 });

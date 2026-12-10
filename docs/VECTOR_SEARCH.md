@@ -45,12 +45,16 @@ graph TD
 
 ### `src/vector/chunker.js`
 
-Splits source files into fixed-size line blocks with configurable overlap. Avoids AST complexity — no parser dependency.
+Splits source files into chunks bounded by a **token** budget, not a line count. Chunking by lines produced chunks roughly twice the embedding model's context window, so the tail of every large chunk was silently truncated before embedding.
 
-- **Default chunk size:** 96 lines
-- **Default overlap:** 16 lines
+- **Default token budget:** 384 tokens (the model's `model_max_length` is 512; 384 leaves headroom)
+- **Default overlap:** 32 tokens, positioned at the *front* of the next chunk's window so it survives the context limit
+- Token offsets are mapped back to source line numbers, so `lineStart`/`lineEnd` select exactly the embedded text
+- A chunk that would exceed the budget is **split**, never truncated
+- Chunks whose content is empty after trimming are not emitted
 - Skips binary files via extension allowlist and null-byte detection
 - Returns chunks with `filePath`, `lineStart`, `lineEnd`, `content`
+- The tokenizer is loaded from `@xenova/transformers`; if it cannot load, chunking **fails loudly** rather than falling back to line-based splitting, which would reintroduce silent truncation
 
 ### `src/vector/embedder.js`
 
@@ -60,6 +64,12 @@ Generates 384-dimensional embeddings for code chunks. Two backends:
 | ----------------- | --------------- | ------------------------- | ------------------------------------------------------ |
 | `local` (default) | transformers.js | `Xenova/all-MiniLM-L6-v2` | Model downloaded on first use (~23 MB), cached locally |
 | `openai`          | OpenAI API      | `text-embedding-3-small`  | `OPENAI_API_KEY` env var                               |
+
+**ONNX backend selection.** The native `onnxruntime-node` binding is used on glibc hosts. The WASM build (`onnxruntime-web`) is used only on musl — where the native binding crashes with `ERR_DLOPEN_FAILED` — or when the native load throws. The fallback is logged once, not per batch.
+
+`numThreads` stays at **1** on the WASM path. Values above 1 fail to spawn the threaded WASM worker on this runtime (`ERR_WORKER_PATH` — the worker is created from a `blob:` URL, which Node rejects). Do not raise it.
+
+The embedder exposes `modelId` and `dim`, which feed the reindex cache key (see below).
 
 The local pipeline loads lazily on first embed call and falls back gracefully if unavailable.
 
@@ -103,19 +113,27 @@ Uses WAL journal mode for concurrent read performance. Supports incremental upse
 
 Orchestrates the full indexing pipeline:
 
-1. **Scan** — Recursively walks the project directory, matching include/exclude glob patterns
-2. **Filter** — Skips binary files, hidden files, files exceeding `maxFileSize` (default 500 KB)
+1. **Scan** — Recursively walks the project directory, matching include/exclude glob patterns. Dot-prefixed directories are **not** skipped unconditionally; traversal is governed solely by the exclude patterns, so `.github/instructions/` and similar are indexed when the patterns match.
+2. **Filter** — Skips binary files, secret-looking files, and files exceeding `maxFileSize` (default 500 KB)
 3. **Mtime check** — Compares file modification times against a persisted cache (`<dbName>-mtimes.json`) to skip unchanged files
-4. **Chunk** — Splits each file into overlapping line blocks
+4. **Chunk** — Splits each file into token-bounded chunks with front-of-window overlap
 5. **Embed** — Generates embeddings for all chunks in a file (batched)
 6. **Store** — Removes old chunks for the file, inserts new ones in a transaction
 7. **Cache** — Updates the mtime cache
 
 **Incremental indexing:** Only processes files whose mtime has changed since the last index. Pass `--force` to re-index everything.
 
+**Cache key:** The mtime cache is gated by a `configHash` covering the embedding model label, the **model identifier**, the **embedding dimension**, the token budget and overlap, and the include/exclude patterns. Changing any of these — including swapping to a different model of the same dimension — invalidates the cache and forces a full reindex, rather than silently mixing vectors from incompatible spaces.
+
+**Result:** `{ indexed, skipped, errors, removed, skippedByExclude, errorDetails }`.
+
 ### `src/tools/code/code.js`
 
-The `code` tool unifies indexing and search behind a single `action` discriminator. Both actions operate on the same per-project sqlite-vec store. `action: "index"` dispatches indexing to a Piscina worker pool (the **primary** indexing path — invoked by the agent, not a CLI arg), iterating over one or all configured projects so the work stays off the main event loop. `action: "search"` queries the store.
+The `code` tool unifies indexing and search behind a single `action` discriminator. Both actions operate on the same per-project sqlite-vec store. `action: "index"` dispatches indexing to a Piscina worker pool (the **primary** indexing path — invoked by the agent, not a CLI arg), indexing one or all configured projects **concurrently** so the work stays off the main event loop. `action: "search"` queries the store.
+
+See [`docs/VECTOR_SEARCH.md`](./VECTOR_SEARCH.md) for the full subsystem reference: chunking, backend selection, cache invalidation, score semantics, and storage layout.
+
+**Index results** carry the full per-project breakdown — `{ name, indexed, skipped, errors, removed, skippedByExclude, elapsedMs }` — so a long run reports what it did and where its coverage stopped.
 
 ```mermaid
 graph TD
@@ -174,8 +192,8 @@ vector:
     madz:
       rootDir: . # Root directory to scan
       dbPath: memory/vectorSearch/madz.db
-      chunkSize: 96 # Lines per chunk
-      chunkOverlap: 16 # Overlap between consecutive chunks
+      tokenBudget: 384 # Max tokens per chunk (model limit is 512)
+      tokenOverlap: 32 # Overlap tokens, kept inside the embedded window
       maxFileSize: 524288 # Max file size in bytes (500 KB)
       include:
         - "src/**/*.js"
@@ -185,9 +203,15 @@ vector:
         - "node_modules/**"
         - ".git/**"
         - ".worktrees/**"
+        - "coverage/**"
+        - "dist/**"
+        - ".venv/**"
+        - ".cache/**"
+        - ".next/**"
+        - ".turbo/**"
 ```
 
-Each named project under `vector.projects` defines its own root directory, database path, and indexing rules. This allows multiple projects to be indexed independently — e.g., mounting external project directories into the container and adding a corresponding project entry.
+Each named project under `vector.projects` defines its own root directory, database path, and indexing rules. This allows multiple projects to be indexed independently — e.g., mounting external project directories into the container and adding a corresponding project entry. Independent projects are indexed **concurrently**, since each writes to its own database.
 
 ### Environment Variables
 
@@ -239,6 +263,16 @@ code(action="search", query="tool registration pattern", mode="fulltext")  # exa
 ```
 
 The `project` parameter selects which indexed project to search. Defaults to the first configured project if omitted. The `mode` parameter overrides the configured `searchMode` for a single call.
+
+**Score semantics differ by mode.** Each result carries a `score` whose meaning depends on the mode, and the direction is not the same across them:
+
+| Mode       | `score` is              | Direction        |
+| ---------- | ----------------------- | ---------------- |
+| `hybrid`   | Fused RRF score         | **Higher** is better |
+| `vector`   | Cosine distance         | **Lower** is better  |
+| `fulltext` | BM25 rank               | **Lower** is better  |
+
+In hybrid mode the RRF score is the only value that ordered the results and the only one comparable across rows — a row matched by both retrievals outscores one matched by a single retrieval. Do not sort or threshold on `score` across modes.
 
 ### Verification
 

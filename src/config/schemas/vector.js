@@ -11,11 +11,23 @@ const VectorProjectSchema = z.object({
 	/** Glob patterns for files to include in indexing */
 	include: z.array(z.string()).default(["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs"]),
 	/** Glob patterns for files to exclude from indexing */
-	exclude: z.array(z.string()).default(["node_modules/**", ".git/**", ".worktrees/**"]),
-	/** Number of lines per chunk when splitting source files */
-	chunkSize: z.number().int().positive().default(96),
-	/** Number of overlapping lines between consecutive chunks */
-	chunkOverlap: z.number().int().min(0).default(16),
+	exclude: z
+		.array(z.string())
+		.default([
+			"node_modules/**",
+			".git/**",
+			".worktrees/**",
+			"coverage/**",
+			"dist/**",
+			".venv/**",
+			".cache/**",
+			".next/**",
+			".turbo/**",
+		]),
+	/** Maximum tokens per chunk; sized under the embedding model's 512-token limit */
+	tokenBudget: z.number().int().positive().default(384),
+	/** Overlap tokens between consecutive chunks, kept inside the embedded window */
+	tokenOverlap: z.number().int().min(0).default(32),
 	/** Maximum file size in bytes to index; falls back to `vector.maxFileSize` when omitted */
 	maxFileSize: z.number().int().positive().optional(),
 });

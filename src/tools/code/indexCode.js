@@ -28,7 +28,8 @@ export const pool = new Piscina({
  * Scans, chunks, embeds, and stores source files for one or all configured
  * projects. Runs incrementally — only processes changed files unless force is set.
  * The indexing work is dispatched to a Piscina worker pool to avoid blocking the
- * main event loop.
+ * main event loop. Independent projects are indexed concurrently, since each
+ * writes to its own database; the worker still serializes jobs per dbPath.
  *
  * @param {z.infer<typeof CodeIndexSchema>} input - The tool input
  * @param {object} [options] - Runtime options for test injection
@@ -47,43 +48,59 @@ export async function indexCodeImpl(input, options = {}) {
 	}
 
 	const projectNames = input.project ? [input.project] : Object.keys(projects);
-	const results = [];
 
-	for (const name of projectNames) {
-		const proj = projects[name];
-		if (!proj) {
-			results.push({ name, error: `Project "${name}" not found in config.` });
-			continue;
-		}
+	// Index projects concurrently — different databases, no contention. Per-project
+	// errors are captured so one failure does not block the others.
+	const results = await Promise.all(
+		projectNames.map(async (name) => {
+			const proj = projects[name];
+			if (!proj) {
+				return { name, error: `Project "${name}" not found in config.` };
+			}
 
-		try {
-			const result = await pool.run({
-				// Resolve against the original working directory, not process.cwd(), which
-				// the TUI changes when switching projects.
-				dbPath: resolve(config.cwd, proj.dbPath),
-				rootDir: resolve(config.cwd, proj.rootDir || "."),
-				include: proj.include || ["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs"],
-				exclude: proj.exclude || ["node_modules/**", ".git/**", ".worktrees/**"],
-				chunkSize: proj.chunkSize || 96,
-				chunkOverlap: proj.chunkOverlap || 16,
-				maxFileSize: proj.maxFileSize || cfg.maxFileSize,
-				force: input.force || false,
-				model: cfg.model || "local",
-				openaiApiKey: cfg.openaiApiKey || options.openaiApiKey,
-				fulltext: cfg.fulltext !== false,
-				ftsTokenize: cfg.ftsTokenize || "porter unicode61",
-			});
+			const started = Date.now();
+			try {
+				const result = await pool.run({
+					// Resolve against the original working directory, not process.cwd(), which
+					// the TUI changes when switching projects.
+					dbPath: resolve(config.cwd, proj.dbPath),
+					rootDir: resolve(config.cwd, proj.rootDir || "."),
+					include: proj.include || ["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs"],
+					exclude: proj.exclude || [
+						"node_modules/**",
+						".git/**",
+						".worktrees/**",
+						"coverage/**",
+						"dist/**",
+						".venv/**",
+						".cache/**",
+						".next/**",
+						".turbo/**",
+					],
+					maxFileSize: proj.maxFileSize || cfg.maxFileSize,
+					tokenBudget: proj.tokenBudget ?? 384,
+					tokenOverlap: proj.tokenOverlap ?? 32,
+					force: input.force || false,
+					model: cfg.model || "local",
+					openaiApiKey: cfg.openaiApiKey || options.openaiApiKey,
+					fulltext: cfg.fulltext !== false,
+					ftsTokenize: cfg.ftsTokenize || "porter unicode61",
+				});
 
-			results.push({
-				name,
-				indexed: result.indexed,
-				skipped: result.skipped,
-				errors: result.errors,
-			});
-		} catch (err) {
-			results.push({ name, error: err.message });
-		}
-	}
+				return {
+					name,
+					indexed: result.indexed,
+					skipped: result.skipped,
+					errors: result.errors,
+					removed: result.removed ?? 0,
+					skippedByExclude: result.skippedByExclude ?? 0,
+					elapsedMs: Date.now() - started,
+				};
+			} catch (err) {
+				return { name, error: err.message, elapsedMs: Date.now() - started };
+			}
+		}),
+	);
 
 	return { ok: true, results };
 }

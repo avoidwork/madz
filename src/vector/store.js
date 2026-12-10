@@ -1,11 +1,11 @@
 import { createRequire } from "node:module";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { EMBEDDING_DIM } from "./embedder.js";
 import { debug } from "./fileFilters.js";
 
 const _require = createRequire(import.meta.url);
 
-const EMBEDDING_DIM = 384;
 const FTS_TOKENIZE_RE = /^(porter )?(unicode61|ascii|trigram)( remove_diacritics [012])?$/;
 
 /**
@@ -52,7 +52,7 @@ function sanitizeFtsQuery(query) {
  * @param {boolean} [options.fulltext=false] - Enable FTS5 full-text search
  * @param {string} [options.ftsTokenize="porter unicode61"] - FTS5 tokenizer configuration (allowlisted)
  * @param {number} [options.busyTimeout=5000] - SQLite busy timeout in ms
- * @returns {Promise<{ init: () => void, insertChunks: (chunks: Array) => void, replaceFile: (relPath: string, chunks: Array) => void, search: (embedding: Float32Array, topK?: number) => Array, searchFts: (query: string, topK?: number) => Array, hybridSearch: (embedding: Float32Array, query: string, topK?: number, k?: number) => Array, insertFtsChunks: (chunks: Array) => void, removeFile: (filePath: string) => void, listFiles: () => string[], close: () => void, dbPath: string }>}
+ * @returns {Promise<{ init: () => void, insertChunks: (chunks: Array) => void, replaceFile: (relPath: string, chunks: Array) => void, search: (embedding: Float32Array, topK?: number) => Array, searchFts: (query: string, topK?: number) => Array, hybridSearch: (embedding: Float32Array, query: string, topK?: number, k?: number) => Array, removeFile: (filePath: string) => void, listFiles: () => string[], close: () => void, dbPath: string }>}
  */
 export async function createVectorStore(dbPath, options = {}) {
 	const { fulltext = false, ftsTokenize = "porter unicode61", busyTimeout = 5000 } = options;
@@ -220,32 +220,6 @@ export async function createVectorStore(dbPath, options = {}) {
 	}
 
 	/**
-	 * Insert chunks into the FTS5 table. Each chunk must carry the `id` of its
-	 * `code_chunks` row, which is used as the FTS rowid. Existing FTS rows with
-	 * the same id are replaced.
-	 *
-	 * @param {Array<{id: number, filePath: string, content: string}>} chunks - Chunks to index in FTS
-	 */
-	function insertFtsChunks(chunks) {
-		if (!fulltext) return;
-		for (const c of chunks) {
-			if (!Number.isInteger(c.id)) {
-				throw new Error("insertFtsChunks requires chunk.id matching code_chunks.id");
-			}
-		}
-		db.transaction((items) => {
-			for (const c of items) {
-				stmt("DELETE FROM fts_code_chunks WHERE rowid = ?").run(c.id);
-				stmt("INSERT INTO fts_code_chunks (rowid, file_path, content) VALUES (?, ?, ?)").run(
-					c.id,
-					c.filePath,
-					c.content,
-				);
-			}
-		})(chunks);
-	}
-
-	/**
 	 * Search the FTS5 index for matching chunks. Query tokens are quoted, so
 	 * FTS operators in user input are treated literally.
 	 *
@@ -285,7 +259,7 @@ export async function createVectorStore(dbPath, options = {}) {
 	 * @param {string} query - Query text
 	 * @param {number} [topK=5] - Number of results to return (integer 1..4096)
 	 * @param {number} [k=60] - RRF constant
-	 * @returns {Array<{id: number, filePath: string, lineStart: number, lineEnd: number, content: string, distance?: number, rank?: number, source: string}>}
+	 * @returns {Array<{id: number, filePath: string, lineStart: number, lineEnd: number, content: string, score: number, distance?: number, rank?: number, source: string}>}
 	 */
 	function hybridSearch(embedding, query, topK = 5, k = 60) {
 		if (!Number.isInteger(topK) || topK < 1 || topK > 4096) {
@@ -340,6 +314,9 @@ export async function createVectorStore(dbPath, options = {}) {
 
 			return {
 				...entry.row,
+				// The fused RRF score is the only value that orders these rows and
+				// the only one comparable across them. Higher is better.
+				score: entry.score,
 				distance: entry.row.distance,
 				rank: entry.ftsRow ? entry.ftsRow.rank : entry.row.rank,
 				source,
@@ -382,7 +359,6 @@ export async function createVectorStore(dbPath, options = {}) {
 		init,
 		insertChunks,
 		replaceFile,
-		insertFtsChunks,
 		search,
 		searchFts,
 		hybridSearch,

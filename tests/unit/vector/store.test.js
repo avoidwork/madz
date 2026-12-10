@@ -22,7 +22,8 @@ describe("createVectorStore", () => {
 		assert.ok(typeof store.search === "function");
 		assert.ok(typeof store.searchFts === "function");
 		assert.ok(typeof store.hybridSearch === "function");
-		assert.ok(typeof store.insertFtsChunks === "function");
+		// insertFtsChunks was removed: FTS rows are written inline by insertOne.
+		assert.strictEqual(store.insertFtsChunks, undefined);
 		assert.ok(typeof store.removeFile === "function");
 	});
 
@@ -215,6 +216,62 @@ describe("createVectorStore with fulltext", () => {
 		const debianResult = results.find((r) => r.filePath === "debian.js");
 		assert.ok(debianResult);
 		assert.ok(debianResult.source === "fulltext" || debianResult.source === "both");
+	});
+
+	it("hybridSearch returns a comparable RRF score on every row", async () => {
+		ftsStore = await createVectorStore(":memory:", { fulltext: true });
+		await ftsStore.init();
+
+		const vec = new Float32Array(384).fill(0.1);
+		ftsStore.insertChunks([
+			{
+				filePath: "both.js",
+				lineStart: 1,
+				lineEnd: 5,
+				content: "parseConfig reads the config file",
+				embedding: vec,
+			},
+			{
+				filePath: "vector-only.js",
+				lineStart: 1,
+				lineEnd: 5,
+				content: "unrelated content about database migrations",
+				embedding: vec,
+			},
+			{
+				filePath: "fts-only.js",
+				lineStart: 1,
+				lineEnd: 5,
+				content: "parseConfig parses configuration",
+				embedding: new Float32Array(384).fill(0.9),
+			},
+		]);
+
+		const results = ftsStore.hybridSearch(vec, "parseConfig", 5);
+		assert.ok(results.length > 0);
+
+		// Every row carries the fused score.
+		for (const r of results) {
+			assert.ok(typeof r.score === "number", `Row ${r.filePath} is missing a score`);
+		}
+
+		// Scores are monotonically non-increasing — the order matches the score.
+		for (let i = 1; i < results.length; i++) {
+			assert.ok(
+				results[i].score <= results[i - 1].score,
+				`Score at index ${i} (${results[i].score}) exceeds index ${i - 1} (${results[i - 1].score})`,
+			);
+		}
+
+		// A row matched by both retrievals outscores one matched by only one.
+		const bothRow = results.find((r) => r.source === "both");
+		const singleRow = results.find((r) => r.source !== "both");
+		if (bothRow && singleRow) {
+			assert.ok(
+				bothRow.score > singleRow.score,
+				"A row matched by both retrievals must outrank one matched by one",
+			);
+		}
 	});
 
 	it("removeFile cleans up FTS entries", async () => {
