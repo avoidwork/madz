@@ -285,6 +285,82 @@ describe("reindex", () => {
 		rmSync(modelDir, { recursive: true, force: true });
 	});
 
+	it("prunes deleted files from the cache and store on a forced reindex", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const forceDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-force-stale-"));
+		mkdirSync(join(forceDir, "src"), { recursive: true });
+		writeFileSync(join(forceDir, "src", "a.js"), "const a = 1;");
+		writeFileSync(join(forceDir, "src", "gone.js"), "const g = 1;");
+
+		const store = await createVectorStore(join(forceDir, "vector.db"));
+		await store.init();
+
+		/** Embedder stub returning a fixed 384-dim vector. */
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+
+		const opts = { rootDir: forceDir, include: ["src/**/*.js"], exclude: [] };
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 2);
+
+		// Delete a file, then force-reindex: the stale entry must be pruned from
+		// both the store and the mtime cache even though force resets the cache.
+		rmSync(join(forceDir, "src", "gone.js"));
+		const second = await reindex(store, stubEmbedder, { ...opts, force: true });
+		assert.strictEqual(second.indexed, 1);
+		assert.strictEqual(second.removed, 1, "Force reindex must prune the deleted file");
+		assert.ok(!store.listFiles().includes("src/gone.js"), "Deleted file must leave the store");
+
+		const mtimePath = join(forceDir, "vector-mtimes.json");
+		const cache = JSON.parse(readFileSync(mtimePath, "utf-8"));
+		assert.ok(cache["src/gone.js"] === undefined, "Deleted file must leave the mtime cache");
+
+		store.close();
+		rmSync(forceDir, { recursive: true, force: true });
+	});
+
+	it("prunes deleted files on a config-change reindex", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const cfgDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-cfg-stale-"));
+		mkdirSync(join(cfgDir, "src"), { recursive: true });
+		writeFileSync(join(cfgDir, "src", "a.js"), "const a = 1;");
+		writeFileSync(join(cfgDir, "src", "gone.js"), "const g = 1;");
+
+		const store = await createVectorStore(join(cfgDir, "vector.db"));
+		await store.init();
+
+		const stubEmbedder = (modelId) => ({
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId,
+			dim: 384,
+		});
+
+		const opts = { rootDir: cfgDir, include: ["src/**/*.js"], exclude: [] };
+		const first = await reindex(store, stubEmbedder("model-A"), opts);
+		assert.strictEqual(first.indexed, 2);
+
+		// Delete a file, then reindex with a different model: the config hash
+		// resets the active cache, but the stale entry must still be pruned.
+		rmSync(join(cfgDir, "src", "gone.js"));
+		const second = await reindex(store, stubEmbedder("model-B"), opts);
+		assert.strictEqual(second.indexed, 1);
+		assert.strictEqual(second.removed, 1, "Config-change reindex must prune the deleted file");
+		assert.ok(!store.listFiles().includes("src/gone.js"), "Deleted file must leave the store");
+
+		const cache = JSON.parse(readFileSync(join(cfgDir, "vector-mtimes.json"), "utf-8"));
+		assert.ok(cache["src/gone.js"] === undefined, "Deleted file must leave the mtime cache");
+
+		store.close();
+		rmSync(cfgDir, { recursive: true, force: true });
+	});
+
 	it("reports files skipped by exclusion", async () => {
 		const { createVectorStore } = await import("../../../src/vector/store.js");
 		const { createEmbedder } = await import("../../../src/vector/embedder.js");

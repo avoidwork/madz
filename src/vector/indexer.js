@@ -253,7 +253,11 @@ export async function reindex(store, embedder, options) {
 		)
 		.digest("hex");
 
-	let mtimeCache = force ? {} : await loadMtimeCache(dbPath);
+	// Always load the cache, even for force/config changes: its entries are the
+	// only record of files indexed under a previous config, and pruning them
+	// below keeps the tracking file honest in every mode.
+	const loadedCache = await loadMtimeCache(dbPath);
+	let mtimeCache = force ? {} : loadedCache;
 	if (mtimeCache[CONFIG_HASH_KEY] !== configHash) {
 		if (!force && mtimeCache[CONFIG_HASH_KEY] !== undefined) {
 			debug("indexing config changed; performing full reindex");
@@ -274,9 +278,11 @@ export async function reindex(store, embedder, options) {
 		});
 		const fileSet = new Set(files);
 
-		// Remove files that no longer exist / are no longer matched
+		// Remove files that no longer exist / are no longer matched. The stale set
+		// is seeded from the loaded cache (not the possibly-reset active cache) so
+		// force and config-change runs still prune entries for deleted files.
 		const stale = new Set(
-			Object.keys(mtimeCache).filter((k) => k !== CONFIG_HASH_KEY && !fileSet.has(k)),
+			Object.keys(loadedCache).filter((k) => k !== CONFIG_HASH_KEY && !fileSet.has(k)),
 		);
 		if (typeof store.listFiles === "function") {
 			for (const f of store.listFiles()) if (!fileSet.has(f)) stale.add(f);
