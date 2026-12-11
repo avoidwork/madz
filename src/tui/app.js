@@ -164,7 +164,11 @@ function App({
 			activeProvider: active,
 			model: appInfo?.model,
 			tokenBudget: active?.rateLimit?.maxTokensMinute || 0,
-			contextWindow: contextLength ?? active?.contextWindow ?? 0,
+			// Prefer the active provider's resolved context window (written into
+			// config.providers by the orchestrator at init) over the `contextLength`
+			// prop, which is captured at render time and goes stale after a
+			// `/provider set` switch.
+			contextWindow: active?.contextWindow ?? contextLength ?? 0,
 		};
 	});
 	const activeProvider = providerMeta.activeProvider;
@@ -209,9 +213,10 @@ function App({
 				activeProvider: active,
 				model: switched.model || appInfo?.model,
 				tokenBudget: active?.rateLimit?.maxTokensMinute || 0,
-				// Prefer the rebuilt orchestrator's resolved context length when
-				// available, falling back to the provider's configured window.
-				contextWindow: contextLength ?? active?.contextWindow ?? 0,
+				// Prefer the active provider's resolved context window (written
+				// into config.providers by the rebuilt orchestrator) over the
+				// `contextLength` prop, which is stale after a `/provider set`.
+				contextWindow: active?.contextWindow ?? contextLength ?? 0,
 			});
 		},
 		[config, appInfo, contextLength],
