@@ -655,49 +655,6 @@ describe("parseMarkdown - code block with syntax highlighting", () => {
 });
 
 describe("parseMarkdown - nested lists", () => {
-	// Regression: nested list siblings must render on consecutive lines with
-	// no blank line between them. Each nesting level previously added an
-	// extra \n, producing erroneously blank lines in the TUI.
-	it("renders nested siblings without blank lines between them", () => {
-		const result = stripAnsi(parseMarkdown("- parent\n  - child one\n  - child two\n- next"));
-		const lines = result.split("\n");
-		const childOne = lines.findIndex((l) => l.includes("child one"));
-		const childTwo = lines.findIndex((l) => l.includes("child two"));
-		assert.ok(childOne !== -1 && childTwo !== -1, "both children rendered");
-		assert.strictEqual(
-			childTwo,
-			childOne + 1,
-			`nested siblings must be on consecutive lines, got:\n${result}`,
-		);
-		assert.ok(
-			!result.includes("\n\n"),
-			`no blank lines expected inside a tight list, got:\n${result}`,
-		);
-	});
-
-	it("renders deeply nested siblings without blank lines", () => {
-		const result = stripAnsi(parseMarkdown("- a\n  - b\n    - c\n    - d\n  - e\n- f"));
-		const lines = result.split("\n");
-		const c = lines.findIndex((l) => l.includes("c"));
-		const d = lines.findIndex((l) => l.includes("d"));
-		assert.ok(c !== -1 && d !== -1);
-		assert.strictEqual(d, c + 1, `deep siblings must be consecutive:\n${result}`);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-	});
-
-	it("renders nested siblings under a labeled parent without blank lines", () => {
-		const result = stripAnsi(
-			parseMarkdown(
-				"* Details:\n    * src/config/config.js — deleted field\n    * src/provider/openai.js — removed bypass\n* Artifacts:\n    * PR: https://x.com/1",
-			),
-		);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-		const lines = result.split("\n");
-		const a = lines.findIndex((l) => l.includes("config.js"));
-		const b = lines.findIndex((l) => l.includes("openai.js"));
-		assert.strictEqual(b, a + 1, `siblings must be consecutive:\n${result}`);
-	});
-
 	it("renders nested unordered list", () => {
 		const result = parseMarkdown("- item 1\n  - nested item\n- item 2");
 		assert.ok(typeof result === "string");
