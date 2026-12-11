@@ -183,6 +183,33 @@ describe("Email Provider Config Schemas", () => {
 			});
 			assert.strictEqual(result.success, false);
 		});
+
+		test("should default apiKey to the not-needed placeholder when credentials is absent", () => {
+			// Local OpenAI-compatible servers (Ollama, vLLM, LiteLLM, LM Studio,
+			// llama.cpp) require no API key; the schema substitutes a non-secret
+			// placeholder so the resolved config always carries a value.
+			const result = OpenaiProviderConfigSchema.safeParse({ model: "llama3.1" });
+			assert.strictEqual(result.success, true);
+			assert.strictEqual(result.data.credentials.apiKey, "not-needed");
+		});
+
+		test("should default apiKey to the not-needed placeholder when credentials is empty", () => {
+			const result = OpenaiProviderConfigSchema.safeParse({
+				model: "llama3.1",
+				credentials: {},
+			});
+			assert.strictEqual(result.success, true);
+			assert.strictEqual(result.data.credentials.apiKey, "not-needed");
+		});
+
+		test("should pass a real apiKey through untouched", () => {
+			const result = OpenaiProviderConfigSchema.safeParse({
+				model: "gpt-4o",
+				credentials: { apiKey: "sk-real" },
+			});
+			assert.strictEqual(result.success, true);
+			assert.strictEqual(result.data.credentials.apiKey, "sk-real");
+		});
 	});
 
 	describe("CopilotProviderConfigSchema", () => {

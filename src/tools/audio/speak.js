@@ -100,8 +100,11 @@ export async function speakImpl(input, options = {}) {
 	const providers = config.providers || {};
 	const providersOpenAI = providers?.openai || {};
 	const credentials = providersOpenAI?.credentials || {};
+	// The config schema defaults credentials.apiKey to the non-secret
+	// placeholder "not-needed" (local servers need no key), so a truthiness
+	// check would never fire. Treat the placeholder as "no key supplied".
 	const apiKey = options.openaiApiKey || credentials?.apiKey;
-	if (!apiKey) {
+	if (!apiKey || apiKey === "not-needed") {
 		return {
 			ok: false,
 			error: "OPENAI_API_KEY is required for text-to-speech",

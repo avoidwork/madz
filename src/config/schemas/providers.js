@@ -8,7 +8,11 @@ export const RateLimitSchema = z.object({
 });
 
 const OpenAICredentialsSchema = z.object({
-	apiKey: z.string().min(1).optional(),
+	// Optional: local OpenAI-compatible servers (Ollama, vLLM, LiteLLM, LM
+	// Studio, llama.cpp) need no API key. When absent, a non-secret placeholder
+	// is substituted so the OpenAI SDK's credential check passes; local
+	// endpoints ignore the Authorization header.
+	apiKey: z.string().min(1).optional().default("not-needed"),
 });
 
 const OpenRouterCredentialsSchema = z.object({
@@ -84,7 +88,9 @@ export const OpenaiProviderConfigSchema = z.object({
 	enabled: z.boolean().default(true),
 	base_url: z.string().url().default("https://api.openai.com/v1"),
 	model: z.string().min(1),
-	credentials: OpenAICredentialsSchema,
+	// Default to a parsed empty object (not a raw literal) so zod applies the
+	// inner apiKey default — .default({}) would bypass inner field defaults.
+	credentials: OpenAICredentialsSchema.default(() => OpenAICredentialsSchema.parse({})),
 	temperature: z.number().min(0).max(2).default(0.4),
 	maxTokens: z.number().int().min(-1).default(-1),
 	contextWindow: z.number().int().positive().default(128000),
