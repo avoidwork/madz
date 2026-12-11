@@ -18,7 +18,7 @@ let patchWarned = false;
  * @property {Object} [credentials] - Authentication credentials
  * @property {string} [credentials.apiKey] - The API key for authentication.
  *   Optional: local OpenAI-compatible hosts (vLLM, Ollama) do not require one;
- *   a non-secret placeholder is used when absent.
+ *   the config schema defaults it to a non-secret placeholder when absent.
  * @property {number} [temperature] - Sampling temperature (0-2)
  * @property {number} [maxTokens] - Maximum output tokens
  * @property {boolean} [streaming] - Enable streaming token output
@@ -86,15 +86,10 @@ export function createChatModel(config, options = {}) {
 		// user has authenticated, so the placeholder is kept.)
 		opts.apiKey = "copilot";
 	} else {
-		const apiKey = config.credentials?.apiKey;
-		if (!apiKey) {
-			// Local OpenAI-compatible hosts (vLLM, Ollama) do not require an
-			// API key. Pass a non-secret placeholder so the SDK's credential
-			// check passes; local endpoints ignore the Authorization header.
-			opts.apiKey = "not-needed";
-		} else {
-			opts.apiKey = apiKey;
-		}
+		// The config schema defaults credentials.apiKey to a non-secret
+		// placeholder ("not-needed") for local OpenAI-compatible hosts (vLLM,
+		// Ollama) that require no API key; the ?? guards hand-built configs.
+		opts.apiKey = config.credentials?.apiKey ?? "not-needed";
 	}
 
 	// `-1` means unlimited / no cap: omit maxTokens so the model uses its own
