@@ -128,8 +128,14 @@ describe("indexer audit fixes", () => {
 					throw new Error("boom");
 				},
 			};
-			const r3 = await reindex(store, bad, { ...opts, force: true });
+			// Use a fresh store so the embedding cache is cold — otherwise the
+			// content-addressed cache would serve the chunks embedded above and
+			// the embedder would never be called.
+			const store2 = await createVectorStore(join(tmp, "v2.db"));
+			store2.init();
+			const r3 = await reindex(store2, bad, { ...opts, force: true });
 			assert.strictEqual(r3.errorDetails[0].message, "boom");
+			store2.close();
 			store.close();
 		} finally {
 			rmSync(tmp, { recursive: true, force: true });
