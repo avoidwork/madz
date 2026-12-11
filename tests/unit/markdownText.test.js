@@ -560,7 +560,7 @@ describe("createTerminalRenderer", () => {
 	it("creates a renderer with default options", () => {
 		const renderer = createTerminalRenderer();
 		assert.ok(renderer);
-		assert.strictEqual(renderer.tab, "    ");
+		assert.strictEqual(renderer.tab, "  ");
 	});
 
 	it("creates a renderer with custom options", () => {

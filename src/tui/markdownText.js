@@ -40,14 +40,6 @@ const BULLET_POINT_REGEX = "\\*";
 const NUMBERED_POINT_REGEX = "\\d+\\.";
 const POINT_REGEX = "(?:" + [BULLET_POINT_REGEX, NUMBERED_POINT_REGEX].join("|") + ")";
 
-function fixNestedLists(body, indent) {
-	const regex = new RegExp(
-		"(\\S(?: |  )?)" + "((?:" + indent + ")+)" + "(" + POINT_REGEX + "(?:.*)+)$",
-		"gm",
-	);
-	return body.replace(regex, "$1\n" + indent + "$2$3");
-}
-
 function bulletPointLines(lines, indent) {
 	const BULLET_POINT = "* ";
 	const isPointedLine = (line) => line.match("^(?:" + indent + ")*" + POINT_REGEX);
@@ -147,7 +139,7 @@ const defaultOptions = {
 	emoji: true,
 	width: 80,
 	showSectionPrefix: true,
-	tab: 4,
+	tab: 2,
 	tableOptions: {},
 };
 
@@ -260,12 +252,18 @@ class TerminalRenderer extends Renderer {
 	list(token) {
 		const ordered = token.ordered;
 		const start = Number(token.start) || 1;
+		const nested = (this._listDepth || 0) > 0;
+		this._listDepth = (this._listDepth || 0) + 1;
 		let body = "";
 		for (let j = 0; j < token.items.length; j++) {
 			body += this.listitem(token.items[j], ordered ? `${start + j}.` : "*");
 		}
+		this._listDepth--;
 		body = this.o.list(body, ordered, this.tab);
-		return fixNestedLists(indentLines(this.tab, body), this.tab) + "\n\n";
+		if (nested) {
+			body = indentLines(this.tab, body);
+		}
+		return body + "\n\n";
 	}
 
 	listitem(item, marker = "*") {
@@ -275,7 +273,13 @@ class TerminalRenderer extends Renderer {
 		let text = this.parser.parse(item.tokens, !!item.loose);
 		var transform = (t) => this.o.listitem(undoColon(t));
 		var isNested = text.indexOf("\n") !== -1;
-		if (isNested) text = text.trim();
+		if (isNested) {
+			text = text.trim();
+			// Nested content is concatenated directly after the item text with
+			// no separating newline. Insert one before the first indented list
+			// item so nested content starts on its own line.
+			text = text.replace(/(\S)(\s+(?:\*|\d+\.)\s)/, "$1\n$2");
+		}
 
 		return "\n" + marker + " " + transform(text);
 	}
