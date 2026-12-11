@@ -182,6 +182,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 		sessionState,
 		dispatchProvider,
 		switchProvider,
+		onProviderSwitched,
 		resumeProvider,
 		scheduleManager,
 		onSaveSession,
@@ -482,6 +483,9 @@ const ConversationArea = forwardRef(function ConversationArea(
 				try {
 					const switched = await switchProvider(result.value);
 					sessionState.setProvider(switched.provider);
+					// Refresh the status bar (model, token budget, context window)
+					// so it reflects the new provider instead of the startup values.
+					onProviderSwitched?.(switched);
 					addMessage({
 						role: "system",
 						content: `Provider: ${switched.provider} (${switched.model || "model unset"}).`,

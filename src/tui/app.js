@@ -155,15 +155,20 @@ function App({
 	);
 
 	// Rolling token budget (tokens/minute) for the active provider, if enabled.
-	// Drives the live token counter in the status bar.
-	const activeProvider = getActiveProviderConfig(config);
-	const tokenBudget = activeProvider?.rateLimit?.maxTokensMinute || 0;
-	// Context window size for the active provider, used to color the streaming
-	// spinner by context-window utilization. Falls back to 0 (no budget) when
-	// the provider does not configure a context window. When the orchestrator
-	// resolved the real model context length at init, prefer that value over the
-	// configured default so the status bar reflects the live model context.
-	const contextWindow = contextLength ?? activeProvider?.contextWindow ?? 0;
+	// Drives the live token counter in the status bar. Held in state so a
+	// `/provider set` switch (which mutates config in place) can refresh the
+	// status bar — the config object itself never triggers a re-render.
+	const [providerMeta, setProviderMeta] = useState(() => {
+		const active = getActiveProviderConfig(config);
+		return {
+			activeProvider: active,
+			model: appInfo?.model,
+			tokenBudget: active?.rateLimit?.maxTokensMinute || 0,
+			contextWindow: contextLength ?? active?.contextWindow ?? 0,
+		};
+	});
+	const activeProvider = providerMeta.activeProvider;
+	const tokenBudget = providerMeta.tokenBudget;
 
 	// Stable callbacks — flow context/compacting from ConversationArea into InputArea
 	const onContextChange = useCallback((size) => inputAreaRef.current?.setContextSize(size), []);
@@ -188,6 +193,29 @@ function App({
 	const handleViewChange = useCallback((view) => {
 		setCurrentView(view);
 	}, []);
+
+	/**
+	 * handleProviderSwitched — refresh the status bar after a successful
+	 * `/provider set`. The switch mutates config in place and rebuilds the
+	 * agent in module scope; neither triggers a React re-render, so the
+	 * provider-derived status-bar values (model, token budget, context window)
+	 * are recomputed here from the mutated config and pushed into state.
+	 * @param {{provider: string, model: string}} switched - The switch result
+	 */
+	const handleProviderSwitched = useCallback(
+		(switched) => {
+			const active = getActiveProviderConfig(config);
+			setProviderMeta({
+				activeProvider: active,
+				model: switched.model || appInfo?.model,
+				tokenBudget: active?.rateLimit?.maxTokensMinute || 0,
+				// Prefer the rebuilt orchestrator's resolved context length when
+				// available, falling back to the provider's configured window.
+				contextWindow: contextLength ?? active?.contextWindow ?? 0,
+			});
+		},
+		[config, appInfo, contextLength],
+	);
 
 	/**
 	 * handleSelectSkill — switch to the conversation view and pre-load the
@@ -807,6 +835,7 @@ function App({
 								sessionState,
 								dispatchProvider,
 								switchProvider,
+								onProviderSwitched: handleProviderSwitched,
 								resumeProvider,
 								scheduleManager,
 								appInfo,
@@ -851,9 +880,9 @@ function App({
 						showOnboarding,
 						initialValue: pendingInput,
 						onInitialValueConsumed: () => setPendingInput(""),
-						appInfo,
+						appInfo: { ...appInfo, model: providerMeta.model },
 						tokenBudget,
-						contextWindow,
+						contextWindow: providerMeta.contextWindow,
 						compactFraction: config?.summarization?.contextFraction,
 						statusBar: config?.tui?.statusBar,
 						cwd: activeProject || config?.cwd || process.cwd(),
