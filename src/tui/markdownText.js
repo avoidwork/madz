@@ -374,7 +374,10 @@ const LIST_ITEM_LINE_RE = /^\s*([*-]|\d+\.)\s/;
 /**
  * De-indent content that marked would parse as a code block but is
  * actually a list: minimum non-blank-line indentation of 4+ spaces and
- * every non-blank line matching a list-item pattern. Returns the text
+ * every non-blank line matching a list-item pattern. The common indent
+ * unit (smallest positive indent difference between list lines) is
+ * subtracted from every line, so over-indented lists keep their relative
+ * nesting instead of collapsing to a single level. Returns the text
  * unchanged when it does not qualify (genuine or mixed code blocks).
  * @param {string} text - Raw markdown text
  * @returns {string} De-indented text, or the original when not a list block
@@ -385,12 +388,17 @@ export function deIndentListCodeBlock(text) {
 	if (nonBlank.length === 0) return text;
 	const indents = nonBlank.map((l) => l.match(/^ */)[0].length);
 	const minIndent = Math.min(...indents);
-	if (minIndent < 4) return text;
 	const allListItems = nonBlank.every((l) => LIST_ITEM_LINE_RE.test(l));
 	if (!allListItems) return text;
-	return lines
-		.map((l) => (l.startsWith(" ".repeat(minIndent)) ? l.slice(minIndent) : l))
-		.join("\n");
+	// Common indent unit: smallest positive indent difference between list
+	// lines, so an over-indented list with 4-space nesting de-indents by 4
+	// and keeps its relative nesting instead of collapsing to a flat list.
+	// When every line shares one indent (a flat over-indented list), the
+	// unit is that indent itself, de-indenting it fully.
+	const diffs = indents.filter((n) => n > minIndent).map((n) => n - minIndent);
+	const strip = diffs.length > 0 ? Math.min(...diffs) : minIndent;
+	if (strip < 4) return text;
+	return lines.map((l) => (l.startsWith(" ".repeat(strip)) ? l.slice(strip) : l)).join("\n");
 }
 
 // --- Public API (preserved) ---
