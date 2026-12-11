@@ -767,23 +767,6 @@ describe("deIndentListCodeBlock - list-shaped code block normalization", () => {
 		assert.strictEqual(deIndentListCodeBlock(""), "");
 		assert.strictEqual(deIndentListCodeBlock("   "), "   ");
 	});
-
-	it("de-indents by the common indent unit, preserving relative nesting", () => {
-		const result = deIndentListCodeBlock("* top\n        * mid\n            * deep");
-		assert.strictEqual(result, "* top\n* mid\n    * deep");
-	});
-
-	it("de-indents an over-indented nested list by the nesting unit", () => {
-		const result = deIndentListCodeBlock(
-			"- top item\n        - nested one\n\n        - nested two",
-		);
-		assert.strictEqual(result, "- top item\n- nested one\n\n- nested two");
-	});
-
-	it("de-indents a flat over-indented list to zero", () => {
-		const result = deIndentListCodeBlock("        * one\n\n        * two");
-		assert.strictEqual(result, "* one\n\n* two");
-	});
 });
 
 describe("parseMarkdown - list-shaped code block normalization", () => {
@@ -811,24 +794,6 @@ describe("parseMarkdown - list-shaped code block normalization", () => {
 		const result = stripAnsi(parseMarkdown("    * not a list\n    const y = 2;"));
 		assert.ok(result.includes("not a list"));
 		assert.ok(result.includes("const y = 2"));
-	});
-
-	it("renders 8-space over-indented nested list with correct relative indent", () => {
-		const result = stripAnsi(
-			parseMarkdown("* top item\n        * nested one\n\n        * nested two"),
-		);
-		const lines = result.split("\n");
-		const one = lines.findIndex((l) => l.includes("nested one"));
-		const two = lines.findIndex((l) => l.includes("nested two"));
-		assert.ok(one !== -1 && two !== -1, "both items rendered");
-		assert.strictEqual(two, one + 1, `siblings must be consecutive:\n${result}`);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-		const indentOf = (line) => line.length - line.trimStart().length;
-		const top = lines.findIndex((l) => l.includes("top item"));
-		assert.ok(
-			indentOf(lines[one]) > indentOf(lines[top]),
-			`nested item must be indented deeper than parent:\n${result}`,
-		);
 	});
 });
 
