@@ -181,6 +181,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 		registry,
 		sessionState,
 		dispatchProvider,
+		switchProvider,
 		resumeProvider,
 		scheduleManager,
 		onSaveSession,
@@ -477,9 +478,22 @@ const ConversationArea = forwardRef(function ConversationArea(
 				// Show the user's command in the chat display for non-skill commands
 				addMessage({ role: "user", content: trimmed });
 			}
-			if (
+			if (result.action === "provider" && result.subAction === "set") {
+				try {
+					const switched = await switchProvider(result.value);
+					sessionState.setProvider(switched.provider);
+					addMessage({
+						role: "system",
+						content: `Provider: ${switched.provider} (${switched.model || "model unset"}).`,
+					});
+				} catch (err) {
+					addMessage({
+						role: "system",
+						content: `Provider switch failed: ${err.message}`,
+					});
+				}
+			} else if (
 				result.message &&
-				result.action !== "provider" &&
 				result.action !== "schedule" &&
 				result.action !== "skill" &&
 				result.action !== "project"

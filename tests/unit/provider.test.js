@@ -2,6 +2,11 @@ import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
 import { createChatModel } from "../../src/provider/openai.js";
 import { getRetryDelayMs, DEFAULT_RETRY_AFTER_MS } from "../../src/provider/shared.js";
+import {
+	getActiveModelName,
+	getActiveProviderName,
+	selectProvider,
+} from "../../src/provider/index.js";
 
 describe("createChatModel", () => {
 	let savedEnv = {};
@@ -194,5 +199,50 @@ describe("getRetryDelayMs", () => {
 		err.status = 429;
 		err.headers = { "retry-after": "not-a-number" };
 		assert.strictEqual(getRetryDelayMs(err, DEFAULT_RETRY_AFTER_MS), 60_000);
+	});
+});
+
+describe("selectProvider", () => {
+	const config = () => ({
+		providers: {
+			copilot: { enabled: true, model: "claude-sonnet-5.5" },
+			foundry: { enabled: false, model: "deepseek-v4.1-flash" },
+			openai: { enabled: false },
+		},
+	});
+
+	it("activates the named provider and returns it", () => {
+		const cfg = config();
+		assert.strictEqual(selectProvider(cfg, "foundry"), "foundry");
+		assert.strictEqual(getActiveProviderName(cfg), "foundry");
+		assert.strictEqual(getActiveModelName(cfg), "deepseek-v4.1-flash");
+	});
+
+	it("deactivates every other provider", () => {
+		const cfg = config();
+		selectProvider(cfg, "foundry");
+		assert.strictEqual(cfg.providers.copilot.enabled, false);
+		assert.strictEqual(cfg.providers.openai.enabled, false);
+	});
+
+	it("is idempotent for the already-active provider", () => {
+		const cfg = config();
+		assert.strictEqual(selectProvider(cfg, "copilot"), "copilot");
+		assert.strictEqual(getActiveProviderName(cfg), "copilot");
+	});
+
+	it("rejects an unknown provider and lists the configured ones", () => {
+		const cfg = config();
+		assert.throws(
+			() => selectProvider(cfg, "nope"),
+			/Unknown provider "nope"\. Configured: copilot, foundry, openai/,
+		);
+		// A rejected selection must not change the active provider.
+		assert.strictEqual(getActiveProviderName(cfg), "copilot");
+	});
+
+	it("rejects a provider key that exists but holds no configuration", () => {
+		const cfg = { providers: { copilot: { enabled: true }, empty: null } };
+		assert.throws(() => selectProvider(cfg, "empty"), /Unknown provider "empty"/);
 	});
 });
