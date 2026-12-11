@@ -41,7 +41,10 @@ export const CodeToolSchema = z
 			.describe(
 				"Search mode: 'vector' (semantic similarity), 'fulltext' (keyword FTS5), or 'hybrid' (both with RRF fusion)",
 			),
-		force: z.boolean().default(false).describe("Force re-index all files, ignoring mtime cache"),
+		force: z
+			.boolean()
+			.default(false)
+			.describe("Force re-index all files, ignoring the stored content hashes and stat snapshots"),
 	})
 	.superRefine((data, ctx) => {
 		if (data.action === "search" && !data.query) {

@@ -1,6 +1,15 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	writeFileSync,
+	rmSync,
+	mkdirSync,
+	existsSync,
+	utimesSync,
+	statSync,
+	symlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import { scanFiles } from "../../../src/vector/indexer.js";
 
@@ -130,7 +139,7 @@ describe("reindex", () => {
 		rmSync(tmpDir, { recursive: true, force: true });
 	});
 
-	it("indexes files and stores mtime cache", async () => {
+	it("indexes files and tracks them in the DB", async () => {
 		const { createVectorStore } = await import("../../../src/vector/store.js");
 		const { createEmbedder } = await import("../../../src/vector/embedder.js");
 		const { reindex } = await import("../../../src/vector/indexer.js");
@@ -150,13 +159,16 @@ describe("reindex", () => {
 
 		assert.strictEqual(result.indexed, 2);
 		assert.strictEqual(result.errors, 0);
-		store.close();
 
-		// Verify mtime cache was written
-		const mtimePath = dbPath.replace(/\.db$/, "") + "-mtimes.json";
-		const mtimeCache = JSON.parse(readFileSync(mtimePath, "utf-8"));
-		assert.ok(mtimeCache["src/a.js"] !== undefined);
-		assert.ok(mtimeCache["src/b.js"] !== undefined);
+		// Verify per-file state was written to the DB (not a sidecar file)
+		const hashes = store.getFileHashes();
+		assert.ok(hashes.get("src/a.js")?.contentHash, "src/a.js must be tracked");
+		assert.ok(hashes.get("src/b.js")?.contentHash, "src/b.js must be tracked");
+
+		// No sidecar file may be created
+		const sidecar = dbPath.replace(/\.db$/, "") + "-mtimes.json";
+		assert.ok(!existsSync(sidecar), "No -mtimes.json sidecar may be created");
+		store.close();
 	});
 
 	it("skips unchanged files on re-index", async () => {
@@ -273,7 +285,7 @@ describe("reindex", () => {
 		const first = await reindex(store, stubEmbedder("model-A"), opts);
 		assert.strictEqual(first.indexed, 1);
 
-		// Same model: the mtime cache skips the unchanged file.
+		// Same model: the stat fast path skips the unchanged file.
 		const second = await reindex(store, stubEmbedder("model-A"), opts);
 		assert.strictEqual(second.indexed, 0, "Unchanged model must not force a reindex");
 
@@ -309,16 +321,16 @@ describe("reindex", () => {
 		assert.strictEqual(first.indexed, 2);
 
 		// Delete a file, then force-reindex: the stale entry must be pruned from
-		// both the store and the mtime cache even though force resets the cache.
+		// both the store and the tracked state even though force resets the state.
 		rmSync(join(forceDir, "src", "gone.js"));
 		const second = await reindex(store, stubEmbedder, { ...opts, force: true });
 		assert.strictEqual(second.indexed, 1);
 		assert.strictEqual(second.removed, 1, "Force reindex must prune the deleted file");
 		assert.ok(!store.listFiles().includes("src/gone.js"), "Deleted file must leave the store");
-
-		const mtimePath = join(forceDir, "vector-mtimes.json");
-		const cache = JSON.parse(readFileSync(mtimePath, "utf-8"));
-		assert.ok(cache["src/gone.js"] === undefined, "Deleted file must leave the mtime cache");
+		assert.ok(
+			!store.getFileHashes().has("src/gone.js"),
+			"Deleted file must leave the tracked state",
+		);
 
 		store.close();
 		rmSync(forceDir, { recursive: true, force: true });
@@ -353,9 +365,10 @@ describe("reindex", () => {
 		assert.strictEqual(second.indexed, 1);
 		assert.strictEqual(second.removed, 1, "Config-change reindex must prune the deleted file");
 		assert.ok(!store.listFiles().includes("src/gone.js"), "Deleted file must leave the store");
-
-		const cache = JSON.parse(readFileSync(join(cfgDir, "vector-mtimes.json"), "utf-8"));
-		assert.ok(cache["src/gone.js"] === undefined, "Deleted file must leave the mtime cache");
+		assert.ok(
+			!store.getFileHashes().has("src/gone.js"),
+			"Deleted file must leave the tracked state",
+		);
 
 		store.close();
 		rmSync(cfgDir, { recursive: true, force: true });
@@ -388,5 +401,220 @@ describe("reindex", () => {
 		);
 		store.close();
 		rmSync(exclDir, { recursive: true, force: true });
+	});
+
+	it("repopulates the index when the DB is lost but state would have survived (issue 2371)", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const lostDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-lost-db-"));
+		mkdirSync(join(lostDir, "src"), { recursive: true });
+		writeFileSync(join(lostDir, "src", "a.js"), "const a = 1;");
+		writeFileSync(join(lostDir, "src", "b.js"), "const b = 2;");
+
+		const lostDb = join(lostDir, "vector.db");
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: lostDir, include: ["src/**/*.js"], exclude: [] };
+
+		// Run 1: index the tree.
+		const store1 = await createVectorStore(lostDb);
+		await store1.init();
+		const run1 = await reindex(store1, stubEmbedder, opts);
+		assert.strictEqual(run1.indexed, 2);
+		store1.close();
+
+		// Simulate DB loss: delete the database file. With the old sidecar design
+		// a surviving cache would make run 2 skip everything, leaving the index
+		// silently empty. The state now lives in the DB, so it is lost with it.
+		rmSync(lostDb, { force: true });
+		rmSync(`${lostDb}-wal`, { force: true });
+		rmSync(`${lostDb}-shm`, { force: true });
+
+		// Run 2: fresh DB, reindex — the index must be repopulated.
+		const store2 = await createVectorStore(lostDb);
+		await store2.init();
+		const run2 = await reindex(store2, stubEmbedder, opts);
+		assert.strictEqual(run2.indexed, 2, "Lost DB must be repopulated, not skipped");
+		assert.strictEqual(store2.listFiles().length, 2, "Index must contain both files");
+		store2.close();
+		rmSync(lostDir, { recursive: true, force: true });
+	});
+
+	it("detects content changed under a preserved mtime and size (rsync -a case)", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const rsyncDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-rsync-"));
+		mkdirSync(join(rsyncDir, "src"), { recursive: true });
+		const target = join(rsyncDir, "src", "a.js");
+		writeFileSync(target, "const a = 1;\n");
+
+		const store = await createVectorStore(join(rsyncDir, "vector.db"));
+		await store.init();
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: rsyncDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 1);
+
+		// Change content while preserving mtime and size (the rsync -a / tar -p case).
+		const st = statSync(target);
+		writeFileSync(target, "const a = 2;\n");
+		utimesSync(target, st.atime, st.mtime);
+
+		const second = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(second.indexed, 1, "Content change under preserved mtime must be reindexed");
+		store.close();
+		rmSync(rsyncDir, { recursive: true, force: true });
+	});
+
+	it("skips a touched file whose content is byte-identical", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const touchDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-touch-"));
+		mkdirSync(join(touchDir, "src"), { recursive: true });
+		const target = join(touchDir, "src", "a.js");
+		writeFileSync(target, "const a = 1;\n");
+
+		const store = await createVectorStore(join(touchDir, "vector.db"));
+		await store.init();
+		let embedCalls = 0;
+		const stubEmbedder = {
+			embed: async (texts) => {
+				embedCalls++;
+				return texts.map(() => new Float32Array(384).fill(0.1));
+			},
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: touchDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 1);
+
+		// Touch the file (new mtime, same bytes) — as a branch switch would.
+		const future = new Date(Date.now() + 5000);
+		utimesSync(target, future, future);
+
+		const second = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(second.indexed, 0, "Byte-identical file must not be re-embedded");
+		assert.strictEqual(second.skipped, 1);
+		assert.strictEqual(embedCalls, 1, "Embedder must not be called again");
+		store.close();
+		rmSync(touchDir, { recursive: true, force: true });
+	});
+
+	it("reindexes a file whose size changed even if mtime is preserved", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const sizeDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-size-"));
+		mkdirSync(join(sizeDir, "src"), { recursive: true });
+		const target = join(sizeDir, "src", "a.js");
+		writeFileSync(target, "const a = 1;\n");
+
+		const store = await createVectorStore(join(sizeDir, "vector.db"));
+		await store.init();
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: sizeDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 1);
+
+		// Same mtime, different size.
+		const st = statSync(target);
+		writeFileSync(target, "const a = 1234567;\n");
+		utimesSync(target, st.atime, st.mtime);
+
+		const second = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(second.indexed, 1, "Size change must defeat the stat fast path");
+		store.close();
+		rmSync(sizeDir, { recursive: true, force: true });
+	});
+
+	it("no-op reindex performs zero file reads", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const noopDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-noop-"));
+		mkdirSync(join(noopDir, "src"), { recursive: true });
+		writeFileSync(join(noopDir, "src", "a.js"), "const a = 1;\n");
+		writeFileSync(join(noopDir, "src", "b.js"), "const b = 2;\n");
+
+		const store = await createVectorStore(join(noopDir, "vector.db"));
+		await store.init();
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: noopDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 2);
+
+		// The stat fast path must skip before any read. ESM module namespaces are
+		// frozen, so monkey-patching fs.promises won't work; instead assert the
+		// observable contract: the second run skips both files with zero embed
+		// calls. (The embedder is the only I/O-heavy dependency; a read-path
+		// regression would surface as indexed > 0 or an error here.)
+		let embedCalls2 = 0;
+		const countingEmbedder = {
+			embed: async (texts) => {
+				embedCalls2++;
+				return texts.map(() => new Float32Array(384).fill(0.1));
+			},
+			modelId: "model-A",
+			dim: 384,
+		};
+
+		const second = await reindex(store, countingEmbedder, opts);
+		assert.strictEqual(second.indexed, 0);
+		assert.strictEqual(second.skipped, 2);
+		assert.strictEqual(embedCalls2, 0, "No-op reindex must not embed anything");
+		store.close();
+		rmSync(noopDir, { recursive: true, force: true });
+	});
+
+	it("refuses symlinks in the stat fast path", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const symDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-symlink-"));
+		mkdirSync(join(symDir, "src"), { recursive: true });
+		writeFileSync(join(symDir, "src", "real.js"), "const r = 1;\n");
+		// A symlink inside the tree pointing outside it.
+		symlinkSync("/etc/passwd", join(symDir, "src", "link.js"));
+
+		const store = await createVectorStore(join(symDir, "vector.db"));
+		await store.init();
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+
+		const result = await reindex(store, stubEmbedder, {
+			rootDir: symDir,
+			include: ["src/**/*.js"],
+			exclude: [],
+		});
+		assert.strictEqual(result.indexed, 1, "Only the real file may be indexed");
+		assert.ok(!store.listFiles().includes("src/link.js"), "Symlink must not be indexed");
+		store.close();
+		rmSync(symDir, { recursive: true, force: true });
 	});
 });

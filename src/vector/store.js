@@ -134,6 +134,24 @@ export async function createVectorStore(dbPath, options = {}) {
 				);
 			`);
 		}
+
+		// Per-file indexing state (content hash + stat snapshot). Lives in the DB
+		// so it can never outlive the database it describes — a sidecar file can
+		// drift, and a drifted cache silently skips files the DB has no record of.
+		db.exec(`
+			CREATE TABLE IF NOT EXISTS code_files (
+				file_path TEXT PRIMARY KEY,
+				content_hash TEXT NOT NULL,
+				mtime_ms REAL NOT NULL,
+				size INTEGER NOT NULL,
+				indexed_at INTEGER NOT NULL
+			);
+
+			CREATE TABLE IF NOT EXISTS code_meta (
+				key TEXT PRIMARY KEY,
+				value TEXT NOT NULL
+			);
+		`);
 	}
 
 	function insertOne(chunk) {
@@ -162,6 +180,7 @@ export async function createVectorStore(dbPath, options = {}) {
 			).run(fp);
 		}
 		stmt("DELETE FROM code_chunks WHERE file_path = ?").run(fp);
+		stmt("DELETE FROM code_files WHERE file_path = ?").run(fp);
 	}
 
 	const insertTx = db.transaction((items) => {
@@ -342,6 +361,65 @@ export async function createVectorStore(dbPath, options = {}) {
 	}
 
 	/**
+	 * Load the per-file indexing state (content hash + stat snapshot) for all
+	 * tracked files.
+	 * @returns {Map<string, {contentHash: string, mtimeMs: number, size: number}>}
+	 */
+	function getFileHashes() {
+		const rows = stmt("SELECT file_path, content_hash, mtime_ms, size FROM code_files").all();
+		const map = new Map();
+		for (const row of rows) {
+			map.set(row.file_path, {
+				contentHash: row.content_hash,
+				mtimeMs: row.mtime_ms,
+				size: row.size,
+			});
+		}
+		return map;
+	}
+
+	/**
+	 * Record (or refresh) the indexing state for a file.
+	 *
+	 * @param {string} filePath - File path (relative to the indexed root)
+	 * @param {string} contentHash - SHA-256 hex digest of the file content
+	 * @param {number} mtimeMs - File mtime in milliseconds
+	 * @param {number} size - File size in bytes
+	 */
+	function setFileHash(filePath, contentHash, mtimeMs, size) {
+		stmt(
+			`INSERT INTO code_files (file_path, content_hash, mtime_ms, size, indexed_at)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT(file_path) DO UPDATE SET
+			 	content_hash = excluded.content_hash,
+			 	mtime_ms = excluded.mtime_ms,
+			 	size = excluded.size,
+			 	indexed_at = excluded.indexed_at`,
+		).run(filePath, contentHash, mtimeMs, size, Date.now());
+	}
+
+	/**
+	 * Read a value from the key/value metadata table.
+	 * @param {string} key - Meta key
+	 * @returns {string|undefined}
+	 */
+	function getMeta(key) {
+		const row = stmt("SELECT value FROM code_meta WHERE key = ?").get(key);
+		return row?.value;
+	}
+
+	/**
+	 * Write a value to the key/value metadata table.
+	 * @param {string} key - Meta key
+	 * @param {string} value - Meta value
+	 */
+	function setMeta(key, value) {
+		stmt(
+			"INSERT INTO code_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+		).run(key, value);
+	}
+
+	/**
 	 * Close the database connection (checkpointing the WAL first). Safe to call repeatedly.
 	 */
 	function close() {
@@ -364,6 +442,10 @@ export async function createVectorStore(dbPath, options = {}) {
 		hybridSearch,
 		removeFile,
 		listFiles,
+		getFileHashes,
+		setFileHash,
+		getMeta,
+		setMeta,
 		close,
 		dbPath,
 	};

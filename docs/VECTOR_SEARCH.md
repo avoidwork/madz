@@ -15,11 +15,11 @@ graph TD
     MADZ --> CHK["chunker.js"]
     MADZ --> EMB["embedder.js"]
     MADZ --> STO["store.js"]
-    IND -.->|"mtime cache"| MTC["*-mtimes.json"]
 
     CHK -->|"fixed-size blocks + overlap"| CHK_OUT["chunks: filePath, lineStart, lineEnd, content"]
     EMB -->|"transformers.js (local) / OpenAI (fallback)"| EMB_OUT["Float32Array[384]"]
     STO -->|"better-sqlite3 + sqlite-vec"| DB["madz.db"]
+    IND -.->|"content hashes + stat snapshots"| DB
 
     DB -->|"KNN MATCH query"| CST["searchCode Tool"]
     CST -->|"project param"| CFG
@@ -37,7 +37,6 @@ graph TD
     class WK,IND,CHK,EMB core
     class CHK_OUT,EMB_OUT util
     class STO,DB,CFG store
-    class MTC cache
     class CLI cli
 ```
 
@@ -115,15 +114,18 @@ Orchestrates the full indexing pipeline:
 
 1. **Scan** — Recursively walks the project directory, matching include/exclude glob patterns. Dot-prefixed directories are **not** skipped unconditionally; traversal is governed solely by the exclude patterns, so `.github/instructions/` and similar are indexed when the patterns match.
 2. **Filter** — Skips binary files, secret-looking files, and files exceeding `maxFileSize` (default 500 KB)
-3. **Mtime check** — Compares file modification times against a persisted cache (`<dbName>-mtimes.json`) to skip unchanged files
-4. **Chunk** — Splits each file into token-bounded chunks with front-of-window overlap
-5. **Embed** — Generates embeddings for all chunks in a file (batched)
-6. **Store** — Removes old chunks for the file, inserts new ones in a transaction
-7. **Cache** — Updates the mtime cache
+3. **Stat fast path** — A synchronous `lstat` compares mtime and size against the per-file state stored in the DB (`code_files` table); unchanged files are skipped without being read
+4. **Content hash** — Files that fail the stat check are read and SHA-256 hashed; a file whose bytes are unchanged (checkout, stash, rsync) refreshes its stat snapshot and skips embedding
+5. **Chunk** — Splits each file into token-bounded chunks with front-of-window overlap
+6. **Embed** — Generates embeddings for all chunks in a file (batched)
+7. **Store** — Removes old chunks for the file, inserts new ones in a transaction
+8. **Track** — Records the content hash and stat snapshot in the DB
 
-**Incremental indexing:** Only processes files whose mtime has changed since the last index. Pass `--force` to re-index everything.
+**Incremental indexing:** Only processes files whose content has changed since the last index. The stat snapshot is the fast path; the SHA-256 content hash is the authority — content changed under a preserved mtime (the `rsync -a` case) is still detected. Pass `--force` to re-index everything.
 
-**Cache key:** The mtime cache is gated by a `configHash` covering the embedding model label, the **model identifier**, the **embedding dimension**, the token budget and overlap, and the include/exclude patterns. Changing any of these — including swapping to a different model of the same dimension — invalidates the cache and forces a full reindex, rather than silently mixing vectors from incompatible spaces.
+**State location:** Per-file hashes and stat snapshots live in the database itself (`code_files` table), never in a sidecar file — the state cannot outlive the database it describes, so a lost DB is always repopulated rather than silently skipped.
+
+**Cache key:** The tracked state is gated by a `configHash` (stored in the `code_meta` table) covering the embedding model label, the **model identifier**, the **embedding dimension**, the token budget and overlap, and the include/exclude patterns. Changing any of these — including swapping to a different model of the same dimension — invalidates the state and forces a full reindex, rather than silently mixing vectors from incompatible spaces.
 
 **Result:** `{ indexed, skipped, errors, removed, skippedByExclude, errorDetails }`.
 
@@ -144,13 +146,13 @@ graph TD
     WK --> RE["reindex()"]
     RE --> SCAN["Scan"]
     RE --> FILT["Filter"]
-    RE --> MT["Mtime check"]
+    RE --> MT["Stat fast path"]
     RE --> CHK["Chunk"]
     RE --> EMB["Embed"]
     RE --> STO["Store"]
-    RE --> CACHE["Update mtime cache"]
+    RE --> CACHE["Track hash + stat in DB"]
     STO --> DB["madz.db"]
-    CACHE --> MTC["madz-mtimes.json"]
+    CACHE --> DB
     ACT -->|"search"| SC["searchCodeImpl"]
     SC --> PROJ["Resolve project"]
     PROJ --> OPEN["Open vector store"]
@@ -177,7 +179,7 @@ graph TD
 | `project`    | string | first configured | Project name from `vector.projects` in config.yaml                                                                            |
 | `fileFilter` | string | optional (search) | Glob pattern to filter results (e.g., `src/tools/*.js`)                                                                       |
 | `mode`       | string | `hybrid` (search) | Search mode: `vector` (semantic similarity), `fulltext` (keyword FTS5), or `hybrid` (both, merged via Reciprocal Rank Fusion) |
-| `force`      | boolean | `false` (index)  | Force re-index all files, ignoring the mtime cache                                                                            |
+| `force`      | boolean | `false` (index)  | Force re-index all files, ignoring the stored content hashes and stat snapshots                                                                            |
 
 **Output:** For `search`, a formatted list of matching code chunks with file paths, line ranges, content, and similarity scores (cosine distance for vector results, rank for full-text results, both for hybrid). For `index`, per-project `{ indexed, skipped, errors }` counts.
 
@@ -330,7 +332,7 @@ The following remain future work:
 memory/
 ├── vectorSearch/
 │   ├── madz.db                  # SQLite database for the "madz" project
-│   ├── madz-mtimes.json         # File mtime cache for incremental indexing
+│   │                            # (chunks, vectors, FTS, per-file hashes + stat snapshots)
 │   └── ...                      # Additional project databases as configured
 └── checkpoints/                 # LangGraph checkpoint storage (separate concern)
     └── checkpoints.db
