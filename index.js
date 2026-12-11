@@ -81,6 +81,15 @@ function isMainModule() {
 	}
 }
 
+/**
+ * Resolve the current thread at call time: `/new` replaces the session ID, so
+ * this must not be captured once at bootstrap.
+ * @returns {Object} LangGraph runnable config
+ */
+const currentSessionConfig = () => ({
+	configurable: { thread_id: sessionState.getSessionId() },
+});
+
 // ---------------------------------------------------------------------------
 // Module state (populated by bootstrap(); exported as live bindings)
 // ---------------------------------------------------------------------------
@@ -298,11 +307,6 @@ async function doBootstrap() {
 	({ agent, model, systemPrompt, mcpAdapters, contextLength } =
 		await createDeepAgentsOrchestrator(checkpointer));
 
-	// `/new` replaces the session ID, so always resolve the thread at call time.
-	const currentSessionConfig = () => ({
-		configurable: { thread_id: sessionState.getSessionId() },
-	});
-
 	// Manual context compaction (the `/compact` slash command)
 	compactContext = (options) => agent.compactContext(currentSessionConfig(), sessionState, options);
 
@@ -428,8 +432,37 @@ export function resumeProvider(answer, streamingCallback, signal) {
 }
 
 /** LLM provider dispatch (for TUI and external callers). */
-export function dispatchProvider(message, _sessionState = null, streamingCallback, signal) {
+export function dispatchProvider(message, _providerName = null, streamingCallback, signal) {
 	return callProvider(message, streamingCallback, signal);
+}
+
+/**
+ * Switch the active provider for the running process, rebuilding the agent.
+ *
+ * The model is bound into the compiled agent graph at bootstrap, so a provider
+ * change cannot be applied by editing config alone: the orchestrator is rebuilt
+ * against the same checkpointer, which keeps the current thread and its history.
+ * `/project`-style tools are rebuilt with it, so the new provider gets the same
+ * filesystem/tool surface.
+ * @param {string} name - Provider key to activate
+ * @returns {Promise<{provider: string, model: string}>} The active provider and model
+ * @throws {Error} When `name` is not configured, or the rebuild fails
+ */
+export async function switchProvider(name) {
+	await bootstrap();
+	const { selectProvider } = await import("./src/provider/index.js");
+	selectProvider(config, name);
+	if (name !== providerName) {
+		const { createDeepAgentsOrchestrator } = await import("./src/agent/deepAgents.js");
+		({ agent, model, systemPrompt, mcpAdapters, contextLength } =
+			await createDeepAgentsOrchestrator(checkpointer));
+		providerName = name;
+		providerConfig = config.providers?.[name] || {};
+		// compactContext closes over `agent`, so it has to be re-bound to the new one.
+		compactContext = (options) =>
+			agent.compactContext(currentSessionConfig(), sessionState, options);
+	}
+	return { provider: providerName, model: providerConfig?.model || "" };
 }
 
 /**
@@ -615,6 +648,7 @@ async function runInteractive() {
 			registry,
 			sessionState,
 			dispatchProvider,
+			switchProvider,
 			resumeProvider,
 			scheduleManager,
 			appInfo,

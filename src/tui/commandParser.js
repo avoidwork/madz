@@ -20,7 +20,9 @@ export class CommandParser {
 
 		this.#register("provider", (args, ctx) => {
 			if (args[0] === "set" && args[1]) {
-				ctx._sessionState.setProvider(args[1]);
+				// Parsing stays synchronous; the caller performs the switch because it
+				// has to rebuild the agent. Session state is updated only once that succeeds,
+				// so it can never claim a provider that is not the one in use.
 				return { action: "provider", subAction: "set", value: args[1] };
 			}
 			return {

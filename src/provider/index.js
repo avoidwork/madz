@@ -44,5 +44,29 @@ export function getActiveModelName(config) {
 	return getActiveProviderConfig(config).model || "";
 }
 
+/**
+ * Make `name` the active provider by flipping the `enabled` flags, using the
+ * same first-enabled-wins rule as `getActiveProviderName`.
+ *
+ * Written as an explicit flip rather than relying on ordering, so the selection
+ * does not depend on the alphabetical sort of `config.providers` keys.
+ * @param {Object} config - The loaded config object (mutated in place)
+ * @param {string} name - Provider key to activate
+ * @returns {string} The selected provider name
+ * @throws {Error} When `name` is not a configured provider
+ */
+export function selectProvider(config, name) {
+	const providers = config?.providers || {};
+	if (!Object.hasOwn(providers, name) || !providers[name]) {
+		const known = Object.keys(providers).join(", ") || "none";
+		throw new Error(`Unknown provider "${name}". Configured: ${known}`);
+	}
+	for (const [key, value] of Object.entries(providers)) {
+		if (!value || typeof value !== "object") continue;
+		value.enabled = key === name;
+	}
+	return name;
+}
+
 export { createAzureChatModel, resolveAzureEndpoint } from "./azure.js";
 export { createBedrockChatModel, resolveBedrockRegion } from "./bedrock.js";

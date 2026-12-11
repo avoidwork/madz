@@ -102,15 +102,25 @@ describe("CommandParser", () => {
 			});
 		});
 
-		it('parses "/provider set local" → sets provider', () => {
+		it('parses "/provider set local" → returns the switch intent without mutating state', () => {
 			const ctx = createMockContext();
 			const result = parser.parse("/provider set local", ctx);
-			assert.strictEqual(ctx._sessionState.getProvider(), "local");
+			// The caller performs the switch (it rebuilds the agent) and only then calls
+			// setProvider, so parsing must not record a provider that is not in use yet.
+			assert.strictEqual(ctx._sessionState.getProvider(), "openai");
 			assert.deepStrictEqual(result, {
 				action: "provider",
 				subAction: "set",
 				value: "local",
 			});
+		});
+
+		it('parses "/provider set" without a name → falls back to reporting the current provider', () => {
+			const ctx = createMockContext();
+			const result = parser.parse("/provider set", ctx);
+			assert.strictEqual(result.action, "provider");
+			assert.strictEqual(result.subAction, undefined);
+			assert.ok(result.message.includes("openai"));
 		});
 
 		it('parses "/provider" (no args) → returns current provider', () => {
