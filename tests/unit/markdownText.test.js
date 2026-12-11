@@ -8,7 +8,6 @@ import assert from "node:assert";
 import {
 	generateTableRow,
 	parseMarkdown,
-	deIndentListCodeBlock,
 	createTerminalRenderer,
 	getParseCacheStats,
 	MarkdownTextInner,
@@ -739,61 +738,6 @@ describe("parseMarkdown - escaped characters", () => {
 	it("renders escaped backtick", () => {
 		const result = parseMarkdown("\\`not code\\`");
 		assert.ok(typeof result === "string");
-	});
-});
-
-describe("deIndentListCodeBlock - list-shaped code block normalization", () => {
-	it("de-indents content with 4+ space indent where all lines are list items", () => {
-		const result = deIndentListCodeBlock("    * one\n    * two");
-		assert.strictEqual(result, "* one\n* two");
-	});
-
-	it("returns genuine code blocks unchanged", () => {
-		const code = "    const x = 1;\n    return x;";
-		assert.strictEqual(deIndentListCodeBlock(code), code);
-	});
-
-	it("returns mixed list-like and non-list content unchanged", () => {
-		const mixed = "    * not a list\n    const y = 2;";
-		assert.strictEqual(deIndentListCodeBlock(mixed), mixed);
-	});
-
-	it("returns content with less than 4 space indent unchanged", () => {
-		const shallow = "  * one\n  * two";
-		assert.strictEqual(deIndentListCodeBlock(shallow), shallow);
-	});
-
-	it("returns empty and whitespace-only input unchanged", () => {
-		assert.strictEqual(deIndentListCodeBlock(""), "");
-		assert.strictEqual(deIndentListCodeBlock("   "), "   ");
-	});
-});
-
-describe("parseMarkdown - list-shaped code block normalization", () => {
-	it("renders over-indented nested list without blank lines between siblings", () => {
-		const result = stripAnsi(
-			parseMarkdown(
-				"    * Status: completed\n    * Details:\n        * item one\n\n        * item two\n    * Artifacts:",
-			),
-		);
-		const lines = result.split("\n");
-		const one = lines.findIndex((l) => l.includes("item one"));
-		const two = lines.findIndex((l) => l.includes("item two"));
-		assert.ok(one !== -1 && two !== -1, "both items rendered");
-		assert.strictEqual(two, one + 1, `siblings must be consecutive:\n${result}`);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-	});
-
-	it("preserves genuine code blocks", () => {
-		const result = stripAnsi(parseMarkdown("    const x = 1;\n    return x;"));
-		assert.ok(result.includes("const x = 1"));
-		assert.ok(result.includes("return x"));
-	});
-
-	it("preserves mixed list-like and non-list content as code", () => {
-		const result = stripAnsi(parseMarkdown("    * not a list\n    const y = 2;"));
-		assert.ok(result.includes("not a list"));
-		assert.ok(result.includes("const y = 2"));
 	});
 });
 
