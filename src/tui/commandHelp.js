@@ -27,7 +27,7 @@ export const COMMAND_GROUPS = [
 			"/help - show this list",
 			"/memories - view memories panel",
 			"/new - start a new session",
-			"/provider [set <name>] - list or switch provider",
+			"/provider [set <name>] - show or switch provider (session-only)",
 			"/projects - view projects panel",
 			"/projects clear - clear active project",
 			"/quit, /exit - exit the app",
