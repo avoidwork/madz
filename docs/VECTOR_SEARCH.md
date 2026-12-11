@@ -121,9 +121,11 @@ Orchestrates the full indexing pipeline:
 7. **Store** — Removes old chunks for the file, inserts new ones in a transaction
 8. **Track** — Records the content hash and stat snapshot in the DB
 
-**Incremental indexing:** Only processes files whose content has changed since the last index. The stat snapshot is the fast path; the SHA-256 content hash is the authority — content changed under a preserved mtime (the `rsync -a` case) is still detected. Pass `--force` to re-index everything.
+**Incremental indexing:** Only processes files whose content has changed since the last index. The stat snapshot is the fast path; the content hash is the authority — content changed under a preserved mtime (the `rsync -a` case) is still detected. In a git work tree, clean files are identified by their blob SHA from `git ls-files -s` with zero file reads (dirty files are hashed locally via `git diff-index --raw HEAD`). Pass `--force` to re-index everything.
 
 **State location:** Per-file hashes and stat snapshots live in the database itself (`code_files` table), never in a sidecar file — the state cannot outlive the database it describes, so a lost DB is always repopulated rather than silently skipped.
+
+**Embedding cache:** Chunk embeddings are content-addressed in the `chunk_embeddings` table, keyed on the SHA-256 of the chunk text. Identical chunks — across files, branches, or clones — are embedded once, ever. Branch switches and fresh clones reuse existing vectors instead of re-embedding.
 
 **Cache key:** The tracked state is gated by a `configHash` (stored in the `code_meta` table) covering the embedding model label, the **model identifier**, the **embedding dimension**, the token budget and overlap, and the include/exclude patterns. Changing any of these — including swapping to a different model of the same dimension — invalidates the state and forces a full reindex, rather than silently mixing vectors from incompatible spaces.
 

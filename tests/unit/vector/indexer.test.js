@@ -10,6 +10,7 @@ import {
 	statSync,
 	symlinkSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { scanFiles } from "../../../src/vector/indexer.js";
 
@@ -616,5 +617,161 @@ describe("reindex", () => {
 		assert.ok(!store.listFiles().includes("src/link.js"), "Symlink must not be indexed");
 		store.close();
 		rmSync(symDir, { recursive: true, force: true });
+	});
+
+	it("reuses cached embeddings for identical chunk text across files", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const dupDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-dup-"));
+		mkdirSync(join(dupDir, "src"), { recursive: true });
+		const shared = "export const shared = 'identical chunk text';\n";
+		writeFileSync(join(dupDir, "src", "a.js"), shared);
+		writeFileSync(join(dupDir, "src", "b.js"), shared);
+
+		const store = await createVectorStore(join(dupDir, "vector.db"));
+		await store.init();
+		let embedCalls = 0;
+		const stubEmbedder = {
+			embed: async (texts) => {
+				embedCalls += texts.length;
+				return texts.map(() => new Float32Array(384).fill(0.1));
+			},
+			modelId: "model-A",
+			dim: 384,
+		};
+
+		const result = await reindex(store, stubEmbedder, {
+			rootDir: dupDir,
+			include: ["src/**/*.js"],
+			exclude: [],
+		});
+		assert.strictEqual(result.indexed, 2);
+		// Both files contain one identical chunk; the second must hit the cache.
+		assert.strictEqual(embedCalls, 1, "Identical chunk text must be embedded once");
+		store.close();
+		rmSync(dupDir, { recursive: true, force: true });
+	});
+
+	it("reuses embeddings across a branch switch back (git blob SHA fast path)", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const gitDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-git-"));
+		mkdirSync(join(gitDir, "src"), { recursive: true });
+		const target = join(gitDir, "src", "a.js");
+		writeFileSync(target, "const a = 1;\n");
+
+		// Set up a real git repo with one commit on main. The DB lives outside
+		// the work tree so `git checkout` never trips over it.
+		const dbDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-git-db-"));
+		const run = (args) => execFileSync("git", args, { cwd: gitDir, stdio: "pipe" });
+		run(["init", "-b", "main"]);
+		run(["add", "-A"]);
+		run(["-c", "user.name=test", "-c", "user.email=test@test", "commit", "-m", "initial"]);
+
+		const store = await createVectorStore(join(dbDir, "vector.db"));
+		await store.init();
+		let embedCalls = 0;
+		const stubEmbedder = {
+			embed: async (texts) => {
+				embedCalls += texts.length;
+				return texts.map(() => new Float32Array(384).fill(0.1));
+			},
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: gitDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 1);
+
+		// Branch switch: change the file on a feature branch, then switch back.
+		run(["checkout", "-b", "feature"]);
+		writeFileSync(target, "const a = 2;\n");
+		run(["add", "-A"]);
+		run(["-c", "user.name=test", "-c", "user.email=test@test", "commit", "-m", "change"]);
+		const onFeature = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(onFeature.indexed, 1, "Changed file on feature must be reindexed");
+
+		run(["checkout", "main"]);
+		// Going back to main: the file content differs from the stored (feature)
+		// state, so the file-level skip cannot fire — but the chunk text was
+		// already embedded in run1, so the content-addressed embedding cache
+		// must prevent any embedder call.
+		const back = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(back.indexed, 1, "File-level state differs, so the file is reindexed");
+		assert.strictEqual(
+			embedCalls,
+			2,
+			"Returning to main must reuse the cached embeddings — no new embed calls",
+		);
+
+		store.close();
+		rmSync(gitDir, { recursive: true, force: true });
+		rmSync(dbDir, { recursive: true, force: true });
+	});
+
+	it("reindexes a dirty file even though the git index SHA is unchanged", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const dirtyDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-dirty-"));
+		mkdirSync(join(dirtyDir, "src"), { recursive: true });
+		const target = join(dirtyDir, "src", "a.js");
+		writeFileSync(target, "const a = 1;\n");
+
+		const run = (args) => execFileSync("git", args, { cwd: dirtyDir, stdio: "pipe" });
+		run(["init", "-b", "main"]);
+		run(["add", "-A"]);
+		run(["-c", "user.name=test", "-c", "user.email=test@test", "commit", "-m", "initial"]);
+
+		const store = await createVectorStore(join(dirtyDir, "vector.db"));
+		await store.init();
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: dirtyDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 1);
+
+		// Unstaged edit: the git index still reports the old blob SHA, but the
+		// file is dirty — diff-index must catch it and the local hash must win.
+		writeFileSync(target, "const a = 999;\n");
+		const second = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(second.indexed, 1, "Dirty file must be reindexed despite a stale index SHA");
+
+		store.close();
+		rmSync(dirtyDir, { recursive: true, force: true });
+	});
+
+	it("falls back to the stat+hash path in a non-git directory", async () => {
+		const { createVectorStore } = await import("../../../src/vector/store.js");
+		const { reindex } = await import("../../../src/vector/indexer.js");
+
+		const plainDir = mkdtempSync(join(process.cwd(), "tmp", "reindex-nogit-"));
+		mkdirSync(join(plainDir, "src"), { recursive: true });
+		writeFileSync(join(plainDir, "src", "a.js"), "const a = 1;\n");
+
+		const store = await createVectorStore(join(plainDir, "vector.db"));
+		await store.init();
+		const stubEmbedder = {
+			embed: async (texts) => texts.map(() => new Float32Array(384).fill(0.1)),
+			modelId: "model-A",
+			dim: 384,
+		};
+		const opts = { rootDir: plainDir, include: ["src/**/*.js"], exclude: [] };
+
+		const first = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(first.indexed, 1);
+		const second = await reindex(store, stubEmbedder, opts);
+		assert.strictEqual(second.indexed, 0, "Non-git trees must still skip unchanged files");
+		assert.strictEqual(second.skipped, 1);
+
+		store.close();
+		rmSync(plainDir, { recursive: true, force: true });
 	});
 });

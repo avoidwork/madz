@@ -151,6 +151,14 @@ export async function createVectorStore(dbPath, options = {}) {
 				key TEXT PRIMARY KEY,
 				value TEXT NOT NULL
 			);
+
+			-- Content-addressed embedding cache. Keyed on the SHA-256 of the chunk
+			-- text, so identical chunks (across files, branches, or clones) are
+			-- embedded once, ever. The embedding is stored as a raw Float32 buffer.
+			CREATE TABLE IF NOT EXISTS chunk_embeddings (
+				content_hash TEXT PRIMARY KEY,
+				embedding BLOB NOT NULL
+			);
 		`);
 	}
 
@@ -420,6 +428,32 @@ export async function createVectorStore(dbPath, options = {}) {
 	}
 
 	/**
+	 * Look up a cached embedding by chunk content hash.
+	 * @param {string} contentHash - SHA-256 hex digest of the chunk text
+	 * @returns {Float32Array|null} The cached embedding, or null on a miss
+	 */
+	function getEmbedding(contentHash) {
+		const row = stmt("SELECT embedding FROM chunk_embeddings WHERE content_hash = ?").get(
+			contentHash,
+		);
+		if (!row) return null;
+		const buf = Buffer.from(row.embedding);
+		return new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
+	}
+
+	/**
+	 * Cache an embedding under its chunk content hash.
+	 * @param {string} contentHash - SHA-256 hex digest of the chunk text
+	 * @param {Float32Array} embedding - The embedding to cache
+	 */
+	function setEmbedding(contentHash, embedding) {
+		const vec = toVecBuffer(embedding);
+		stmt(
+			"INSERT INTO chunk_embeddings (content_hash, embedding) VALUES (?, ?) ON CONFLICT(content_hash) DO NOTHING",
+		).run(contentHash, vec);
+	}
+
+	/**
 	 * Close the database connection (checkpointing the WAL first). Safe to call repeatedly.
 	 */
 	function close() {
@@ -446,6 +480,8 @@ export async function createVectorStore(dbPath, options = {}) {
 		setFileHash,
 		getMeta,
 		setMeta,
+		getEmbedding,
+		setEmbedding,
 		close,
 		dbPath,
 	};
