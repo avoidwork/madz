@@ -40,14 +40,6 @@ const BULLET_POINT_REGEX = "\\*";
 const NUMBERED_POINT_REGEX = "\\d+\\.";
 const POINT_REGEX = "(?:" + [BULLET_POINT_REGEX, NUMBERED_POINT_REGEX].join("|") + ")";
 
-function fixNestedLists(body, indent) {
-	const regex = new RegExp(
-		"(\\S(?: |  )?)" + "((?:" + indent + ")+)" + "(" + POINT_REGEX + "(?:.*)+)$",
-		"gm",
-	);
-	return body.replace(regex, "$1\n" + indent + "$2$3");
-}
-
 function bulletPointLines(lines, indent) {
 	const BULLET_POINT = "* ";
 	const isPointedLine = (line) => line.match("^(?:" + indent + ")*" + POINT_REGEX);
@@ -147,7 +139,7 @@ const defaultOptions = {
 	emoji: true,
 	width: 80,
 	showSectionPrefix: true,
-	tab: 4,
+	tab: 2,
 	tableOptions: {},
 };
 
@@ -260,12 +252,18 @@ class TerminalRenderer extends Renderer {
 	list(token) {
 		const ordered = token.ordered;
 		const start = Number(token.start) || 1;
+		const nested = (this._listDepth || 0) > 0;
+		this._listDepth = (this._listDepth || 0) + 1;
 		let body = "";
 		for (let j = 0; j < token.items.length; j++) {
 			body += this.listitem(token.items[j], ordered ? `${start + j}.` : "*");
 		}
+		this._listDepth--;
 		body = this.o.list(body, ordered, this.tab);
-		return fixNestedLists(indentLines(this.tab, body), this.tab) + "\n\n";
+		if (nested) {
+			body = indentLines(this.tab, body);
+		}
+		return body + "\n\n";
 	}
 
 	listitem(item, marker = "*") {
@@ -275,7 +273,13 @@ class TerminalRenderer extends Renderer {
 		let text = this.parser.parse(item.tokens, !!item.loose);
 		var transform = (t) => this.o.listitem(undoColon(t));
 		var isNested = text.indexOf("\n") !== -1;
-		if (isNested) text = text.trim();
+		if (isNested) {
+			text = text.trim();
+			// Nested content is concatenated directly after the item text with
+			// no separating newline. Insert one before the first indented list
+			// item so nested content starts on its own line.
+			text = text.replace(/(\S)(\s+(?:\*|\d+\.)\s)/, "$1\n$2");
+		}
 
 		return "\n" + marker + " " + transform(text);
 	}
@@ -364,43 +368,6 @@ const MAX_CACHE_SIZE = 500;
 const parseCache = lru(MAX_CACHE_SIZE);
 const STREAMING_CURSOR_RE = new RegExp(STREAMING_CURSOR, "g");
 
-// --- Utility: List-shaped code block normalization ---
-// marked treats content indented 4+ spaces as a code block and preserves
-// blank lines verbatim. When such content is actually a list (every
-// non-blank line is a list item), de-indent it so it parses as a list
-// instead, preventing spurious blank lines between nested items.
-const LIST_ITEM_LINE_RE = /^\s*([*-]|\d+\.)\s/;
-
-/**
- * De-indent content that marked would parse as a code block but is
- * actually a list: minimum non-blank-line indentation of 4+ spaces and
- * every non-blank line matching a list-item pattern. The common indent
- * unit (smallest positive indent difference between list lines) is
- * subtracted from every line, so over-indented lists keep their relative
- * nesting instead of collapsing to a single level. Returns the text
- * unchanged when it does not qualify (genuine or mixed code blocks).
- * @param {string} text - Raw markdown text
- * @returns {string} De-indented text, or the original when not a list block
- */
-export function deIndentListCodeBlock(text) {
-	const lines = text.split("\n");
-	const nonBlank = lines.filter((l) => l.trim() !== "");
-	if (nonBlank.length === 0) return text;
-	const indents = nonBlank.map((l) => l.match(/^ */)[0].length);
-	const minIndent = Math.min(...indents);
-	const allListItems = nonBlank.every((l) => LIST_ITEM_LINE_RE.test(l));
-	if (!allListItems) return text;
-	// Common indent unit: smallest positive indent difference between list
-	// lines, so an over-indented list with 4-space nesting de-indents by 4
-	// and keeps its relative nesting instead of collapsing to a flat list.
-	// When every line shares one indent (a flat over-indented list), the
-	// unit is that indent itself, de-indenting it fully.
-	const diffs = indents.filter((n) => n > minIndent).map((n) => n - minIndent);
-	const strip = diffs.length > 0 ? Math.min(...diffs) : minIndent;
-	if (strip < 4) return text;
-	return lines.map((l) => (l.startsWith(" ".repeat(strip)) ? l.slice(strip) : l)).join("\n");
-}
-
 // --- Public API (preserved) ---
 
 /**
@@ -412,9 +379,6 @@ export function deIndentListCodeBlock(text) {
 export function parseMarkdownWithLinks(markdown) {
 	// Untrusted text: drop terminal control characters before parsing.
 	markdown = sanitizeForTerminal(markdown);
-	// Normalize list-shaped code blocks so over-indented nested lists
-	// render as lists instead of preserving verbatim blank lines.
-	markdown = deIndentListCodeBlock(markdown);
 	const cached = parseCache.get(markdown);
 	if (cached !== undefined) {
 		return cached;

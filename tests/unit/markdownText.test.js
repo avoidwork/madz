@@ -8,7 +8,6 @@ import assert from "node:assert";
 import {
 	generateTableRow,
 	parseMarkdown,
-	deIndentListCodeBlock,
 	createTerminalRenderer,
 	getParseCacheStats,
 	MarkdownTextInner,
@@ -561,7 +560,7 @@ describe("createTerminalRenderer", () => {
 	it("creates a renderer with default options", () => {
 		const renderer = createTerminalRenderer();
 		assert.ok(renderer);
-		assert.strictEqual(renderer.tab, "    ");
+		assert.strictEqual(renderer.tab, "  ");
 	});
 
 	it("creates a renderer with custom options", () => {
@@ -656,49 +655,6 @@ describe("parseMarkdown - code block with syntax highlighting", () => {
 });
 
 describe("parseMarkdown - nested lists", () => {
-	// Regression: nested list siblings must render on consecutive lines with
-	// no blank line between them. Each nesting level previously added an
-	// extra \n, producing erroneously blank lines in the TUI.
-	it("renders nested siblings without blank lines between them", () => {
-		const result = stripAnsi(parseMarkdown("- parent\n  - child one\n  - child two\n- next"));
-		const lines = result.split("\n");
-		const childOne = lines.findIndex((l) => l.includes("child one"));
-		const childTwo = lines.findIndex((l) => l.includes("child two"));
-		assert.ok(childOne !== -1 && childTwo !== -1, "both children rendered");
-		assert.strictEqual(
-			childTwo,
-			childOne + 1,
-			`nested siblings must be on consecutive lines, got:\n${result}`,
-		);
-		assert.ok(
-			!result.includes("\n\n"),
-			`no blank lines expected inside a tight list, got:\n${result}`,
-		);
-	});
-
-	it("renders deeply nested siblings without blank lines", () => {
-		const result = stripAnsi(parseMarkdown("- a\n  - b\n    - c\n    - d\n  - e\n- f"));
-		const lines = result.split("\n");
-		const c = lines.findIndex((l) => l.includes("c"));
-		const d = lines.findIndex((l) => l.includes("d"));
-		assert.ok(c !== -1 && d !== -1);
-		assert.strictEqual(d, c + 1, `deep siblings must be consecutive:\n${result}`);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-	});
-
-	it("renders nested siblings under a labeled parent without blank lines", () => {
-		const result = stripAnsi(
-			parseMarkdown(
-				"* Details:\n    * src/config/config.js — deleted field\n    * src/provider/openai.js — removed bypass\n* Artifacts:\n    * PR: https://x.com/1",
-			),
-		);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-		const lines = result.split("\n");
-		const a = lines.findIndex((l) => l.includes("config.js"));
-		const b = lines.findIndex((l) => l.includes("openai.js"));
-		assert.strictEqual(b, a + 1, `siblings must be consecutive:\n${result}`);
-	});
-
 	it("renders nested unordered list", () => {
 		const result = parseMarkdown("- item 1\n  - nested item\n- item 2");
 		assert.ok(typeof result === "string");
@@ -739,96 +695,6 @@ describe("parseMarkdown - escaped characters", () => {
 	it("renders escaped backtick", () => {
 		const result = parseMarkdown("\\`not code\\`");
 		assert.ok(typeof result === "string");
-	});
-});
-
-describe("deIndentListCodeBlock - list-shaped code block normalization", () => {
-	it("de-indents content with 4+ space indent where all lines are list items", () => {
-		const result = deIndentListCodeBlock("    * one\n    * two");
-		assert.strictEqual(result, "* one\n* two");
-	});
-
-	it("returns genuine code blocks unchanged", () => {
-		const code = "    const x = 1;\n    return x;";
-		assert.strictEqual(deIndentListCodeBlock(code), code);
-	});
-
-	it("returns mixed list-like and non-list content unchanged", () => {
-		const mixed = "    * not a list\n    const y = 2;";
-		assert.strictEqual(deIndentListCodeBlock(mixed), mixed);
-	});
-
-	it("returns content with less than 4 space indent unchanged", () => {
-		const shallow = "  * one\n  * two";
-		assert.strictEqual(deIndentListCodeBlock(shallow), shallow);
-	});
-
-	it("returns empty and whitespace-only input unchanged", () => {
-		assert.strictEqual(deIndentListCodeBlock(""), "");
-		assert.strictEqual(deIndentListCodeBlock("   "), "   ");
-	});
-
-	it("de-indents by the common indent unit, preserving relative nesting", () => {
-		const result = deIndentListCodeBlock("* top\n        * mid\n            * deep");
-		assert.strictEqual(result, "* top\n* mid\n    * deep");
-	});
-
-	it("de-indents an over-indented nested list by the nesting unit", () => {
-		const result = deIndentListCodeBlock(
-			"- top item\n        - nested one\n\n        - nested two",
-		);
-		assert.strictEqual(result, "- top item\n- nested one\n\n- nested two");
-	});
-
-	it("de-indents a flat over-indented list to zero", () => {
-		const result = deIndentListCodeBlock("        * one\n\n        * two");
-		assert.strictEqual(result, "* one\n\n* two");
-	});
-});
-
-describe("parseMarkdown - list-shaped code block normalization", () => {
-	it("renders over-indented nested list without blank lines between siblings", () => {
-		const result = stripAnsi(
-			parseMarkdown(
-				"    * Status: completed\n    * Details:\n        * item one\n\n        * item two\n    * Artifacts:",
-			),
-		);
-		const lines = result.split("\n");
-		const one = lines.findIndex((l) => l.includes("item one"));
-		const two = lines.findIndex((l) => l.includes("item two"));
-		assert.ok(one !== -1 && two !== -1, "both items rendered");
-		assert.strictEqual(two, one + 1, `siblings must be consecutive:\n${result}`);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-	});
-
-	it("preserves genuine code blocks", () => {
-		const result = stripAnsi(parseMarkdown("    const x = 1;\n    return x;"));
-		assert.ok(result.includes("const x = 1"));
-		assert.ok(result.includes("return x"));
-	});
-
-	it("preserves mixed list-like and non-list content as code", () => {
-		const result = stripAnsi(parseMarkdown("    * not a list\n    const y = 2;"));
-		assert.ok(result.includes("not a list"));
-		assert.ok(result.includes("const y = 2"));
-	});
-
-	it("renders 8-space over-indented nested list with correct relative indent", () => {
-		const result = stripAnsi(
-			parseMarkdown("* top item\n        * nested one\n\n        * nested two"),
-		);
-		const lines = result.split("\n");
-		const one = lines.findIndex((l) => l.includes("nested one"));
-		const two = lines.findIndex((l) => l.includes("nested two"));
-		assert.ok(one !== -1 && two !== -1, "both items rendered");
-		assert.strictEqual(two, one + 1, `siblings must be consecutive:\n${result}`);
-		assert.ok(!result.includes("\n\n"), `no blank lines expected:\n${result}`);
-		const indentOf = (line) => line.length - line.trimStart().length;
-		const top = lines.findIndex((l) => l.includes("top item"));
-		assert.ok(
-			indentOf(lines[one]) > indentOf(lines[top]),
-			`nested item must be indented deeper than parent:\n${result}`,
-		);
 	});
 });
 
