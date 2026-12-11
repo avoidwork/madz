@@ -118,5 +118,8 @@ export const CodeIndexSchema = z.object({
 		.describe(
 			"Project name to index (as configured in vector.projects). Indexes all projects if omitted.",
 		),
-	force: z.boolean().default(false).describe("Force re-index all files, ignoring mtime cache"),
+	force: z
+		.boolean()
+		.default(false)
+		.describe("Force re-index all files, ignoring the stored content hashes and stat snapshots"),
 });

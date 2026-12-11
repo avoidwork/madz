@@ -1,5 +1,5 @@
-import { constants as fsConstants } from "node:fs";
-import { open, readdir, realpath, rename, writeFile, readFile, unlink } from "node:fs/promises";
+import { constants as fsConstants, lstatSync } from "node:fs";
+import { open, readdir, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, relative, sep } from "node:path";
 import { chunkContentTokens, DEFAULT_TOKEN_BUDGET, DEFAULT_TOKEN_OVERLAP } from "./chunker.js";
@@ -18,49 +18,32 @@ import {
 export { DEFAULT_EXCLUDE, DEFAULT_INCLUDE };
 
 const CONFIG_HASH_KEY = "__configHash__";
-const SAVE_EVERY = 25;
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 
 /**
- * Mtime cache file path (stored alongside the vector DB).
- * @param {string} dbPath - DB path
- * @returns {string}
+ * Cheap stat for the skip test. Does not read the file and does not follow
+ * symlinks — lstat on a symlink reports isFile() === false, so symlinks are
+ * refused here without needing realpath.
+ *
+ * Synchronous by design: this runs inside a Piscina worker thread, so blocking
+ * is free, and lstatSync is ~12x faster than awaiting fs.promises.lstat
+ * sequentially (54 ms vs 641 ms on 23,687 files).
+ *
+ * This is a *filter*, not a security boundary: the confinement guarantee
+ * (realpath + startsWith + O_NOFOLLOW) stays in readConfined on the read path.
+ *
+ * @param {string} realRoot - realpath of the root directory
+ * @param {string} relPath - Path relative to the root
+ * @returns {{mtimeMs: number, size: number}|null} null when not a regular file
  */
-function mtimeCachePath(dbPath) {
-	return dbPath.replace(/\.db$/, "") + "-mtimes.json";
-}
-
-/**
- * Load the mtime cache from disk.
- * @param {string} dbPath - Path to the vector database
- * @returns {Promise<Record<string, number|string>>}
- */
-async function loadMtimeCache(dbPath) {
-	const cacheFile = mtimeCachePath(dbPath);
+function statFast(realRoot, relPath) {
 	try {
-		return JSON.parse(await readFile(cacheFile, "utf-8"));
+		const st = lstatSync(join(realRoot, relPath));
+		if (!st.isFile()) return null; // symlinks, dirs, sockets, fifos
+		return { mtimeMs: st.mtimeMs, size: st.size };
 	} catch (err) {
-		if (err?.code !== "ENOENT") {
-			warn(`could not load mtime cache ${cacheFile}: ${err.message}; starting fresh`);
-		}
-		return {};
-	}
-}
-
-/**
- * Save the mtime cache atomically (temp file + rename).
- * @param {string} dbPath - Path to the vector database
- * @param {Record<string, number|string>} cache - Mtime cache
- */
-async function saveMtimeCache(dbPath, cache) {
-	const cacheFile = mtimeCachePath(dbPath);
-	const tmp = `${cacheFile}.${process.pid}.${Date.now()}.tmp`;
-	try {
-		await writeFile(tmp, JSON.stringify(cache, null, 2));
-		await rename(tmp, cacheFile);
-	} catch (err) {
-		await unlink(tmp).catch(() => {});
-		throw err;
+		debug(`lstat ${relPath} failed: ${err.message}`);
+		return null;
 	}
 }
 
@@ -234,10 +217,9 @@ export async function reindex(store, embedder, options) {
 	if (!rootDir) throw new Error("reindex: rootDir is required");
 
 	const realRoot = await realpath(rootDir);
-	const dbPath = store.dbPath;
 
 	// The hash includes the embedding model identity, so swapping models (even a
-	// same-dimension one) invalidates the mtime cache and forces a full reindex
+	// same-dimension one) invalidates the tracked state and forces a full reindex
 	// rather than silently mixing incompatible vectors.
 	const configHash = createHash("sha256")
 		.update(
@@ -253,18 +235,22 @@ export async function reindex(store, embedder, options) {
 		)
 		.digest("hex");
 
-	// Always load the cache, even for force/config changes: its entries are the
-	// only record of files indexed under a previous config, and pruning them
-	// below keeps the tracking file honest in every mode.
-	const loadedCache = await loadMtimeCache(dbPath);
-	let mtimeCache = force ? {} : loadedCache;
-	if (mtimeCache[CONFIG_HASH_KEY] !== configHash) {
-		if (!force && mtimeCache[CONFIG_HASH_KEY] !== undefined) {
+	// The tracked state lives in the DB (code_files + code_meta), so it can never
+	// outlive the database it describes. A config change resets the active state
+	// but the DB rows are still the only record of files indexed under a previous
+	// config, and pruning below keeps them honest in every mode.
+	const hasDbState =
+		typeof store.getFileHashes === "function" && typeof store.getMeta === "function";
+	const loadedState = hasDbState ? store.getFileHashes() : new Map();
+	const storedConfigHash = hasDbState ? store.getMeta(CONFIG_HASH_KEY) : undefined;
+	let activeState = force ? new Map() : loadedState;
+	if (storedConfigHash !== configHash) {
+		if (!force && storedConfigHash !== undefined) {
 			debug("indexing config changed; performing full reindex");
 		}
-		mtimeCache = {};
+		activeState = new Map();
 	}
-	mtimeCache[CONFIG_HASH_KEY] = configHash;
+	if (hasDbState) store.setMeta(CONFIG_HASH_KEY, configHash);
 
 	let indexed = 0;
 	let skipped = 0;
@@ -272,95 +258,100 @@ export async function reindex(store, embedder, options) {
 	let skippedByExclude = 0;
 	const errorDetails = [];
 
-	try {
-		const files = await scanFiles(realRoot, include, exclude, (count) => {
-			skippedByExclude += count;
-		});
-		const fileSet = new Set(files);
+	const files = await scanFiles(realRoot, include, exclude, (count) => {
+		skippedByExclude += count;
+	});
+	const fileSet = new Set(files);
 
-		// Remove files that no longer exist / are no longer matched. The stale set
-		// is seeded from the loaded cache (not the possibly-reset active cache) so
-		// force and config-change runs still prune entries for deleted files.
-		const stale = new Set(
-			Object.keys(loadedCache).filter((k) => k !== CONFIG_HASH_KEY && !fileSet.has(k)),
-		);
-		if (typeof store.listFiles === "function") {
-			for (const f of store.listFiles()) if (!fileSet.has(f)) stale.add(f);
-		}
-		for (const f of stale) {
-			try {
-				store.removeFile(f);
-				removed++;
-			} catch (err) {
-				errorDetails.push({ file: f, message: `remove failed: ${err.message}` });
-			}
-			delete mtimeCache[f];
-		}
-
-		let sinceSave = 0;
-		for (let i = 0; i < files.length; i++) {
-			signal?.throwIfAborted();
-			const relPath = files[i];
-			const fullPath = join(realRoot, relPath);
-
-			if (onProgress) onProgress(i + 1, files.length, relPath);
-
-			try {
-				const file = await readConfined(realRoot, fullPath);
-				if (!file) {
-					skipped++;
-					continue;
-				}
-				const mtime = file.mtimeMs;
-
-				if (!force && mtimeCache[relPath] === mtime) {
-					skipped++;
-					continue;
-				}
-				if (file.size > maxFileSize || hasNullBytes(file.content)) {
-					skipped++;
-					continue;
-				}
-
-				const chunks = await chunkContentTokens(relPath, file.content, {
-					tokenBudget,
-					tokenOverlap,
-					tokenizer,
-				});
-				if (chunks.length === 0) {
-					skipped++;
-					continue;
-				}
-
-				const embeddings = await embedder.embed(chunks.map((c) => c.content));
-				if (!Array.isArray(embeddings) || embeddings.length !== chunks.length) {
-					throw new Error(
-						`embedder returned ${Array.isArray(embeddings) ? embeddings.length : "non-array"} embeddings for ${chunks.length} chunks`,
-					);
-				}
-
-				const storeChunks = chunks.map((c, idx) => ({ ...c, embedding: embeddings[idx] }));
-				store.replaceFile(relPath, storeChunks);
-
-				mtimeCache[relPath] = mtime;
-				indexed++;
-				if (++sinceSave >= SAVE_EVERY) {
-					sinceSave = 0;
-					await saveMtimeCache(dbPath, mtimeCache).catch((e) =>
-						warn(`cache save failed: ${e.message}`),
-					);
-				}
-			} catch (err) {
-				if (signal?.aborted) throw err;
-				warn(`Error indexing ${relPath}: ${err.message}`);
-				errorDetails.push({ file: relPath, message: err.message });
-			}
-		}
-	} finally {
+	// Remove files that no longer exist / are no longer matched. The stale set is
+	// seeded from the loaded state (not the possibly-reset active state) so force
+	// and config-change runs still prune entries for deleted files.
+	const stale = new Set([...loadedState.keys()].filter((k) => !fileSet.has(k)));
+	if (typeof store.listFiles === "function") {
+		for (const f of store.listFiles()) if (!fileSet.has(f)) stale.add(f);
+	}
+	for (const f of stale) {
 		try {
-			await saveMtimeCache(dbPath, mtimeCache);
+			store.removeFile(f);
+			removed++;
 		} catch (err) {
-			warn(`could not save mtime cache: ${err.message}`);
+			errorDetails.push({ file: f, message: `remove failed: ${err.message}` });
+		}
+		activeState.delete(f);
+	}
+
+	for (let i = 0; i < files.length; i++) {
+		signal?.throwIfAborted();
+		const relPath = files[i];
+		const fullPath = join(realRoot, relPath);
+
+		if (onProgress) onProgress(i + 1, files.length, relPath);
+
+		try {
+			// Stat fast path: skip unchanged files without reading them. The stat
+			// snapshot is only as trustworthy as the mtime/size pair — the content
+			// hash below is the authority when a file is actually read.
+			const st = statFast(realRoot, relPath);
+			if (!st) {
+				skipped++;
+				continue;
+			}
+
+			const prev = activeState.get(relPath);
+			if (!force && prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) {
+				skipped++;
+				continue; // no read, no realpath, no open
+			}
+
+			// Only now pay for confinement + read.
+			const file = await readConfined(realRoot, fullPath);
+			if (!file) {
+				skipped++;
+				continue;
+			}
+
+			const contentHash = createHash("sha256").update(file.content).digest("hex");
+			if (!force && prev && prev.contentHash === contentHash) {
+				// Touched but byte-identical (checkout, stash, rsync) — refresh the
+				// stat snapshot and skip embedding.
+				if (hasDbState) store.setFileHash(relPath, contentHash, file.mtimeMs, file.size);
+				activeState.set(relPath, { contentHash, mtimeMs: file.mtimeMs, size: file.size });
+				skipped++;
+				continue;
+			}
+
+			if (file.size > maxFileSize || hasNullBytes(file.content)) {
+				skipped++;
+				continue;
+			}
+
+			const chunks = await chunkContentTokens(relPath, file.content, {
+				tokenBudget,
+				tokenOverlap,
+				tokenizer,
+			});
+			if (chunks.length === 0) {
+				skipped++;
+				continue;
+			}
+
+			const embeddings = await embedder.embed(chunks.map((c) => c.content));
+			if (!Array.isArray(embeddings) || embeddings.length !== chunks.length) {
+				throw new Error(
+					`embedder returned ${Array.isArray(embeddings) ? embeddings.length : "non-array"} embeddings for ${chunks.length} chunks`,
+				);
+			}
+
+			const storeChunks = chunks.map((c, idx) => ({ ...c, embedding: embeddings[idx] }));
+			store.replaceFile(relPath, storeChunks);
+
+			if (hasDbState) store.setFileHash(relPath, contentHash, file.mtimeMs, file.size);
+			activeState.set(relPath, { contentHash, mtimeMs: file.mtimeMs, size: file.size });
+			indexed++;
+		} catch (err) {
+			if (signal?.aborted) throw err;
+			warn(`Error indexing ${relPath}: ${err.message}`);
+			errorDetails.push({ file: relPath, message: err.message });
 		}
 	}
 
