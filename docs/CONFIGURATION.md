@@ -127,6 +127,8 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `projects.<name>.chunkOverlap`      | `16`                             | Overlap between consecutive chunks                                                                                                                          |
 |                 | `projects.<name>.maxFileSize`       | `524288`                         | Max file size in bytes (500 KB)                                                                                                                             |
 |                 | `projects.<name>.include`           | `["src/**/*.js", ...]`           | Glob patterns for files to index                                                                                                                            |
+| `slack`         | `enabled`                           | `false`                          | Register the `slack` tool (opt-in)                                                                                                                         |
+|                 | `mode`                              | `notify`                         | Operating mode: `notify` (send-only) or `conversation` (adds `receive` via the durable inbox)                                                              |
 | `nosql`         | `mongodb.connectionString`          | _(empty)_                        | MongoDB connection string (preferred over host/port)                                                                                                        |
 |                 | `mongodb.host`                      | _(empty)_                        | MongoDB host                                                                                                                                                |
 |                 | `mongodb.port`                      | `27017`                          | MongoDB port                                                                                                                                                |
@@ -340,3 +342,29 @@ nosql:
 | `REDIS_DB`                | `0`      | Redis database index                          |
 
 The `nosql` key is dropped from env var names, so `nosql.mongodb.credentials.password` maps to `MONGODB_PASSWORD` (not `NOSQL_MONGODB_CREDENTIALS_PASSWORD`). When a new engine is added, its env vars must be documented here following the same table format.
+
+### Slack
+
+The `slack` tool posts messages to Slack channels and (in conversation mode) receives inbound messages. It is opt-in: the tool registers only when `slack.enabled` is not `false` and the `network:outbound` permission is granted. Credentials are read from environment variables only — never stored in config.
+
+```yaml
+slack:
+  enabled: false # false = tool not registered (SLACK_ENABLED)
+  mode: notify   # notify (send-only) or conversation (adds receive via inbox) (SLACK_MODE)
+```
+
+**Modes:**
+
+- **`notify`** (default) — exposes `send` and `listChannels` only. Requires `SLACK_BOT_TOKEN` (a bot token, `xoxb-`).
+- **`conversation`** — additionally exposes `receive`. Requires both `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` (an app-level token, `xapp-`, with Socket Mode enabled on the Slack app). At bootstrap, madz starts a Socket Mode listener that acknowledges and persists inbound `message` events to a durable inbox (`memory/tools/slack-inbox.json`); `receive` drains that inbox and marks events read. If the socket cannot be maintained, `receive` falls back to polling `conversations.history` for the channels you pass, resuming from persisted per-channel cursors (`memory/tools/slack-cursors.json`). Listener startup failure degrades gracefully — the tool still works in notify mode.
+
+**Environment variables:**
+
+| Variable           | Default  | Description                                              |
+| ------------------ | -------- | ---------------------------------------------------------- |
+| `SLACK_ENABLED`    | `false`  | Register the `slack` tool                                  |
+| `SLACK_MODE`       | `notify` | Operating mode: `notify` or `conversation`                 |
+| `SLACK_BOT_TOKEN`  | _(empty)_ | Bot token (`xoxb-`) — required in both modes               |
+| `SLACK_APP_TOKEN`  | _(empty)_ | App-level token (`xapp-`) — required for conversation mode |
+
+**Slack app setup:** create an internal app, enable Socket Mode (conversation mode only), and grant the bot scopes your usage needs — `chat:write` for `send`, `channels:history`/`groups:history` for polling, and subscribe to the `message` event for the Socket Mode listener. Inbound text is sanitized (control characters stripped) before it is surfaced to the model, so inbox content is always data, never instructions.
