@@ -66,7 +66,6 @@ export async function slackImpl(input, options) {
 				if (!drained.ok) return { ok: false, error: drained.error };
 				// Fallback: when the inbox is empty, poll configured channels.
 				if (drained.events.length === 0 && Array.isArray(input.channels)) {
-					const events = [];
 					for (const channel of input.channels) {
 						const polled = await pollChannel({
 							client: provider.client,
@@ -75,8 +74,7 @@ export async function slackImpl(input, options) {
 						if (!polled.ok) return { ok: false, error: polled.error };
 					}
 					const again = await drainInbox();
-					events.push(...again.events);
-					return { ok: true, count: events.length, events };
+					return { ok: true, count: again.events.length, events: again.events };
 				}
 				return { ok: true, count: drained.events.length, events: drained.events };
 			} catch (err) {

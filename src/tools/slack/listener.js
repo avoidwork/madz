@@ -2,34 +2,32 @@ import { SocketModeClient } from "@slack/socket-mode";
 import { logger } from "../../shared/logger.js";
 import { appendEvent } from "./inbox.js";
 
-const MAX_RECONNECT_ATTEMPTS = 5;
-const RECONNECT_BASE_DELAY_MS = 1000;
 const MESSAGE_EVENTS = new Set(["message"]);
 
 /**
- * Slack Socket Mode listener. Subscribes to message events and persists them
- * to the durable inbox. Reconnects with backoff; falls back to polling when
- * the socket cannot be maintained.
+ * Slack Socket Mode listener. Subscribes to message events, acknowledges each
+ * envelope (required — unacked events are retried by Slack), and persists them
+ * to the durable inbox. Reconnection is delegated to the SDK's built-in
+ * auto-reconnect, which handles Slack's periodic connection refreshes.
  */
 export class SlackListener {
 	/**
 	 * @param {object} options - Listener options
 	 * @param {string} options.appToken - Slack app-level token (xapp-)
 	 * @param {object} [options.client] - SocketModeClient instance (test injection)
-	 * @param {function} [options.onFallback] - Invoked when the socket is unrecoverable
+	 * @param {function} [options.onFallback] - Invoked when the socket cannot start
 	 */
 	constructor(options = {}) {
 		this.appToken = options.appToken;
 		this.client = options.client || null;
 		this.onFallback = options.onFallback || null;
 		this.running = false;
-		this.reconnectAttempts = 0;
 		this._shutdown = false;
 	}
 
 	/**
 	 * Start the listener. Resolves once the connection is established or the
-	 * retry budget is exhausted (in which case the fallback is invoked).
+	 * connection attempt fails (in which case the fallback is invoked).
 	 * @returns {Promise<boolean>} True when the socket is connected
 	 */
 	async start() {
@@ -44,13 +42,7 @@ export class SlackListener {
 					logger.error(`[slack-listener] event handling failed: ${err.message}`);
 				});
 			});
-			client.on("disconnected", () => {
-				this._onDisconnected().catch((err) => {
-					logger.error(`[slack-listener] reconnect failed: ${err.message}`);
-				});
-			});
 			await client.start();
-			this.reconnectAttempts = 0;
 			logger.info("[slack-listener] Socket Mode connected");
 			return true;
 		} catch (err) {
@@ -62,51 +54,47 @@ export class SlackListener {
 	}
 
 	/**
-	 * Handle an inbound event payload and persist it to the inbox.
-	 * @param {object} payload - Slack event payload
+	 * Handle an inbound event payload, acknowledge its envelope, and persist
+	 * it to the inbox. The SDK emits `{ ack, envelope_id, body, event, ... }`
+	 * for each events_api envelope; acking is required so Slack does not retry.
+	 * @param {object} payload - SDK event payload
 	 * @returns {Promise<void>}
 	 */
 	async _handleEvent(payload) {
 		const body = payload?.body || payload;
 		const type = body?.event?.type || body?.type;
-		if (!MESSAGE_EVENTS.has(type)) return;
-		const event = body.event || body;
-		if (!event.channel || !event.ts) return;
-		const result = await appendEvent({
-			eventId: body.event_id || `${event.channel}:${event.ts}`,
-			channel: event.channel,
-			ts: event.ts,
-			text: event.text || "",
-		});
-		if (result.added) {
-			logger.debug(`[slack-listener] event persisted: ${event.channel}`);
+		if (!MESSAGE_EVENTS.has(type)) {
+			// Still ack non-message envelopes so Slack stops retrying them.
+			await this._ack(payload);
+			return;
 		}
+		const event = body.event || body;
+		if (event.channel && event.ts) {
+			const result = await appendEvent({
+				eventId: body.event_id || `${event.channel}:${event.ts}`,
+				channel: event.channel,
+				ts: event.ts,
+				text: event.text || "",
+			});
+			if (result.added) {
+				logger.debug(`[slack-listener] event persisted: ${event.channel}`);
+			}
+		}
+		await this._ack(payload);
 	}
 
 	/**
-	 * Reconnect with exponential backoff; invoke the fallback when the retry
-	 * budget is exhausted.
+	 * Acknowledge the event envelope via the SDK-provided ack function.
+	 * @param {object} payload - SDK event payload
 	 * @returns {Promise<void>}
 	 */
-	async _onDisconnected() {
-		if (this._shutdown || !this.running) return;
-		this.reconnectAttempts += 1;
-		if (this.reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
-			logger.error("[slack-listener] reconnect budget exhausted — falling back");
-			this.running = false;
-			if (this.onFallback) this.onFallback(new Error("reconnect budget exhausted"));
-			return;
-		}
-		const delay = RECONNECT_BASE_DELAY_MS * 2 ** (this.reconnectAttempts - 1);
-		await new Promise((resolve) => setTimeout(resolve, delay));
-		if (this._shutdown) return;
-		try {
-			await this.client.start();
-			this.reconnectAttempts = 0;
-			logger.info("[slack-listener] reconnected");
-		} catch (err) {
-			logger.error(`[slack-listener] reconnect attempt failed: ${err.message}`);
-			await this._onDisconnected();
+	async _ack(payload) {
+		if (typeof payload?.ack === "function") {
+			try {
+				await payload.ack();
+			} catch (err) {
+				logger.debug(`[slack-listener] ack failed: ${err.message}`);
+			}
 		}
 	}
 

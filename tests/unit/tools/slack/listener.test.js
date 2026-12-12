@@ -74,12 +74,17 @@ describe("Slack Listener", () => {
 	});
 
 	describe("event handling", () => {
-		test("persists message events to the inbox", async () => {
+		test("persists message events to the inbox and acks the envelope", async () => {
 			await resetInbox();
 			const client = fakeClient();
 			const listener = new SlackListener({ appToken: "xapp-test", client });
 			await listener.start();
+			let acked = 0;
 			client.emit("message", {
+				ack: async () => {
+					acked += 1;
+				},
+				envelope_id: "env-1",
 				body: {
 					event_id: "evt-100",
 					event: { type: "message", channel: "C1", ts: "100.1", text: "hi" },
@@ -90,20 +95,44 @@ describe("Slack Listener", () => {
 			const state = await loadInbox();
 			assert.strictEqual(state.events.length, 1);
 			assert.strictEqual(state.events[0].eventId, "evt-100");
+			assert.strictEqual(acked, 1);
 			await listener.stop();
 		});
 
-		test("ignores non-message events", async () => {
+		test("acks non-message events without persisting them", async () => {
 			await resetInbox();
 			const client = fakeClient();
 			const listener = new SlackListener({ appToken: "xapp-test", client });
 			await listener.start();
+			let acked = 0;
 			client.emit("message", {
+				ack: async () => {
+					acked += 1;
+				},
+				envelope_id: "env-2",
 				body: { event_id: "evt-200", event: { type: "reaction_added", channel: "C1" } },
 			});
 			await new Promise((r) => setTimeout(r, 20));
 			const state = await loadInbox();
 			assert.strictEqual(state.events.length, 0);
+			assert.strictEqual(acked, 1);
+			await listener.stop();
+		});
+
+		test("persists even when ack is missing (test payloads)", async () => {
+			await resetInbox();
+			const client = fakeClient();
+			const listener = new SlackListener({ appToken: "xapp-test", client });
+			await listener.start();
+			client.emit("message", {
+				body: {
+					event_id: "evt-300",
+					event: { type: "message", channel: "C1", ts: "300.1", text: "no ack fn" },
+				},
+			});
+			await new Promise((r) => setTimeout(r, 20));
+			const state = await loadInbox();
+			assert.strictEqual(state.events.length, 1);
 			await listener.stop();
 		});
 	});

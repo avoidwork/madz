@@ -119,6 +119,7 @@ let onboardingInstance = null;
 let gcManager = null;
 let gcTrace = null;
 let shutdownFn = null;
+let slackListener = null;
 let compactContext;
 let getContextMessages;
 
@@ -325,6 +326,25 @@ async function doBootstrap() {
 
 	showToolResults = config.tui?.showToolResults;
 
+	// Slack Socket Mode listener — conversation mode only. The listener persists
+	// inbound message events to the durable inbox, which the slack tool's
+	// `receive` action drains. Failure degrades gracefully: the tool still works
+	// in notify mode and `receive` falls back to polling.
+	if (config.slack?.enabled !== false && config.slack?.mode === "conversation") {
+		try {
+			const { createListener } = await import("./src/tools/slack/listener.js");
+			slackListener = await createListener({
+				appToken: process.env.SLACK_APP_TOKEN,
+				onFallback: (err) => {
+					logger.warn(`[slack-listener] falling back to polling: ${err.message}`);
+				},
+			});
+		} catch (err) {
+			logger.warn(`[slack-listener] Failed to start: ${err.message}`);
+			slackListener = null;
+		}
+	}
+
 	registerShutdownHandler(runShutdown);
 }
 
@@ -522,6 +542,13 @@ async function runShutdown() {
 				onShutdown: async () => {
 					if (gcManager) gcManager.stop();
 					await destroyLoopPool();
+					if (slackListener) {
+						try {
+							await slackListener.stop();
+						} catch (err) {
+							logger.debug(`[slack-listener] stop error: ${err.message}`);
+						}
+					}
 					if (mcpAdapters) {
 						for (const adapter of mcpAdapters) {
 							await adapter.close();

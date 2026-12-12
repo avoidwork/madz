@@ -22,7 +22,7 @@ async function ensureDir() {
 
 /**
  * Load the inbox state from disk.
- * @returns {Promise<{events: Array<object>, nextId: number}>} Inbox state
+ * @returns {Promise<{events: Array<object>}>} Inbox state
  */
 export async function loadInbox() {
 	try {
@@ -30,16 +30,15 @@ export async function loadInbox() {
 		const parsed = JSON.parse(raw);
 		return {
 			events: Array.isArray(parsed.events) ? parsed.events : [],
-			nextId: typeof parsed.nextId === "number" ? parsed.nextId : 1,
 		};
 	} catch {
-		return { events: [], nextId: 1 };
+		return { events: [] };
 	}
 }
 
 /**
  * Persist the inbox state to disk atomically.
- * @param {{events: Array<object>, nextId: number}} state - Inbox state
+ * @param {{events: Array<object>}} state - Inbox state
  * @returns {Promise<void>}
  */
 async function saveInbox(state) {
@@ -71,8 +70,7 @@ export async function appendEvent(event) {
 		read: false,
 		receivedAt: new Date().toISOString(),
 	});
-	state.nextId += 1;
-	await enforceCap(state);
+	enforceCap(state);
 	await saveInbox(state);
 	return { ok: true, added: true };
 }
@@ -92,9 +90,9 @@ export function sanitizeText(text) {
 /**
  * Evict oldest read events until the inbox is under the size cap.
  * @param {{events: Array<object>}} state - Inbox state (mutated)
- * @returns {Promise<void>}
+ * @returns {void}
  */
-async function enforceCap(state) {
+function enforceCap(state) {
 	if (state.events.length <= MAX_EVENTS) return;
 	const read = state.events.filter((e) => e.read);
 	const unread = state.events.filter((e) => !e.read);
@@ -152,7 +150,7 @@ export async function saveCursor(channel, cursor) {
  */
 export async function resetInbox() {
 	await ensureDir();
-	await saveInbox({ events: [], nextId: 1 });
+	await saveInbox({ events: [] });
 	await writeFile(CURSORS_FILE, "{}", "utf8");
 }
 
