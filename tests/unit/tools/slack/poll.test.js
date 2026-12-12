@@ -1,7 +1,16 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert";
-import { pollChannel } from "../../../../src/tools/slack/poll.js";
-import { resetInbox, loadInbox, loadCursors } from "../../../../src/tools/slack/inbox.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Per-file storage so parallel test runs don't race on a shared inbox.
+const storageDir = await mkdtemp(join(tmpdir(), "slack-poll-test-"));
+process.env.SLACK_INBOX_FILE = join(storageDir, "slack-inbox.json");
+process.env.SLACK_CURSORS_FILE = join(storageDir, "slack-cursors.json");
+
+const { pollChannel } = await import("../../../../src/tools/slack/poll.js");
+const { resetInbox, loadInbox, loadCursors } = await import("../../../../src/tools/slack/inbox.js");
 
 /**
  * Build a fake WebClient exposing conversations.history.
@@ -23,6 +32,7 @@ describe("Slack Poll — polling fallback", () => {
 
 	after(async () => {
 		await resetInbox();
+		await rm(storageDir, { recursive: true, force: true });
 	});
 
 	test("requires client and channel", async () => {

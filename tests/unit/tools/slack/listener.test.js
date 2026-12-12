@@ -1,7 +1,16 @@
-import { test, describe } from "node:test";
+import { test, describe, after } from "node:test";
 import assert from "node:assert";
-import { SlackListener } from "../../../../src/tools/slack/listener.js";
-import { resetInbox, loadInbox } from "../../../../src/tools/slack/inbox.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Per-file storage so parallel test runs don't race on a shared inbox.
+const storageDir = await mkdtemp(join(tmpdir(), "slack-listener-test-"));
+process.env.SLACK_INBOX_FILE = join(storageDir, "slack-inbox.json");
+process.env.SLACK_CURSORS_FILE = join(storageDir, "slack-cursors.json");
+
+const { SlackListener } = await import("../../../../src/tools/slack/listener.js");
+const { resetInbox, loadInbox } = await import("../../../../src/tools/slack/inbox.js");
 
 /**
  * Build a fake SocketModeClient that records calls and can emit events.
@@ -108,6 +117,10 @@ describe("Slack Listener", () => {
 			await listener.stop();
 			assert.strictEqual(client.disconnected, 1);
 			assert.strictEqual(listener.running, false);
+		});
+
+		after(async () => {
+			await rm(storageDir, { recursive: true, force: true });
 		});
 	});
 });

@@ -4,8 +4,13 @@ import { dirname, join } from "node:path";
 import { logger } from "../../shared/logger.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
-const INBOX_FILE = join(__dirname, "../../../memory/tools/slack-inbox.json");
-const CURSORS_FILE = join(__dirname, "../../../memory/tools/slack-cursors.json");
+// Tests may override the storage location (e.g. per-file temp dirs) so that
+// parallel test runs don't race on a shared inbox file.
+const INBOX_FILE =
+	process.env.SLACK_INBOX_FILE || join(__dirname, "../../../memory/tools/slack-inbox.json");
+const CURSORS_FILE =
+	process.env.SLACK_CURSORS_FILE ||
+	join(__dirname, "../../../memory/tools/slack-cursors.json");
 const MAX_EVENTS = 500;
 
 /**
