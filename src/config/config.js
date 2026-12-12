@@ -30,6 +30,7 @@ import { ConfluenceSchema } from "./schemas/confluence.js";
 import { SlackSchema } from "./schemas/slack.js";
 import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
+import { NotifySchema } from "./schemas/notify.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -69,6 +70,7 @@ export const ConfigSchema = z.object({
 	jira: JiraSchema.default({}),
 	confluence: ConfluenceSchema.default({}),
 	slack: SlackSchema.default({}),
+	notify: NotifySchema.default({}),
 	browser: BrowserSchema.default({}),
 	search: SearchConfigSchema.default({}),
 	memory: MemorySchema.default({}),

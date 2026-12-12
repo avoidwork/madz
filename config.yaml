@@ -109,6 +109,14 @@ nosql:
       username: ""       # REDIS_USERNAME
       password: ""       # REDIS_PASSWORD
     db: 0                # REDIS_DB
+notify:
+  enabled: false # false = tool not registered (NOTIFY_ENABLED)
+  timeout: 30000  # default per-request timeout in ms; set here, not via env
+  # Channels are named push destinations the `notify` tool may post to. Each entry
+  # needs a `type` (slack|discord|telegram) and a `url`. For telegram, also set
+  # `chatId`. Webhook URLs and bot tokens are credentials: supply them via
+  # environment variables (NOTIFY_CHANNELS_<NAME>_URL), never stored here.
+  channels: {}
 persistence:
   mode: sqlite
 poppy:
