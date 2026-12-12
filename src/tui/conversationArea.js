@@ -464,9 +464,11 @@ const ConversationArea = forwardRef(function ConversationArea(
 				return;
 			}
 			if (result.action === "project" && result.subAction === "clear") {
-				// Silently notify the agent that we've returned to the root directory.
-				// The active project was already reset via _clearActiveProject above.
-				await handleChat("We are now working in madz root directory", { silentUser: true });
+				// Silently notify the agent that we've returned to the application
+				// root directory. The active project was already reset via
+				// _clearActiveProject above.
+				const appPath = config?.appPath || config?.cwd;
+				await handleChat(`We are now working in ${appPath} directory`, { silentUser: true });
 			} else if (result.action === "skill" && result.subAction === "invoke") {
 				// Route /SKILL through the deepagents skill system by synthesizing the
 				// "Run the <skill> skill [args]" prompt and dispatching it via handleChat.
