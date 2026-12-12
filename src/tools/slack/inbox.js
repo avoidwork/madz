@@ -9,8 +9,7 @@ const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const INBOX_FILE =
 	process.env.SLACK_INBOX_FILE || join(__dirname, "../../../memory/tools/slack-inbox.json");
 const CURSORS_FILE =
-	process.env.SLACK_CURSORS_FILE ||
-	join(__dirname, "../../../memory/tools/slack-cursors.json");
+	process.env.SLACK_CURSORS_FILE || join(__dirname, "../../../memory/tools/slack-cursors.json");
 const MAX_EVENTS = 500;
 
 /**
