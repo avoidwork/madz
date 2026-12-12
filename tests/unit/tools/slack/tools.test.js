@@ -85,10 +85,7 @@ describe("Slack Tool — slackImpl", () => {
 		mock.method(mockProvider, "send", async () => {
 			throw new Error("network down");
 		});
-		const result = await slackImpl(
-			{ action: "send", channel: "C1", text: "hello" },
-			withMock()
-		);
+		const result = await slackImpl({ action: "send", channel: "C1", text: "hello" }, withMock());
 		assert.ok(!result.ok);
 		assert.ok(result.error.includes("network down"));
 	});
@@ -155,7 +152,7 @@ describe("Slack Tool — receive (conversation mode)", () => {
 		};
 		const result = await slackImpl(
 			{ action: "receive", channels: ["C9"] },
-			{ _provider: mockProvider }
+			{ _provider: mockProvider },
 		);
 		assert.ok(result.ok);
 		assert.strictEqual(result.count, 1);
@@ -174,7 +171,7 @@ describe("Slack Tool — receive (conversation mode)", () => {
 		};
 		const result = await slackImpl(
 			{ action: "receive", channels: ["C9"] },
-			{ _provider: mockProvider }
+			{ _provider: mockProvider },
 		);
 		assert.ok(!result.ok);
 		assert.ok(result.error.includes("ratelimited"));

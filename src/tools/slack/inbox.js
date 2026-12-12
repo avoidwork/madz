@@ -81,7 +81,7 @@ export async function appendEvent(event) {
  */
 export function sanitizeText(text) {
 	if (typeof text !== "string") return "";
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control chars is the point
+	// oxlint-disable-next-line no-control-regex — stripping control chars is the point
 	return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 }
 
