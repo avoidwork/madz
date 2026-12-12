@@ -467,8 +467,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 				// Silently notify the agent that we've returned to the application
 				// root directory. The active project was already reset via
 				// _clearActiveProject above.
-				const appPath = config?.appPath || config?.cwd;
-				await handleChat(`We are now working in ${appPath} directory`, { silentUser: true });
+				await handleChat(buildClearProjectMessage(config), { silentUser: true });
 			} else if (result.action === "skill" && result.subAction === "invoke") {
 				// Route /SKILL through the deepagents skill system by synthesizing the
 				// "Run the <skill> skill [args]" prompt and dispatching it via handleChat.
@@ -1233,3 +1232,16 @@ const ConversationArea = forwardRef(function ConversationArea(
 });
 
 export default ConversationArea;
+
+/**
+ * Build the silent message sent to the agent when the active project is cleared.
+ * Both the /projects clear command and the projects panel's clear entry use this
+ * to avoid drift between the two call sites.
+ *
+ * @param {Object} config - The application config object
+ * @returns {string} The silent message string
+ */
+export function buildClearProjectMessage(config) {
+	const appPath = config?.appPath || config?.cwd;
+	return `We are now working in ${appPath} directory`;
+}

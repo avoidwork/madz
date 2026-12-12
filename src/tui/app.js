@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { Box, useApp, useInput, useWindowSize } from "ink";
-import ConversationArea from "./conversationArea.js";
+import ConversationArea, { buildClearProjectMessage } from "./conversationArea.js";
 import InputArea from "./inputArea.js";
 import { Banner } from "./banner.js";
 import { OnboardingPanel } from "./onboardingPanel.js";
@@ -266,8 +266,9 @@ function App({
 		setProjectCwd("");
 		safeChdir(config.cwd || process.cwd());
 		setCurrentView(PANELS.CONVERSATION);
-		// Silently notify the agent that we've returned to the root directory.
-		pendingSilentMessageRef.current = "We are now working in madz root directory.";
+		// Silently notify the agent that we've returned to the application
+		// root directory.
+		pendingSilentMessageRef.current = buildClearProjectMessage(config);
 	}, [config]);
 
 	// Dispatch a staged silent message once the conversation area is mounted.
