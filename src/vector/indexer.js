@@ -91,7 +91,7 @@ async function embedChunks(chunks, embedder, store, hasCache) {
 	if (!hasCache) return embedder.embed(chunks.map((c) => c.content));
 
 	const hashes = chunks.map((c) => createHash("sha256").update(c.content).digest("hex"));
-	const results = new Array(chunks.length);
+	const results = Array.from({ length: chunks.length });
 	/** @type {number[]} */
 	const misses = [];
 	for (let i = 0; i < chunks.length; i++) {
