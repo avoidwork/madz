@@ -40,6 +40,11 @@ confluence:
   rateLimit: 10
   timeout: 30000
   token: ""     # personal access token, sent as Bearer (CONFLUENCE_TOKEN)
+slack:
+  enabled: false # false = tool not registered (SLACK_ENABLED)
+  mode: notify   # notify (send-only) or conversation (adds receive via inbox) (SLACK_MODE)
+  # Credentials come from environment variables only: SLACK_BOT_TOKEN (both modes),
+  # SLACK_APP_TOKEN (conversation mode, Socket Mode). Never stored here.
 cwd: ""
 email:
   provider:

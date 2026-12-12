@@ -22,6 +22,7 @@ import { pptxTool, pptxImpl } from "./pptx/index.js";
 import { createApiTool } from "./api/index.js";
 import { jira } from "./jira/index.js";
 import { confluence } from "./confluence/index.js";
+import { slack } from "./slack/tools.js";
 import { graphql } from "./graphql/index.js";
 import { json } from "./json/index.js";
 import { yaml } from "./yaml/index.js";
@@ -83,6 +84,7 @@ export const TOOL_PERMISSIONS = {
 	api: ["network:outbound"],
 	jira: ["network:outbound"],
 	confluence: ["network:outbound"],
+	slack: ["network:outbound"],
 	graphql: ["network:outbound"],
 	json: ["filesystem:read"],
 	yaml: ["filesystem:read"],
@@ -216,6 +218,7 @@ export const TOOL_CLASSIFICATIONS = {
 	api: ["search", "research", "coding", "documentation", "debug"],
 	jira: ["search", "research", "coding", "documentation", "debug"],
 	confluence: ["search", "research", "coding", "documentation", "debug"],
+	slack: ["search", "research", "coding", "documentation", "debug"],
 	graphql: ["search", "research", "coding", "documentation", "debug"],
 	json: ["search", "research", "coding", "documentation", "debug"],
 	yaml: ["search", "research", "coding", "documentation", "debug"],
@@ -330,6 +333,7 @@ export const ORCHESTRATOR_TOOLS = [
 	"config",
 	"git",
 	"jira",
+	"slack",
 	"memory",
 	"mcp",
 	"process",
@@ -379,6 +383,7 @@ export const TOOLS = {
 	api: createApiTool,
 	jira,
 	confluence,
+	slack,
 	graphql,
 	json,
 	yaml,
@@ -602,6 +607,12 @@ export async function buildToolConfig(options) {
 			case "confluence": {
 				if (!hasAllPerms || config?.confluence?.enabled === false) continue;
 				tools.push(TOOLS.confluence);
+				continue;
+			}
+
+			case "slack": {
+				if (!hasAllPerms || config?.slack?.enabled === false) continue;
+				tools.push(TOOLS.slack);
 				continue;
 			}
 
