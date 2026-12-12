@@ -41,6 +41,7 @@ import { env } from "./env/index.js";
 import { config } from "./config/index.js";
 import { decision } from "./decision/index.js";
 import { poppy, poppyImpl } from "./poppy/index.js";
+import { notify } from "./notify/index.js";
 import { tool } from "@langchain/core/tools";
 import { MCPAdapter } from "@langchain/mcp-adapters";
 import { createAuthProvider } from "./mcp/authProvider.js";
@@ -85,6 +86,7 @@ export const TOOL_PERMISSIONS = {
 	jira: ["network:outbound"],
 	confluence: ["network:outbound"],
 	slack: ["network:outbound"],
+	notify: ["network:outbound"],
 	graphql: ["network:outbound"],
 	json: ["filesystem:read"],
 	yaml: ["filesystem:read"],
@@ -219,6 +221,7 @@ export const TOOL_CLASSIFICATIONS = {
 	jira: ["search", "research", "coding", "documentation", "debug"],
 	confluence: ["search", "research", "coding", "documentation", "debug"],
 	slack: ["search", "research", "coding", "documentation", "debug"],
+	notify: ["search", "research", "coding", "documentation", "debug"],
 	graphql: ["search", "research", "coding", "documentation", "debug"],
 	json: ["search", "research", "coding", "documentation", "debug"],
 	yaml: ["search", "research", "coding", "documentation", "debug"],
@@ -338,6 +341,7 @@ export const ORCHESTRATOR_TOOLS = [
 	"mcp",
 	"process",
 	"poppy",
+	"notify",
 	"image",
 	"sampling",
 	"session",
@@ -384,6 +388,7 @@ export const TOOLS = {
 	jira,
 	confluence,
 	slack,
+	notify,
 	graphql,
 	json,
 	yaml,
@@ -613,6 +618,12 @@ export async function buildToolConfig(options) {
 			case "slack": {
 				if (!hasAllPerms || config?.slack?.enabled === false) continue;
 				tools.push(TOOLS.slack);
+				continue;
+			}
+
+			case "notify": {
+				if (!hasAllPerms || config?.notify?.enabled !== true) continue;
+				tools.push(TOOLS.notify);
 				continue;
 			}
 

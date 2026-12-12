@@ -87,7 +87,12 @@ The tool schema accepts `channel` and `message` only. `notifyImpl` looks the cha
 
 ## Risks / Trade-offs
 
-- **Dynamic record keys may not round-trip through the loader's reverse map** → verify with a test that materializes a channel from an env var rather than assuming `loader.js:281` covers this shape. If it does not, channels are config-file-only and the spec's credential-by-environment requirement needs revisiting.
+- **Dynamic record keys may not round-trip through the loader's reverse map** → **resolved during implementation.** Verified: `buildReverseMap` registers `__record__:NOTIFY_CHANNELS` plus `__subpath__` templates for `type`, `url`, `chatId`, and `timeout`, and `NOTIFY_CHANNELS_OPS_URL` / `_TYPE` / `_CHAT_ID` / `_TIMEOUT` materialize correctly. Covered by `tests/unit/config/notifyEnv.test.js`.
+
+- **The loader coerces numeric-looking env values, breaking string and number fields** → **found during implementation, two fixes.** `NOTIFY_CHANNELS_OPS_TIMEOUT=5000` arrived as the string `"5000"` and failed `z.number()`; `NOTIFY_CHANNELS_ALERTS_CHAT_ID=-1001234567890` arrived as a number and failed `z.string()`. Both fields now use `z.coerce` — `z.coerce.number()` for timeouts, `z.coerce.string()` for `chatId` (Telegram chat ids are large negative integers where a number risks precision loss).
+
+- **`NOTIFY_TIMEOUT` does not materialize the section-level default** → **accepted limitation.** `timeout` is in the loader's `DROPPED_KEYS` list (`src/config/loader.js:18`), so the section-level default is not env-addressable; `NOTIFY_TIMEOUT` is silently ignored. The per-channel override works because it resolves through the record subpath template. The section default is therefore set in `config.yaml`, and the comment there says so rather than naming a non-existent env var.
+
 - **`config.yaml` key sorting** → `sortConfigKeys` (`src/config/loader.js:643`) may reorder the new `notify:` block. Insert it in sorted position and confirm the file stays stable across a config write.
 - **Module-level config caching in tests** → `_resetConfigCache` (`src/config/loader.js:668`) likely needs calling between tests. Confirm against existing tool tests rather than assuming.
 - **Global `fetch` mocking can leak between tests** → restore the original in teardown; assert no-fetch on the rejection paths explicitly.
