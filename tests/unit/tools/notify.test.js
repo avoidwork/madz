@@ -287,6 +287,44 @@ describe("notifyImpl schema validation", () => {
 	});
 });
 
+describe("notifyImpl URL policy", () => {
+	it("never fetches a channel whose URL fails the outbound policy", async () => {
+		let called = false;
+		const result = await notifyImpl(
+			{ channel: "evil", message: "hi" },
+			{
+				_config: {
+					notify: { channels: { evil: { type: "slack", url: "file:///etc/passwd" } } },
+				},
+				_fetch: async () => {
+					called = true;
+					return { ok: true, status: 200, text: async () => "" };
+				},
+			},
+		);
+		assert.strictEqual(result.ok, false);
+		assert.strictEqual(called, false, "a rejected URL must never be fetched");
+	});
+
+	it("still delivers to a valid channel alongside a rejected one", async () => {
+		const result = await notifyImpl(
+			{ channel: "good", message: "hi" },
+			{
+				_config: {
+					notify: {
+						channels: {
+							good: { type: "discord", url: "https://discord.test/hook" },
+							evil: { type: "slack", url: "gopher://example.test/" },
+						},
+					},
+				},
+				_fetch: async () => ({ ok: true, status: 200, text: async () => "" }),
+			},
+		);
+		assert.strictEqual(result.ok, true);
+	});
+});
+
 describe("notify tool invoke path", () => {
 	it("routes invoke through notifyImpl", async () => {
 		// The wrapper binds module-scope config, which has no channels in the test

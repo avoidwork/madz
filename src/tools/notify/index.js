@@ -2,6 +2,7 @@ import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { loadConfig } from "../../config/loader.js";
 import { NOTIFY_DEFAULT_TIMEOUT, NOTIFY_MAX_MESSAGE_CHARS } from "../../config/schemas/notify.js";
+import { validateNotifyChannels } from "../../sandbox/notifyChannels.js";
 import { logger } from "../../shared/logger.js";
 
 const config = loadConfig();
@@ -70,7 +71,10 @@ export async function notifyImpl(input, options = {}) {
 	const { channel: channelName, message } = input || {};
 	const config = options._config || loadConfig();
 	const notifyConfig = config?.notify || {};
-	const channels = notifyConfig.channels || {};
+	// URLs are validated against the outbound URL policy before use. Validation
+	// normally happens at config load; re-checking here keeps the guarantee even
+	// when a config object is injected or assembled outside the loader.
+	const { channels } = validateNotifyChannels(notifyConfig);
 
 	const channel = channels[channelName];
 	if (!channel) {
