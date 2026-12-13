@@ -137,6 +137,39 @@ function getSpanTracer() {
 	return noopTracer;
 }
 
+/**
+ * Run `fn` inside a root span opened in the ambient context.
+ *
+ * Starts a span via `getSpanTracer()`, runs `fn` inside
+ * `context.with(trace.setSpan(context.active(), span), fn)`, records
+ * exceptions, sets status, and ends the span in `finally`. When telemetry is
+ * disabled the no-op tracer keeps the span inert rather than throwing.
+ * @param {string} name - Span name
+ * @param {object} [attributes] - Span attributes
+ * @param {Function} fn - Work to run inside the span
+ * @param {import("@opentelemetry/api").Tracer} [tracer] - Optional tracer override (for tests)
+ * @returns {Promise<*>} The result of `fn`
+ */
+export async function withRootSpan(name, attributes, fn, tracer = getSpanTracer()) {
+	const span = tracer.startSpan(name, {
+		kind: SpanKind.INTERNAL,
+		...(attributes ? { attributes } : {}),
+	});
+	return context.with(trace.setSpan(context.active(), span), async () => {
+		try {
+			const result = await fn();
+			span.setStatus({ code: SpanStatusCode.OK });
+			return result;
+		} catch (err) {
+			span.recordException(err);
+			span.setStatus({ code: SpanStatusCode.ERROR });
+			throw err;
+		} finally {
+			span.end();
+		}
+	});
+}
+
 /** Resolve a (possibly relative) config path against the configured cwd. */
 function fromCwd(path) {
 	return resolve(config?.cwd || process.cwd(), path);
@@ -378,48 +411,35 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 	// Open a turn-level root span inside the ambient context so LLM spans,
 	// skill spans, and auto-instrumented HTTP spans nest under it instead of
 	// being orphans. The span is ended when the turn settles.
-	const turnSpan = getSpanTracer().startSpan("agent.turn", {
-		kind: SpanKind.INTERNAL,
-		attributes: { "mz.turn.provider": providerName },
-	});
-	return context.with(trace.setSpan(context.active(), turnSpan), async () => {
-		try {
-			const stream = await agent.stream(input, {
-				configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
-				maxTokens: providerConfig.maxTokens,
-				signal,
-				recursionLimit: config.agent?.recursionLimit,
-				streamMode: ["messages", "tools", "values"],
-				subgraphs: true,
+	return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
+		const stream = await agent.stream(input, {
+			configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
+			maxTokens: providerConfig.maxTokens,
+			signal,
+			recursionLimit: config.agent?.recursionLimit,
+			streamMode: ["messages", "tools", "values"],
+			subgraphs: true,
+		});
+		// A detected loop abandons the stream; the caller (the TUI) sends the silent
+		// nudge, the same way it sends the reasoning-only "Continue".
+		const { content, reasoning, interrupted, lastEventType, loopDetected, silentViolation } =
+			await consumeStream(stream, streamingCallback, {
+				showToolResults,
+				loopDetector,
+				subagent: loopConfig.subagent !== false,
+				toolCalls: loopConfig.toolCallsEnabled !== false,
+				silent: config.agent?.silent === true,
 			});
-			// A detected loop abandons the stream; the caller (the TUI) sends the silent
-			// nudge, the same way it sends the reasoning-only "Continue".
-			const { content, reasoning, interrupted, lastEventType, loopDetected, silentViolation } =
-				await consumeStream(stream, streamingCallback, {
-					showToolResults,
-					loopDetector,
-					subagent: loopConfig.subagent !== false,
-					toolCalls: loopConfig.toolCallsEnabled !== false,
-					silent: config.agent?.silent === true,
-				});
-			turnSpan.setStatus({ code: SpanStatusCode.OK });
-			return {
-				provider: providerName,
-				content,
-				reasoning: reasoning || undefined,
-				tokens: { input: 0, output: 0 },
-				interrupted,
-				lastEventType,
-				loopDetected,
-				silentViolation,
-			};
-		} catch (err) {
-			turnSpan.recordException(err);
-			turnSpan.setStatus({ code: SpanStatusCode.ERROR });
-			throw err;
-		} finally {
-			turnSpan.end();
-		}
+		return {
+			provider: providerName,
+			content,
+			reasoning: reasoning || undefined,
+			tokens: { input: 0, output: 0 },
+			interrupted,
+			lastEventType,
+			loopDetected,
+			silentViolation,
+		};
 	});
 }
 
@@ -571,22 +591,11 @@ async function runIndexCode() {
 	const { createVectorStore } = await import("./src/vector/store.js");
 	const { createEmbedder } = await import("./src/vector/embedder.js");
 	const { reindex } = await import("./src/vector/indexer.js");
-	const { context, trace, SpanKind, SpanStatusCode } = await import("@opentelemetry/api");
 
 	// Root span for the indexing run so the work is traced, not orphaned.
-	const indexSpan = getSpanTracer().startSpan("agent.index", { kind: SpanKind.INTERNAL });
-	return context.with(trace.setSpan(context.active(), indexSpan), async () => {
-		try {
-			const code = await indexProjects({ createVectorStore, createEmbedder, reindex });
-			indexSpan.setStatus({ code: SpanStatusCode.OK });
-			return code;
-		} catch (err) {
-			indexSpan.recordException(err);
-			indexSpan.setStatus({ code: SpanStatusCode.ERROR });
-			throw err;
-		} finally {
-			indexSpan.end();
-		}
+	return withRootSpan("agent.index", undefined, async () => {
+		const code = await indexProjects({ createVectorStore, createEmbedder, reindex });
+		return code;
 	});
 }
 
