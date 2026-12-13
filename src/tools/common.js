@@ -1,6 +1,29 @@
 import { resolvePath } from "../sandbox/pathResolver.js";
 import { stat as statAsync, access } from "node:fs/promises";
 import AdmZip from "adm-zip";
+import { z } from "zod";
+
+/**
+ * Build a zod superRefine helper that rejects fields which only apply to a
+ * different action.
+ * @param {object} data - The data object being validated
+ * @param {z.RefinementCtx} ctx - The zod refinement context
+ * @param {string} action - The current action
+ * @returns {(field: string, allowedActions: string[]) => void} A closure that
+ *   adds a custom issue when `field` is present but `action` is not in
+ *   `allowedActions`
+ */
+export function rejectFieldForAction(data, ctx, action) {
+	return (field, allowedActions) => {
+		if (data[field] !== undefined && !allowedActions.includes(action)) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: [field],
+				message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
+			});
+		}
+	};
+}
 
 /**
  * Validate a file path against the sandbox allowlist.

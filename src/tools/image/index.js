@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { readFile, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { loadConfig } from "../../config/loader.js";
-import { validatePath } from "../common.js";
+import { validatePath, rejectFieldForAction } from "../common.js";
 
 const DEFAULT_TIMEOUT = 30000;
 
@@ -413,17 +413,7 @@ export const imageSchema = z
 	})
 	.superRefine((data, ctx) => {
 		const { action } = data;
-		// Reject fields that only apply to a different action, so the schema
-		// makes it explicit which parameters belong to which action.
-		const rejectField = (field, allowedActions) => {
-			if (data[field] !== undefined && !allowedActions.includes(action)) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					path: [field],
-					message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
-				});
-			}
-		};
+		const rejectField = rejectFieldForAction(data, ctx, action);
 		rejectField("output", ["resize", "convert"]);
 		rejectField("width", ["resize"]);
 		rejectField("height", ["resize"]);
