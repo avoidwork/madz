@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import SelectInput from "ink-select-input";
-import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { parseFrontmatter } from "../memory/reader.js";
 import { resumeSession } from "../session/resume.js";
 import { isValidSessionId } from "../session/sessionId.js";
 import { ActiveItem, ActiveIndicator } from "./selectComponents.js";
 import { sanitizeLine } from "./sanitize.js";
+import { useMarkdownEntries } from "./useMarkdownEntries.js";
 
 /**
  * SessionsPanel — browse and resume past sessions.
@@ -30,95 +29,67 @@ export function SessionsPanel({ sessionState, config, onViewChange, onResumeSess
 	const limit = Math.max(1, rows - 4);
 
 	// Async load session list
-	useEffect(() => {
-		let cancelled = false;
-		async function load() {
-			try {
-				const sessionsDir = config?.memory?.sessionsDir || "memory/sessions/";
-				const cwd = config?.cwd || process.cwd();
-				const dir = join(cwd, sessionsDir);
-				let files;
-				try {
-					files = await readdir(dir);
-				} catch (_err) {
-					setSessions([]);
-					setLoading(false);
-					return;
-				}
-				const mdFiles = files.filter((f) => f.endsWith(".md"));
-				const entries = [];
-				for (const file of mdFiles) {
-					try {
-						const filepath = join(dir, file);
-						const st = await stat(filepath);
-						const content = await readFile(filepath, "utf-8");
-						const { frontmatter, content: body } = parseFrontmatter(content);
-						const sessionId = file.replace(/\.md$/, "");
-						// Files whose name is not a valid session ID cannot be resumed
-						if (!isValidSessionId(sessionId)) continue;
+	const sessionsDir = config?.memory?.sessionsDir || "memory/sessions/";
+	const cwd = config?.cwd || process.cwd();
+	const dir = join(cwd, sessionsDir);
+	const transform = useCallback((file, filepath, st, frontmatter, content) => {
+		const sessionId = file.replace(/\.md$/, "");
+		// Files whose name is not a valid session ID cannot be resumed
+		if (!isValidSessionId(sessionId)) return null;
 
-						// Synthesize a topic from the first user message
-						let topic = "";
-						let isCronJob = false;
-						try {
-							const exchanges = JSON.parse(body);
-							if (Array.isArray(exchanges)) {
-								const firstUser = exchanges.find((e) => e.role === "user");
-								if (firstUser?.content) {
-									const msg = firstUser.content;
-									topic = sanitizeLine(msg)
-										.replace(/[\n\r]+/g, " ")
-										.replace(/\s+/g, " ")
-										.trim()
-										.slice(0, 80);
+		// Synthesize a topic from the first user message
+		let topic = "";
+		let isCronJob = false;
+		try {
+			const exchanges = JSON.parse(content);
+			if (Array.isArray(exchanges)) {
+				const firstUser = exchanges.find((e) => e.role === "user");
+				if (firstUser?.content) {
+					const msg = firstUser.content;
+					topic = sanitizeLine(msg)
+						.replace(/[\n\r]+/g, " ")
+						.replace(/\s+/g, " ")
+						.trim()
+						.slice(0, 80);
 
-									// Filter out cron-triggered skill executions
-									isCronJob = /^run the .+ skill/i.test(msg.trim());
-								}
-							}
-						} catch (_e) {
-							// Body is not JSON — leave topic empty
-						}
-
-						// Skip cron job sessions
-						if (isCronJob) continue;
-
-						entries.push({
-							sessionId,
-							fileName: file,
-							mtime: st.mtime,
-							size: st.size,
-							messageCount: frontmatter.messageCount ?? 0,
-							startedAt: frontmatter.startedAt || null,
-							endedAt: frontmatter.endedAt || null,
-							topic,
-						});
-					} catch (_err) {
-						// skip unreadable files
-					}
-				}
-				// Sort by endedAt descending (most recent first), fallback to mtime
-				entries.sort((a, b) => {
-					const aTime = a.endedAt ? new Date(a.endedAt).getTime() : a.mtime.getTime();
-					const bTime = b.endedAt ? new Date(b.endedAt).getTime() : b.mtime.getTime();
-					return bTime - aTime;
-				});
-				if (!cancelled) {
-					setSessions(entries);
-					setLoading(false);
-				}
-			} catch (err) {
-				if (!cancelled) {
-					setError(err.message);
-					setLoading(false);
+					// Filter out cron-triggered skill executions
+					isCronJob = /^run the .+ skill/i.test(msg.trim());
 				}
 			}
+		} catch (_e) {
+			// Body is not JSON — leave topic empty
 		}
-		load();
-		return () => {
-			cancelled = true;
+
+		// Skip cron job sessions
+		if (isCronJob) return null;
+
+		return {
+			sessionId,
+			fileName: file,
+			mtime: st.mtime,
+			size: st.size,
+			messageCount: frontmatter.messageCount ?? 0,
+			startedAt: frontmatter.startedAt || null,
+			endedAt: frontmatter.endedAt || null,
+			topic,
 		};
-	}, [config?.memory?.sessionsDir, config?.cwd]);
+	}, []);
+	const {
+		entries: loadedSessions,
+		loading: sessionsLoading,
+		error: loadError,
+	} = useMarkdownEntries(dir, transform);
+	useEffect(() => {
+		// Sort by endedAt descending (most recent first), fallback to mtime
+		const sorted = [...loadedSessions].sort((a, b) => {
+			const aTime = a.endedAt ? new Date(a.endedAt).getTime() : a.mtime.getTime();
+			const bTime = b.endedAt ? new Date(b.endedAt).getTime() : b.mtime.getTime();
+			return bTime - aTime;
+		});
+		setSessions(sorted);
+		setLoading(sessionsLoading);
+		setError(loadError);
+	}, [loadedSessions, sessionsLoading, loadError]);
 
 	const handleResume = useCallback(
 		async (sessionId) => {
