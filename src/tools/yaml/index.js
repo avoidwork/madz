@@ -1,6 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { load, dump } from "js-yaml";
+import { applyMapping } from "../common.js";
 
 /**
  * Parse a YAML string into an object.
@@ -52,38 +53,7 @@ function transformYaml(input, mapping) {
 		return { ok: false, error: "Mapping must be an object with key-value pairs" };
 	}
 
-	const transform = (obj) => {
-		if (obj === null || obj === undefined) return obj;
-		if (typeof obj !== "object") return obj;
-		if (Array.isArray(obj)) return obj.map(transform);
-
-		const result = {};
-		for (const [newKey, oldKey] of Object.entries(rules)) {
-			if (typeof oldKey === "string" && oldKey in obj) {
-				result[newKey] = transform(obj[oldKey]);
-			} else if (typeof oldKey === "object" && oldKey !== null) {
-				for (const [nestedNew, nestedOld] of Object.entries(oldKey)) {
-					if (typeof nestedOld === "string") {
-						const parts = nestedOld.split(".");
-						let val = obj;
-						for (const part of parts) {
-							if (val === undefined || val === null) {
-								val = undefined;
-								break;
-							}
-							val = val[part];
-						}
-						if (val !== undefined) {
-							result[nestedNew] = transform(val);
-						}
-					}
-				}
-			}
-		}
-		return result;
-	};
-
-	return { ok: true, data: transform(data) };
+	return { ok: true, data: applyMapping(data, rules) };
 }
 
 /**

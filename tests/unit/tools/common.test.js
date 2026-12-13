@@ -23,6 +23,7 @@ import {
 	extractZipGlob,
 	ZipExtractionError,
 	rejectFieldForAction,
+	applyMapping,
 	SUPPORTED_FORMATS,
 	ZIP_FORMATS,
 	PDF_FORMATS,
@@ -309,6 +310,79 @@ describe("extractZipGlob", () => {
 		await assert.rejects(extractZipGlob("/tmp/nonexistent.zip", "ppt/slides/slide*.xml"), {
 			name: "ZipExtractionError",
 		});
+	});
+});
+
+// --- applyMapping ---
+
+describe("applyMapping", () => {
+	it("performs a flat key remap", () => {
+		const result = applyMapping(
+			{ firstName: "Alice", age: 30 },
+			{ name: "firstName", years: "age" },
+		);
+		assert.deepStrictEqual(result, { name: "Alice", years: 30 });
+	});
+
+	it("supports nested dot-path remap", () => {
+		const result = applyMapping(
+			{ user: { firstName: "Alice", lastName: "Smith" } },
+			{ name: { name: "user.firstName" }, surname: { surname: "user.lastName" } },
+		);
+		assert.deepStrictEqual(result, { name: "Alice", surname: "Smith" });
+	});
+
+	it("omits missing keys", () => {
+		const result = applyMapping({ a: 1 }, { x: "a", y: "nonexistent" });
+		assert.deepStrictEqual(result, { x: 1 });
+	});
+
+	it("passes through null and undefined values", () => {
+		const result = applyMapping({ a: null, b: undefined, c: 42 }, { x: "a", y: "b", z: "c" });
+		assert.deepStrictEqual(result, { x: null, y: undefined, z: 42 });
+	});
+
+	it("maps arrays of objects element-wise", () => {
+		const result = applyMapping([{ name: "Alice" }, { name: "Bob" }], { n: "name" });
+		assert.deepStrictEqual(result, [{ n: "Alice" }, { n: "Bob" }]);
+	});
+
+	it("handles empty rules object", () => {
+		const result = applyMapping({ a: 1 }, {});
+		assert.deepStrictEqual(result, {});
+	});
+
+	it("handles non-string rule values by skipping them", () => {
+		const result = applyMapping({ a: 1 }, { x: 42, y: "a" });
+		assert.deepStrictEqual(result, { y: 1 });
+	});
+
+	it("handles deeply nested paths through null intermediates", () => {
+		const result = applyMapping({ a: null }, { x: { x: "a.b.c" } });
+		assert.deepStrictEqual(result, {});
+	});
+
+	it("does not pollute the prototype via __proto__", () => {
+		const result = applyMapping({ a: 1 }, { ["__proto__"]: "a", x: "a" });
+		assert.deepStrictEqual(result, { x: 1 });
+		assert.strictEqual({}.polluted, undefined);
+	});
+
+	it("does not pollute the prototype via constructor", () => {
+		const result = applyMapping({ a: 1 }, { constructor: "a", x: "a" });
+		assert.deepStrictEqual(result, { x: 1 });
+		assert.strictEqual({}.polluted, undefined);
+	});
+
+	it("returns primitives unchanged", () => {
+		assert.strictEqual(applyMapping(5, { x: "a" }), 5);
+		assert.strictEqual(applyMapping("str", { x: "a" }), "str");
+		assert.strictEqual(applyMapping(null, { x: "a" }), null);
+	});
+
+	it("uses own properties only (does not leak inherited keys)", () => {
+		const result = applyMapping({ a: 1 }, { x: "toString" });
+		assert.deepStrictEqual(result, {});
 	});
 });
 

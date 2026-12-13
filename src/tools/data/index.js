@@ -3,6 +3,7 @@ import { z } from "zod";
 import { load, dump } from "js-yaml";
 import { parse } from "csv-parse/sync";
 import { stringify } from "csv-stringify/sync";
+import { applyMapping } from "../common.js";
 
 /**
  * Map each conversion action to the format of its input string.
@@ -64,15 +65,7 @@ function jsonToCsv(input, mapping) {
 		} catch (err) {
 			return { ok: false, error: `Invalid mapping JSON: ${err.message}` };
 		}
-		mapped = records.map((record) => {
-			const row = {};
-			for (const [newKey, oldKey] of Object.entries(rules)) {
-				if (typeof oldKey === "string" && Object.prototype.hasOwnProperty.call(record, oldKey)) {
-					row[newKey] = record[oldKey];
-				}
-			}
-			return row;
-		});
+		mapped = records.map((record) => applyMapping(record, rules));
 	}
 
 	const headers = [...new Set(mapped.flatMap((record) => Object.keys(record)))];

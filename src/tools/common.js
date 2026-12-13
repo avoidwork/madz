@@ -26,6 +26,54 @@ export function rejectFieldForAction(data, ctx, action) {
 }
 
 /**
+ * Apply key-mapping rules to a data object recursively.
+ *
+ * Supports flat remaps (`{ newKey: "oldKey" }`), nested dot-path remaps
+ * (`{ newKey: { nestedNew: "a.b.c" } }`), arrays (mapped element-wise), and
+ * null/undefined passthrough. Keys `__proto__` and `constructor` are skipped
+ * to prevent prototype pollution.
+ * @param {unknown} data - The data to transform
+ * @param {Record<string, unknown>} rules - Mapping rules (newKey → oldKey or nested object)
+ * @returns {unknown} The transformed data
+ */
+export function applyMapping(data, rules) {
+	const transform = (obj) => {
+		if (obj === null || obj === undefined) return obj;
+		if (typeof obj !== "object") return obj;
+		if (Array.isArray(obj)) return obj.map(transform);
+
+		const result = {};
+		for (const [newKey, oldKey] of Object.entries(rules)) {
+			if (newKey === "__proto__" || newKey === "constructor") continue;
+			if (typeof oldKey === "string" && Object.prototype.hasOwnProperty.call(obj, oldKey)) {
+				result[newKey] = transform(obj[oldKey]);
+			} else if (typeof oldKey === "object" && oldKey !== null) {
+				for (const [nestedNew, nestedOld] of Object.entries(oldKey)) {
+					if (nestedNew === "__proto__" || nestedNew === "constructor") continue;
+					if (typeof nestedOld === "string") {
+						const parts = nestedOld.split(".");
+						let val = obj;
+						for (const part of parts) {
+							if (val === undefined || val === null) {
+								val = undefined;
+								break;
+							}
+							val = val[part];
+						}
+						if (val !== undefined) {
+							result[nestedNew] = transform(val);
+						}
+					}
+				}
+			}
+		}
+		return result;
+	};
+
+	return transform(data);
+}
+
+/**
  * Validate a file path against the sandbox allowlist.
  * @param {string} filePath - The file path to validate
  * @param {string[]} allowedPaths - List of allowed sandbox directories
