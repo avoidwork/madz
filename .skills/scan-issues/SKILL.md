@@ -11,6 +11,12 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
+> **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches a worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
+> - For git: use `git -C "$WORKTREE_PATH" <command>`.
+> - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
+> - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
+> - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after a worktree is created. All worktree work happens in the worktree only.
+
 An autonomous issue scanner and fixer. Finds approved, unassigned issues and processes them through the `fix-issue` pipeline. Worktree isolation is handled internally by `create-feature`.
 
 ## Workflow
@@ -276,25 +282,31 @@ If a PR cannot merge because it conflicts with the default branch, resolve the c
    DEFAULT_BRANCH=$(git remote show origin | sed -n 's/.*HEAD branch: //p')
    PR_BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq '.headRefName' --repo "$REPO")
 
-   git fetch origin "$PR_BRANCH" "$DEFAULT_BRANCH"
-   git worktree add "$WORKTREE_PATH" "origin/$PR_BRANCH"
-   cd "$WORKTREE_PATH"
+   git -C "$PROJECT_ROOT" fetch origin "$PR_BRANCH" "$DEFAULT_BRANCH"
+   git -C "$PROJECT_ROOT" worktree add "$WORKTREE_PATH" "origin/$PR_BRANCH"
+
+   # VERIFY the worktree is the intended target before any further work.
+   WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
+   if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
+     echo "ERROR: Worktree top-level '$WORKTREE_TOPLEVEL' does not match '$WORKTREE_PATH'. Aborting."
+     exit 1
+   fi
    ```
 
 3. **Merge the default branch into the PR branch.** Use `--no-commit` so the merge is staged but not committed, letting the same commit step handle both the clean and conflicted cases:
    ```bash
-   git merge --no-commit "origin/$DEFAULT_BRANCH"
+   git -C "$WORKTREE_PATH" merge --no-commit "origin/$DEFAULT_BRANCH"
    ```
 
 4. **Resolve conflicts.** If the merge reports conflicts, resolve them manually:
-   - Inspect each conflicted file: `git status` lists them.
+   - Inspect each conflicted file: `git -C "$WORKTREE_PATH" status` lists them.
    - Edit each file to keep the correct changes, removing conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
-   - Stage the resolved files: `git add <file>`.
+   - Stage the resolved files: `git -C "$WORKTREE_PATH" add <file>`.
 
 5. **Commit and push.** Once the merge is complete (clean or resolved) and staged:
    ```bash
-   git commit --no-edit
-   git push origin "HEAD:refs/heads/$PR_BRANCH"
+   git -C "$WORKTREE_PATH" commit --no-edit
+   git -C "$WORKTREE_PATH" push origin "HEAD:refs/heads/$PR_BRANCH"
    ```
 
 6. **Verify.** Confirm the PR is now mergeable:
@@ -305,8 +317,7 @@ If a PR cannot merge because it conflicts with the default branch, resolve the c
 
 7. **Clean up the worktree.** Return to the original directory and remove the worktree:
    ```bash
-   cd "$PROJECT_ROOT"
-   git worktree remove "$WORKTREE_PATH" --force
+   git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force
    ```
 
 **Note:** Each conflict resolution runs in its own worktree with its own session ID, so parallel runs never share a checkout and never collide on the same branch. If the PR branch is already up to date with the default branch (no merge needed), `git merge --no-commit` reports "Already up to date" — skip the commit and push, then clean up.

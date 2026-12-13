@@ -11,6 +11,12 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
+> **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
+> - For git: use `git -C "$WORKTREE_PATH" <command>`.
+> - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
+> - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
+> - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after the worktree is created. All release work happens in the worktree only.
+
 You are the release conductor. The version number is the promise you make to the world. Treat it with precision. Follow these steps in order.
 
 ## Step 1: Ensure Clean State & Create Isolated Worktree
@@ -43,23 +49,24 @@ mkdir -p "$WORKTREES_DIR"
 ```
 
 ```bash
-# Only checkout main if not already on it
-if [ "$(git branch --show-current)" != "main" ]; then
+# Only checkout main if not already on it. Scope to the MAIN repo ($PROJECT_ROOT).
+# This runs BEFORE the worktree exists, so it targets the main checkout.
+if [ "$(git -C "$PROJECT_ROOT" branch --show-current)" != "main" ]; then
   # Verify main exists on remote before pulling
   REMOTE_MAIN=$(git ls-remote --heads origin main 2>/dev/null)
   if [ -n "$REMOTE_MAIN" ]; then
-    git fetch origin main
-    git checkout main
-    git pull origin main
+    git -C "$PROJECT_ROOT" fetch origin main
+    git -C "$PROJECT_ROOT" checkout main
+    git -C "$PROJECT_ROOT" pull origin main
   else
-    echo "WARNING: No remote branch 'main' found. Current branch '$(git branch --show-current)' will be used as-is."
+    echo "WARNING: No remote branch 'main' found. Current branch '$(git -C "$PROJECT_ROOT" branch --show-current)' will be used as-is."
   fi
 fi
 ```
 
 Verify the working tree is clean:
 ```bash
-git status --porcelain
+git -C "$PROJECT_ROOT" status --porcelain
 ```
 
 If there are uncommitted changes, report them and stop. Do not proceed with a dirty tree.
@@ -78,8 +85,9 @@ echo "SESSION_ID=$SESSION_ID"
 ```bash
 WORKTREE_PATH="${WORKTREES_DIR}/${SESSION_ID}"
 
-# Create the worktree from main (--detach since main is already checked out)
-git worktree add --detach "$WORKTREE_PATH" main
+# Create the worktree from main (--detach since main is already checked out).
+# Scoped to the MAIN repo ($PROJECT_ROOT) — the worktree is created FROM it.
+git -C "$PROJECT_ROOT" worktree add --detach "$WORKTREE_PATH" main
 
 # Verify worktree creation succeeded
 if [ ! -d "$WORKTREE_PATH" ]; then
@@ -90,15 +98,24 @@ fi
 # Record the original directory so we can return for cleanup
 ORIGINAL_DIR=$(pwd)
 echo "WORKTREE_PATH=$WORKTREE_PATH"
+
+# VERIFY the worktree is the intended target before any further work.
+# This is the single most important guard: every subsequent command must
+# operate on the worktree, never on the main repo.
+WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
+if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
+  echo "ERROR: Worktree top-level '$WORKTREE_TOPLEVEL' does not match '$WORKTREE_PATH'. Aborting."
+  exit 1
+fi
+echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
 ```
 
-**Change into the worktree** — all subsequent steps run from here:
+**All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Scope every command explicitly:
 
-```bash
-cd "$WORKTREE_PATH"
-```
+- Git: `git -C "$WORKTREE_PATH" <command>`
+- openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
-**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed) and return to `$ORIGINAL_DIR`.
+**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed) and return to `$ORIGINAL_DIR`.
 
 ## Step 1.5: Create a Release Branch
 
@@ -107,7 +124,7 @@ Create a deterministic branch for this release inside the worktree. This gives t
 ```bash
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H-%M-%SZ")
 BRANCH="chore/update-semver-${TIMESTAMP}"
-git checkout -b "$BRANCH"
+git -C "$WORKTREE_PATH" checkout -b "$BRANCH"
 echo "Branch: $BRANCH"
 ```
 
@@ -118,14 +135,14 @@ The timestamp uses ISO 8601 format in UTC. Colons are replaced with dashes (`%H-
 Extract the version from `package.json` using `jq` for precision:
 
 ```bash
-CURRENT_VERSION=$(jq -r '.version' package.json)
+CURRENT_VERSION=$(cd "$WORKTREE_PATH" && jq -r '.version' package.json)
 echo "CURRENT_VERSION=$CURRENT_VERSION"
 ```
 
 If `jq` is unavailable, fall back to `grep`:
 
 ```bash
-CURRENT_VERSION=$(grep '"version"' package.json | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
+CURRENT_VERSION=$(cd "$WORKTREE_PATH" && grep '"version"' package.json | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
 echo "CURRENT_VERSION=$CURRENT_VERSION"
 ```
 
@@ -134,7 +151,7 @@ echo "CURRENT_VERSION=$CURRENT_VERSION"
 The tag to compare against is the most recent tag on the current branch — the actual last release.
 
 ```bash
-TARGET_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+TARGET_TAG=$(git -C "$WORKTREE_PATH" describe --tags --abbrev=0 2>/dev/null || echo "")
 echo "TARGET_TAG=$TARGET_TAG"
 ```
 
@@ -146,9 +163,9 @@ Collect commit messages between the target tag and HEAD:
 
 ```bash
 if [ -n "$TARGET_TAG" ]; then
-  COMMITS=$(git log --pretty=format:"%s" "${TARGET_TAG}..HEAD")
+  COMMITS=$(git -C "$WORKTREE_PATH" log --pretty=format:"%s" "${TARGET_TAG}..HEAD")
 else
-  COMMITS=$(git log --pretty=format:"%s" --max-count=50)
+  COMMITS=$(git -C "$WORKTREE_PATH" log --pretty=format:"%s" --max-count=50)
 fi
 echo "COMMITS=$COMMITS"
 ```
@@ -246,38 +263,38 @@ echo "BUMP=$BUMP"
 Replace the version in `package.json` with the new semver value. Use `jq` for precision:
 
 ```bash
-jq --arg v "<NEW_VERSION>" '.version = $v' package.json > package.json.tmp && mv package.json.tmp package.json
+cd "$WORKTREE_PATH" && jq --arg v "<NEW_VERSION>" '.version = $v' package.json > package.json.tmp && mv package.json.tmp package.json
 ```
 
 If `jq` is unavailable, fall back to `sed` — but verify there's only one version field:
 
 ```bash
-VERSION_COUNT=$(grep -c '"version"' package.json)
+VERSION_COUNT=$(cd "$WORKTREE_PATH" && grep -c '"version"' package.json)
 if [ "$VERSION_COUNT" -ne 1 ]; then
   echo "ERROR: Found $VERSION_COUNT version fields in package.json. Cannot proceed safely."
   exit 1
 fi
-sed 's/"version": "[^"]*"/"version": "<NEW_VERSION>"/' package.json > package.json.tmp && mv package.json.tmp package.json
+cd "$WORKTREE_PATH" && sed 's/"version": "[^"]*"/"version": "<NEW_VERSION>"/' package.json > package.json.tmp && mv package.json.tmp package.json
 ```
 
 Verify the change:
 ```bash
-jq -r '.version' package.json
+cd "$WORKTREE_PATH" && jq -r '.version' package.json
 ```
 
 ## Step 7: Install, Build, and Generate Changelog
 
 ```bash
-npm i --ignore-scripts
+cd "$WORKTREE_PATH" && npm i --ignore-scripts
 if [ $? -ne 0 ]; then
   echo "ERROR: npm install failed. Aborting."
   exit 1
 fi
 
 # Run build if the script exists — MUST succeed if present
-if jq -e '.scripts.build' package.json > /dev/null 2>&1; then
+if cd "$WORKTREE_PATH" && jq -e '.scripts.build' package.json > /dev/null 2>&1; then
   echo "Build script detected. Running build..."
-  npm run build
+  cd "$WORKTREE_PATH" && npm run build
   if [ $? -ne 0 ]; then
     echo "ERROR: Build script failed. Aborting — cannot release a broken build."
     exit 1
@@ -285,7 +302,7 @@ if jq -e '.scripts.build' package.json > /dev/null 2>&1; then
   echo "Build succeeded."
 fi
 
-npm run changelog
+cd "$WORKTREE_PATH" && npm run changelog
 if [ $? -ne 0 ]; then
   echo "WARNING: npm run changelog failed. Continuing without changelog update."
 fi
