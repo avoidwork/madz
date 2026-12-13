@@ -11,9 +11,8 @@ import { instance as vizInstance } from "@viz-js/viz";
 import sharp from "sharp";
 import fs from "node:fs";
 import path from "node:path";
-import { validatePath } from "../common.js";
+import { validatePath, resolveBaseDir } from "../common.js";
 import { loadConfig } from "../../config/loader.js";
-import { getProjectCwd } from "../../workspace/project.js";
 
 const config = loadConfig();
 
@@ -25,15 +24,6 @@ const VALID_OUTPUTS = ["svg", "png"];
 
 /** Lazily initialized graphviz instance. */
 let vizInstancePromise;
-
-/**
- * Resolve the effective base directory for the diagram tool.
- * Prefers the active project cwd, then falls back to `config.cwd`.
- * @returns {string} The base directory for resolving relative paths
- */
-function resolveBaseDir() {
-	return getProjectCwd() || config.cwd || process.cwd();
-}
 
 /**
  * Resolve a path against the base directory, then validate it against the
