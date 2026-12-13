@@ -57,8 +57,6 @@ gh issue list --state open --label approved --search '-label:"in progress" sort:
 
 This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. The `sort:created-asc` search qualifier returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
 
-> **Note:** `gh issue list` has no `--sort` or `--order` flags — those are invalid. Sorting is done via the search query qualifier (`sort:created-asc`), which is what the command above uses.
-
 If no issues match, report `No approved, unassigned issues found.` and exit cleanly.
 
 ### 3. Parse Results
