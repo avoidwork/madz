@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes them via fix-issue, opens PRs with auto-merge, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, opens PRs with auto-merge, and resolves merge conflicts. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -52,10 +52,10 @@ fi
 ### 2. Scan for Issues
 
 ```bash
-gh issue list --state open --label approved --search '-label:"in progress"' --json number,title,url,labels --repo "$REPO"
+gh issue list --state open --label approved --search '-label:"in progress"' --sort created --order asc --limit 5 --json number,title,url,labels --repo "$REPO"
 ```
 
-This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed.
+This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. `--sort created --order asc` returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
 
 If no issues match, report `No approved, unassigned issues found.` and exit cleanly.
 
@@ -65,14 +65,14 @@ Extract each issue's `number`, `title`, `url`, and `labels` from the JSON array.
 
 ### 4. Process Issues
 
-**Process each issue independently.** Issues can be processed in parallel — spawn subagents or dispatch concurrent `fix-issue` runs. Worktree isolation is handled internally by `create-feature`, so parallel runs do not conflict:
+**Process issues sequentially, oldest first.** Only the **5 oldest** approved, unassigned issues are processed per run (the scan in step 2 already sorts by creation date ascending and caps at 5). Process them one at a time — do **not** run `fix-issue` in parallel. Worktree isolation is handled internally by `create-feature`.
 
-For each issue:
+For each issue (in order):
 
 1. **Invoke fix-issue** as a chain instruction.
    This chains through the full `fix-issue` → `create-feature` pipeline. The `create-feature` skill handles worktree creation and cleanup internally.
 
-2. **Wait for completion.** Each `fix-issue` run completes on its own; parallel runs proceed independently.
+2. **Wait for completion.** Each `fix-issue` run completes on its own before the next issue begins. Do not start the next issue until the current one finishes.
 
 3. **Extract PR_NUMBER from fix-issue output.** The `fix-issue` chain prints `PR_NUMBER=<number>` as structured output in the conversation history. Read it from there — do not attempt to grep a shell variable.
 
