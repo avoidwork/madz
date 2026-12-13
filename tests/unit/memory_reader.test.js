@@ -98,6 +98,15 @@ describe("memory_reader", () => {
 			assert.strictEqual(typeof result.frontmatter.timestamp, "string");
 			assert.strictEqual(result.frontmatter.timestamp, "not-a-date");
 		});
+
+		it("parses quoted values and preserves a multi-line body", () => {
+			const content =
+				"---\ntitle: \"My Entry\"\nnote: 'single quoted'\n---\nFirst line\nSecond line\nThird line";
+			const result = parseFrontmatter(content);
+			assert.strictEqual(result.frontmatter.title, "My Entry");
+			assert.strictEqual(result.frontmatter.note, "single quoted");
+			assert.strictEqual(result.content, "First line\nSecond line\nThird line");
+		});
 	});
 
 	describe("readMemoryFile", () => {
