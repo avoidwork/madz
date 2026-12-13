@@ -143,6 +143,24 @@ describe("indexCode tool", () => {
 		assert.strictEqual(dispatched.tokenOverlap, 32);
 	});
 
+	it("passes the canonical default include/exclude when project omits them", async () => {
+		const { indexCodeImpl } = await import("../../../src/tools/code/indexCode.js");
+		const { DEFAULT_INCLUDE, DEFAULT_EXCLUDE } = await import("../../../src/vector/fileFilters.js");
+		let dispatched;
+		mock.method(pool, "run", async (task) => {
+			dispatched = task;
+			return { indexed: 0, skipped: 0, errors: 0 };
+		});
+
+		await indexCodeImpl(
+			{ project: "madz" },
+			{ vector: { projects: { madz: { dbPath: "/tmp/test.db" } } } },
+		);
+
+		assert.deepStrictEqual(dispatched.include, DEFAULT_INCLUDE);
+		assert.deepStrictEqual(dispatched.exclude, DEFAULT_EXCLUDE);
+	});
+
 	it("resolves relative dbPath and rootDir against config.cwd, not process.cwd()", async () => {
 		const { indexCodeImpl } = await import("../../../src/tools/code/indexCode.js");
 		const originalCwd = process.cwd();

@@ -3,6 +3,11 @@ import { Piscina } from "piscina";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { loadConfig } from "../../config/loader.js";
+import {
+	DEFAULT_INCLUDE,
+	DEFAULT_EXCLUDE,
+	getDefaultMaxFileSize,
+} from "../../vector/fileFilters.js";
 
 const config = loadConfig();
 const vectorConfig = config.vector || {};
@@ -65,19 +70,9 @@ export async function indexCodeImpl(input, options = {}) {
 					// the TUI changes when switching projects.
 					dbPath: resolve(config.cwd, proj.dbPath),
 					rootDir: resolve(config.cwd, proj.rootDir || "."),
-					include: proj.include || ["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs"],
-					exclude: proj.exclude || [
-						"node_modules/**",
-						".git/**",
-						".worktrees/**",
-						"coverage/**",
-						"dist/**",
-						".venv/**",
-						".cache/**",
-						".next/**",
-						".turbo/**",
-					],
-					maxFileSize: proj.maxFileSize || cfg.maxFileSize,
+					include: proj.include || DEFAULT_INCLUDE,
+					exclude: proj.exclude || DEFAULT_EXCLUDE,
+					maxFileSize: proj.maxFileSize || getDefaultMaxFileSize(),
 					tokenBudget: proj.tokenBudget ?? 384,
 					tokenOverlap: proj.tokenOverlap ?? 32,
 					force: input.force || false,
