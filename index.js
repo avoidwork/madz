@@ -25,6 +25,11 @@ import {
 	destroyPool as destroyLoopPool,
 } from "./src/stream/loopDetector.js";
 import { context, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
+import {
+	DEFAULT_INCLUDE,
+	DEFAULT_EXCLUDE,
+	getDefaultMaxFileSize,
+} from "./src/vector/fileFilters.js";
 
 // ---------------------------------------------------------------------------
 // CLI arguments
@@ -632,11 +637,11 @@ async function indexProjects({ createVectorStore, createEmbedder, reindex }) {
 			await store.init();
 			const result = await reindex(store, embedder, {
 				rootDir: fromCwd(proj.rootDir || "."),
-				include: proj.include || ["src/**/*.js", "src/**/*.mjs", "src/**/*.cjs"],
-				exclude: proj.exclude || ["node_modules/**", ".git/**", ".worktrees/**"],
+				include: proj.include || DEFAULT_INCLUDE,
+				exclude: proj.exclude || DEFAULT_EXCLUDE,
 				chunkSize: proj.chunkSize || 96,
 				chunkOverlap: proj.chunkOverlap || 16,
-				maxFileSize: proj.maxFileSize || vectorConfig.maxFileSize,
+				maxFileSize: proj.maxFileSize || getDefaultMaxFileSize(),
 			});
 			logger.info(
 				`  indexed: ${result.indexed}, skipped: ${result.skipped}, errors: ${result.errors}`,
