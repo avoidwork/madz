@@ -12,7 +12,8 @@ metadata:
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
-> - For git: use `git -C "$WORKTREE_PATH" <command>`.
+> - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
+> - For all other git commands, use `git -C "$WORKTREE_PATH" <command>` (this does NOT apply to `worktree add`/`remove`, which are handled by the `git` tool as above).
 > - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
 > - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
 > - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after the worktree is created. All feature work happens in the worktree only.
@@ -132,23 +133,19 @@ echo "SESSION_ID=$SESSION_ID"
 
 Create a dedicated git worktree so all feature work is isolated from the main working tree. Using absolute paths (`PROJECT_ROOT`) prevents the worktree from being nested inside another worktree.
 
+**Create the worktree through the `git` tool's `worktree` action** — `git` tool with `action: "worktree"`, `sub: "add"`, `path: "$WORKTREE_PATH"`, `branch: "main"`, `detach: true`. Do **NOT** run `git worktree add` through the `process` tool: the `git` tool is what sets the worktree-scoped cwd, and bypassing it via `process` leaves the cwd pointing at the main repo, so every subsequent path resolves wrong.
+
 ```bash
 WORKTREE_PATH="${WORKTREES_DIR}/${SESSION_ID}"
-
-# Create the worktree from main (--detach since main is already checked out).
-# Scoped to the MAIN repo ($PROJECT_ROOT) — the worktree is created FROM it.
-git -C "$PROJECT_ROOT" worktree add --detach "$WORKTREE_PATH" main
-
-# Verify worktree creation succeeded
-if [ ! -d "$WORKTREE_PATH" ]; then
-  echo "ERROR: Worktree creation failed at $WORKTREE_PATH."
-  exit 1
-fi
 
 # Record the original directory so we can return for cleanup
 ORIGINAL_DIR=$(pwd)
 echo "WORKTREE_PATH=$WORKTREE_PATH"
+```
 
+Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
+
+```bash
 # VERIFY the worktree is the intended target before any further work.
 # This is the single most important guard: every subsequent command must
 # operate on the worktree, never on the main repo.
@@ -165,7 +162,7 @@ echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
 - Git: `git -C "$WORKTREE_PATH" <command>`
 - openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
-**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree and all temp files. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed), return to `$ORIGINAL_DIR`, and delete the temp files (`${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, `${SESSION_ID}-pr-number.txt`, `${SESSION_ID}-test-patterns.md`).
+**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree and all temp files. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. **Remove the worktree through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd. Return to `$ORIGINAL_DIR`, and delete the temp files (`${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, `${SESSION_ID}-pr-number.txt`, `${SESSION_ID}-test-patterns.md`).
 
 ---
 
@@ -717,28 +714,16 @@ gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-r
 
 ---
 
-## Step 12.5: Poll PR and Address Feedback
+## Step 12.5: Return the PR Link (no polling)
 
-After the implementation is pushed and the audit comment posted, the agent must poll the PR and address any issues raised by CI/CD or by reviewers/applications in comments. Commit & push fixes into the PR branch.
+After the audit comment is posted, **return the PR link and stop.** Do **NOT** poll the PR for CI status or wait for it to go green. CI/CD and auto-merge are handled by the caller (e.g., `scan-issues` enables auto-merge on an audit pass and lets GitHub merge when checks are green). The subagent must not block on a poll-until-green loop.
 
-1. **Poll the PR for CI status and comments:**
+Print the PR link as the final structured output:
 
-```bash
-# Check CI status
-gh pr checks "$PR_NUMBER" --repo "$GH_REPO" 2>/dev/null || true
-# Check review comments and issue comments
-gh api "repos/$GH_REPO/pulls/$PR_NUMBER/comments" --jq '.[].body' 2>/dev/null || true
-gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" --jq '.[].body' 2>/dev/null || true
 ```
-
-2. **If CI/CD fails:** Review the failure information.
-   - **Lint failures are always valid** — they require a local fix. Fix the lint issue in the worktree, then commit & push a fix.
-   - **Test failures:** Either fix the underlying issue and commit & push a fix, or restart the failed test. If the failure is flaky/transient, restart the test; if it is a real defect, fix it.
-   - After pushing a fix, re-poll until CI passes.
-
-3. **If reviewers or applications comment:** Address the comments. If a comment requests a change, implement it in the worktree, then commit & push a fix. If a comment is a question, respond on the PR.
-
-4. **Repeat** the poll → address → push loop until the PR is mergeable and CI passes, or until no further feedback is actionable.
+PR_NUMBER=<number>
+PR_URL=<url>
+```
 
 ---
 
@@ -757,11 +742,13 @@ Lint: passing
 Coverage: maintained
 ```
 
+**The PR link (`PR_URL`) is the primary return value.** The caller consumes it to hand off to auto-merge or review; the subagent does not wait on the PR's CI status.
+
 ---
 
 ## Step 14: Cleanup
 
-Cleanup is the agent's responsibility. When the task completes, or when cleaning up after a failure or interruption, remove the worktree and all temp files as described in Step 0.75. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup.
+Cleanup is the agent's responsibility. When the task completes, or when cleaning up after a failure or interruption, remove the worktree and all temp files as described in Step 0.75. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `force: true`), never via `rm -rf` through the `process` tool.
 
 Verify the worktree was removed:
 ```bash

@@ -12,7 +12,8 @@ metadata:
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
-> - For git: use `git -C "$WORKTREE_PATH" <command>`.
+> - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
+> - For all other git commands, use `git -C "$WORKTREE_PATH" <command>` (this does NOT apply to `worktree add`/`remove`, which are handled by the `git` tool as above).
 > - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
 > - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
 > - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after the worktree is created. All release work happens in the worktree only.
@@ -82,23 +83,19 @@ echo "SESSION_ID=$SESSION_ID"
 
 **Create the isolated worktree from `main`:**
 
+**Create the worktree through the `git` tool's `worktree` action** — `git` tool with `action: "worktree"`, `sub: "add"`, `path: "$WORKTREE_PATH"`, `branch: "main"`, `detach: true`. Do **NOT** run `git worktree add` through the `process` tool: the `git` tool is what sets the worktree-scoped cwd, and bypassing it via `process` leaves the cwd pointing at the main repo, so every subsequent path resolves wrong.
+
 ```bash
 WORKTREE_PATH="${WORKTREES_DIR}/${SESSION_ID}"
-
-# Create the worktree from main (--detach since main is already checked out).
-# Scoped to the MAIN repo ($PROJECT_ROOT) — the worktree is created FROM it.
-git -C "$PROJECT_ROOT" worktree add --detach "$WORKTREE_PATH" main
-
-# Verify worktree creation succeeded
-if [ ! -d "$WORKTREE_PATH" ]; then
-  echo "ERROR: Worktree creation failed at $WORKTREE_PATH."
-  exit 1
-fi
 
 # Record the original directory so we can return for cleanup
 ORIGINAL_DIR=$(pwd)
 echo "WORKTREE_PATH=$WORKTREE_PATH"
+```
 
+Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
+
+```bash
 # VERIFY the worktree is the intended target before any further work.
 # This is the single most important guard: every subsequent command must
 # operate on the worktree, never on the main repo.
@@ -115,7 +112,7 @@ echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
 - Git: `git -C "$WORKTREE_PATH" <command>`
 - openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
-**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed) and return to `$ORIGINAL_DIR`.
+**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. **Remove the worktree through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd. Return to `$ORIGINAL_DIR`.
 
 ## Step 1.5: Create a Release Branch
 
@@ -405,7 +402,7 @@ The world gets a new version.
 ## Gotchas
 
 - **Worktree isolation.** All release work happens in an isolated worktree created in Step 1. The worktree is a sibling of the repo root (e.g., `madz.worktrees/<SESSION_ID>/`), not nested inside it — this avoids the nested-repo footgun and keeps `main` pristine.
-- **Cleanup is the agent's responsibility.** When the task completes, or when cleaning up after a failure or interruption, remove the worktree as described in Step 1. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup.
+- **Cleanup is the agent's responsibility.** When the task completes, or when cleaning up after a failure or interruption, remove the worktree as described in Step 1. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `force: true`), never via `rm -rf` through the `process` tool.
 - **Session IDs prevent collisions.** When running multiple instances (e.g., subagents), always use a unique `SESSION_ID` to avoid worktree path collisions.
 - **`commit-push` is delegated, not inline.** Step 8 invokes `commit-push` as a chain instruction — do not perform git operations inline at that step.
 - **Never commit directly to `main`.** The release branch is created inside the worktree in Step 1.5; `main` is never modified directly.

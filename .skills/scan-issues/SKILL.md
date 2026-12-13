@@ -12,7 +12,8 @@ metadata:
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches a worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
-> - For git: use `git -C "$WORKTREE_PATH" <command>`.
+> - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
+> - For all other git commands, use `git -C "$WORKTREE_PATH" <command>` (this does NOT apply to `worktree add`/`remove`, which are handled by the `git` tool as above).
 > - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
 > - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
 > - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after a worktree is created. All worktree work happens in the worktree only.
@@ -283,7 +284,11 @@ If a PR cannot merge because it conflicts with the default branch, resolve the c
    PR_BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq '.headRefName' --repo "$REPO")
 
    git -C "$PROJECT_ROOT" fetch origin "$PR_BRANCH" "$DEFAULT_BRANCH"
-   git -C "$PROJECT_ROOT" worktree add "$WORKTREE_PATH" "origin/$PR_BRANCH"
+
+   # Create the worktree through the git tool's worktree action (sub: "add",
+   # path: "$WORKTREE_PATH", branch: "origin/$PR_BRANCH") — NOT via raw shell.
+   # The git tool is what sets the worktree-scoped cwd; bypassing it via the
+   # process tool leaves the cwd pointing at the main repo.
 
    # VERIFY the worktree is the intended target before any further work.
    WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
@@ -315,10 +320,7 @@ If a PR cannot merge because it conflicts with the default branch, resolve the c
    ```
    If it reports `MERGEABLE`, the PR can merge. If it still reports `CONFLICTING`, repeat the resolution steps or report the unresolved conflict.
 
-7. **Clean up the worktree.** Return to the original directory and remove the worktree:
-   ```bash
-   git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force
-   ```
+7. **Clean up the worktree.** Return to the original directory and remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd.
 
 **Note:** Each conflict resolution runs in its own worktree with its own session ID, so parallel runs never share a checkout and never collide on the same branch. If the PR branch is already up to date with the default branch (no merge needed), `git merge --no-commit` reports "Already up to date" — skip the commit and push, then clean up.
 
