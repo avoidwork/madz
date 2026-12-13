@@ -196,6 +196,25 @@ export function bootstrap() {
 	return bootstrapPromise;
 }
 
+/**
+ * Initialize telemetry gracefully. Dynamically imports the telemetry provider,
+ * initializes it, and captures the tracer and shutdown function into the
+ * module-level bindings. On failure it logs a warning and does not throw, so
+ * telemetry degrades gracefully.
+ * @returns {Promise<void>}
+ */
+async function initTelemetryGraceful() {
+	try {
+		const { initTelemetry, getTracer, shutdownTelemetry } =
+			await import("./src/telemetry/provider.js");
+		await initTelemetry(config.telemetry);
+		tracer = getTracer();
+		shutdownFn = shutdownTelemetry;
+	} catch (err) {
+		logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
+	}
+}
+
 async function doBootstrap() {
 	config = loadConfig();
 
@@ -233,15 +252,7 @@ async function doBootstrap() {
 	// Telemetry — initialize before the subsystems that can fail (cron sync,
 	// onboarding) so bootstrap failures are traced. Failure degrades gracefully.
 	if (config.telemetry?.enabled) {
-		try {
-			const { initTelemetry, getTracer, shutdownTelemetry } =
-				await import("./src/telemetry/provider.js");
-			await initTelemetry(config.telemetry);
-			tracer = getTracer();
-			shutdownFn = shutdownTelemetry;
-		} catch (err) {
-			logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
-		}
+		await initTelemetryGraceful();
 	}
 
 	// Write .env.cron before any subsystem that may use cron
@@ -725,15 +736,7 @@ async function main() {
 		config = loadConfig();
 		// Initialize telemetry before indexing so indexing runs are traced.
 		if (config.telemetry?.enabled) {
-			try {
-				const { initTelemetry, getTracer, shutdownTelemetry } =
-					await import("./src/telemetry/provider.js");
-				await initTelemetry(config.telemetry);
-				tracer = getTracer();
-				shutdownFn = shutdownTelemetry;
-			} catch (err) {
-				logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
-			}
+			await initTelemetryGraceful();
 		}
 		let code = 1;
 		try {
