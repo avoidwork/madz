@@ -1,7 +1,12 @@
 import { resolvePath } from "../sandbox/pathResolver.js";
 import { stat as statAsync, access } from "node:fs/promises";
+import { resolve } from "node:path";
 import AdmZip from "adm-zip";
 import { z } from "zod";
+import { loadConfig } from "../config/loader.js";
+import { getProjectCwd } from "../workspace/project.js";
+
+const config = loadConfig();
 
 /**
  * Build a zod superRefine helper that rejects fields which only apply to a
@@ -71,6 +76,31 @@ export function applyMapping(data, rules) {
 	};
 
 	return transform(data);
+}
+
+/**
+ * Resolve the effective base directory for a tool.
+ * Prefers the active project cwd (set by the TUI when the user selects a
+ * project), then falls back to `config.cwd`. This mirrors the `@` file picker,
+ * which globs the active project directory.
+ * @returns {string} The base directory for resolving relative paths
+ */
+export function resolveBaseDir() {
+	return getProjectCwd() || config.cwd || process.cwd();
+}
+
+/**
+ * Resolve the effective path for a tool action.
+ * When `path` is omitted, defaults to the base directory. When `path` is
+ * relative, resolves it against the base directory so the tool operates within
+ * the active project rather than the process cwd.
+ * @param {string} [path] - The requested path (may be relative or omitted)
+ * @returns {string} The resolved absolute path
+ */
+export function resolveFilePath(path) {
+	if (!path) return resolveBaseDir();
+	if (resolve(path) === path) return path; // already absolute
+	return resolve(resolveBaseDir(), path);
 }
 
 /**

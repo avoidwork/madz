@@ -13,9 +13,8 @@ import * as tar from "tar";
 import fs from "node:fs";
 import path from "node:path";
 import { createGunzip, createGzip } from "node:zlib";
-import { validatePath } from "../common.js";
+import { validatePath, resolveBaseDir } from "../common.js";
 import { loadConfig } from "../../config/loader.js";
-import { getProjectCwd } from "../../workspace/project.js";
 
 const config = loadConfig();
 
@@ -24,15 +23,6 @@ const VALID_OPERATIONS = ["create", "extract", "list"];
 
 /** Supported archive formats. */
 const VALID_FORMATS = ["zip", "tar", "gzip"];
-
-/**
- * Resolve the effective base directory for the archive tool.
- * Prefers the active project cwd, then falls back to `config.cwd`.
- * @returns {string} The base directory for resolving relative paths
- */
-function resolveBaseDir() {
-	return getProjectCwd() || config.cwd || process.cwd();
-}
 
 /**
  * Resolve a path against the base directory, then validate it against the

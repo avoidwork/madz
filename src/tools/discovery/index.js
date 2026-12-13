@@ -1,13 +1,14 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { readdir, stat, readFile as readFileNode } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import fg from "fast-glob";
-import { validatePath } from "../common.js";
+import { validatePath, resolveBaseDir, resolveFilePath } from "../common.js";
 import { loadConfig } from "../../config/loader.js";
-import { getProjectCwd } from "../../workspace/project.js";
+
+export { resolveBaseDir, resolveFilePath };
 
 const config = loadConfig();
 
@@ -17,31 +18,6 @@ const VALID_ACTIONS = ["ls", "glob", "grep"];
 
 /** Directories excluded from the glob, matching the `@` file picker. */
 const EXCLUDED_DIRS = ["**/node_modules/**", "**/.git/**"];
-
-/**
- * Resolve the effective base directory for the discovery tool.
- * Prefers the active project cwd (set by the TUI when the user selects a
- * project), then falls back to `config.cwd`. This mirrors the `@` file picker,
- * which globs the active project directory.
- * @returns {string} The base directory for resolving relative paths
- */
-export function resolveBaseDir() {
-	return getProjectCwd() || config.cwd || process.cwd();
-}
-
-/**
- * Resolve the effective path for a discovery action.
- * When `path` is omitted, defaults to the base directory. When `path` is
- * relative, resolves it against the base directory so the tool operates within
- * the active project rather than the process cwd.
- * @param {string} [path] - The requested path (may be relative or omitted)
- * @returns {string} The resolved absolute path
- */
-export function resolveFilePath(path) {
-	if (!path) return resolveBaseDir();
-	if (resolve(path) === path) return path; // already absolute
-	return resolve(resolveBaseDir(), path);
-}
 
 /**
  * Native fs-based file search fallback.
