@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, opens PRs with auto-merge, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, sets squash auto-merge on audit pass, and resolves merge conflicts. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -98,22 +98,46 @@ For each issue (in order):
 
 **Timeout handling:** Each fix-issue run can take 30-60 minutes (via create-feature). If a run exceeds 60 minutes, report a timeout warning but do not abort — the issue may still be processing.
 
-### 6. PR Auto-Merge
+### 6. PR Auto-Merge (Squash, on Audit Pass)
 
-The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR creation. After extracting `PR_NUMBER` from the fix-issue output:
+The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR creation and posts the audit results as a comment on the PR (create-feature Step 12). After extracting `PR_NUMBER` from the fix-issue output, read that audit comment and only enable auto-merge if the audit is a **pass**.
 
-- Set it to auto-merge if the repo supports it:
-  ```bash
-  gh pr merge "$PR_NUMBER" --auto --merge --repo "$REPO"
+1. **Read the audit comment** from the PR. The audit comment is the one posted by `create-feature` and contains a `## Verdict` section:
 
-  # Verify auto-merge was enabled successfully
-  AUTO_MERGE=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' --repo "$REPO" 2>/dev/null || true)
-  if [ "$AUTO_MERGE" != "true" ]; then
-    echo "WARNING: Auto-merge may not be enabled for PR #$PR_NUMBER (state: $AUTO_MERGE)."
-  else
-    echo "Auto-merge verified for PR #$PR_NUMBER."
-  fi
-  ```
+   ```bash
+   AUDIT_COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | contains("## Verdict"))] | last | .body' --repo "$REPO" 2>/dev/null || true)
+   ```
+
+   If no audit comment exists (the pipeline did not reach the audit step), do not auto-merge — log it and continue.
+
+2. **Determine if the audit is a pass.** The verdict is a pass when it reports no errors:
+
+   ```bash
+   if echo "$AUDIT_COMMENT" | grep -qi 'no errors found'; then
+     AUDIT_PASS=true
+   else
+     AUDIT_PASS=false
+   fi
+   ```
+
+3. **Set squash auto-merge only on a pass.** If the audit passed, enable auto-merge with squash:
+
+   ```bash
+   if [ "$AUDIT_PASS" = "true" ]; then
+     gh pr merge "$PR_NUMBER" --auto --squash --repo "$REPO"
+
+     # Verify auto-merge was enabled successfully
+     AUTO_MERGE=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' --repo "$REPO" 2>/dev/null || true)
+     if [ "$AUTO_MERGE" != "true" ]; then
+       echo "WARNING: Auto-merge may not be enabled for PR #$PR_NUMBER (state: $AUTO_MERGE)."
+     else
+       echo "Auto-merge (squash) verified for PR #$PR_NUMBER."
+     fi
+   else
+     echo "Audit did not pass for PR #$PR_NUMBER — not enabling auto-merge."
+   fi
+   ```
+
 - If auto-merge is not available or fails, note it in the report but do not block on it.
 
 ### 7. Resolve Merge Conflicts
