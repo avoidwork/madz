@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { fetchJson, FETCH_TIMEOUT } from "./common.js";
+import { fetchJson, FETCH_TIMEOUT, validateEndpoint } from "./common.js";
 import { validateUrl } from "./discovery.js";
 
 /** Poppy protocol version sent as the `Poppy-Version` header. */
@@ -100,18 +100,6 @@ export function buildTasksHeaders(input) {
 		headers["Poppy-Session"] = input.session;
 	}
 	return headers;
-}
-
-/**
- * Validate that an endpoint is present and HTTPS/non-private.
- * @param {string} endpoint - The endpoint URL
- * @returns {{ok: boolean, error?: string}} Validation result
- */
-async function validateEndpoint(endpoint) {
-	if (!endpoint) {
-		return { ok: false, error: "endpoint is required" };
-	}
-	return validateUrl(endpoint);
 }
 
 /**

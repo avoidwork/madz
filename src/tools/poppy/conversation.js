@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { fetchJson, FETCH_TIMEOUT } from "./common.js";
-import { validateUrl } from "./discovery.js";
+import { fetchJson, FETCH_TIMEOUT, validateEndpoint } from "./common.js";
 
 /** Poppy protocol version sent as the `Poppy-Version` header. */
 const POPPY_VERSION = "1.0";
@@ -101,18 +100,6 @@ export function getConversationState(conversation) {
 		responder: conversation?.responder,
 		closed: conversation?.closed ?? false,
 	};
-}
-
-/**
- * Validate that an endpoint is present and HTTPS/non-private.
- * @param {string} endpoint - The endpoint URL
- * @returns {{ok: boolean, error?: string}} Validation result
- */
-async function validateEndpoint(endpoint) {
-	if (!endpoint) {
-		return { ok: false, error: "endpoint is required" };
-	}
-	return validateUrl(endpoint);
 }
 
 /**
