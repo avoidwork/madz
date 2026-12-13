@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { fetchJson } from "./common.js";
-import { validateUrl } from "./discovery.js";
+import { fetchJson, validateEndpoint } from "./common.js";
 import { launchBrowser, openPage } from "../web/browseHelpers.js";
 
 /** Poppy protocol version sent as the `Poppy-Version` header. */
@@ -41,18 +40,6 @@ export function buildBrowserHeaders(input) {
 		headers.authorization = `Bearer ${input.accessToken}`;
 	}
 	return headers;
-}
-
-/**
- * Validate that an endpoint is present and HTTPS/non-private.
- * @param {string} endpoint - The endpoint URL
- * @returns {{ok: boolean, error?: string}} Validation result
- */
-async function validateEndpoint(endpoint) {
-	if (!endpoint) {
-		return { ok: false, error: "endpoint is required" };
-	}
-	return validateUrl(endpoint);
 }
 
 /**

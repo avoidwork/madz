@@ -3,8 +3,22 @@
  * @module tools/poppy/common
  */
 
+import { validateUrl } from "./discovery.js";
+
 /** Default fetch timeout in ms for Poppy HTTP calls. */
 export const FETCH_TIMEOUT = 10000;
+
+/**
+ * Validate that an endpoint is present and HTTPS/non-private.
+ * @param {string} endpoint - The endpoint URL
+ * @returns {Promise<{ok: boolean, error?: string}>} Validation result
+ */
+export async function validateEndpoint(endpoint) {
+	if (!endpoint) {
+		return { ok: false, error: "endpoint is required" };
+	}
+	return validateUrl(endpoint);
+}
 
 /**
  * Fetch a JSON resource over HTTPS, returning a normalized result. Supports
