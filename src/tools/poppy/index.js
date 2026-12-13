@@ -1,5 +1,6 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { rejectFieldForAction } from "../common.js";
 import * as discovery from "./discovery.js";
 import * as identity from "./identity.js";
 import * as session from "./session.js";
@@ -144,15 +145,7 @@ export const poppySchema = z
 	})
 	.superRefine((data, ctx) => {
 		const { action } = data;
-		const rejectField = (field, allowedActions) => {
-			if (data[field] !== undefined && !allowedActions.includes(action)) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					path: [field],
-					message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
-				});
-			}
-		};
+		const rejectField = rejectFieldForAction(data, ctx, action);
 		// discover-only fields
 		rejectField("domain", ["discover"]);
 		// identity/session/oauth/verify/api fields

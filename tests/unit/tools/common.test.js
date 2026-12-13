@@ -22,6 +22,7 @@ import {
 	extractZipFile,
 	extractZipGlob,
 	ZipExtractionError,
+	rejectFieldForAction,
 	SUPPORTED_FORMATS,
 	ZIP_FORMATS,
 	PDF_FORMATS,
@@ -308,5 +309,66 @@ describe("extractZipGlob", () => {
 		await assert.rejects(extractZipGlob("/tmp/nonexistent.zip", "ppt/slides/slide*.xml"), {
 			name: "ZipExtractionError",
 		});
+	});
+});
+
+// --- rejectFieldForAction ---
+
+describe("rejectFieldForAction", () => {
+	const makeCtx = () => {
+		const issues = [];
+		return {
+			issues,
+			addIssue: (issue) => issues.push(issue),
+		};
+	};
+
+	it("adds no issue when field is present with an allowed action", () => {
+		const ctx = makeCtx();
+		const rejectField = rejectFieldForAction({ action: "resize", width: 100 }, ctx, "resize");
+		rejectField("width", ["resize"]);
+		assert.strictEqual(ctx.issues.length, 0);
+	});
+
+	it("adds an issue with correct path and message when field is present with a disallowed action", () => {
+		const ctx = makeCtx();
+		const rejectField = rejectFieldForAction({ action: "read", width: 100 }, ctx, "read");
+		rejectField("width", ["resize"]);
+		assert.strictEqual(ctx.issues.length, 1);
+		assert.deepStrictEqual(ctx.issues[0].path, ["width"]);
+		assert.strictEqual(ctx.issues[0].message, "'width' is only valid for the 'resize' action");
+	});
+
+	it("adds no issue when field is absent", () => {
+		const ctx = makeCtx();
+		const rejectField = rejectFieldForAction({ action: "read" }, ctx, "read");
+		rejectField("width", ["resize"]);
+		assert.strictEqual(ctx.issues.length, 0);
+	});
+
+	it("rejects a present field when allowedActions is empty", () => {
+		const ctx = makeCtx();
+		const rejectField = rejectFieldForAction({ action: "read", width: 100 }, ctx, "read");
+		rejectField("width", []);
+		assert.strictEqual(ctx.issues.length, 1);
+		assert.strictEqual(ctx.issues[0].message, "'width' is only valid for the '' action");
+	});
+
+	it("treats a field explicitly set to undefined as absent", () => {
+		const ctx = makeCtx();
+		const rejectField = rejectFieldForAction({ action: "read", width: undefined }, ctx, "read");
+		rejectField("width", ["resize"]);
+		assert.strictEqual(ctx.issues.length, 0);
+	});
+
+	it("joins multiple allowed actions in the message", () => {
+		const ctx = makeCtx();
+		const rejectField = rejectFieldForAction({ action: "read", output: "x.png" }, ctx, "read");
+		rejectField("output", ["resize", "convert"]);
+		assert.strictEqual(ctx.issues.length, 1);
+		assert.strictEqual(
+			ctx.issues[0].message,
+			"'output' is only valid for the 'resize' or 'convert' action",
+		);
 	});
 });

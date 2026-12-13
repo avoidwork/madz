@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { tool } from "@langchain/core/tools";
+import { rejectFieldForAction } from "../common.js";
 import PptxGenJS from "pptxgenjs";
 import { resolve, dirname, join } from "node:path";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
@@ -614,16 +615,7 @@ export const pptxSchema = z
 	})
 	.superRefine((data, ctx) => {
 		const { action } = data;
-		// Reject fields that only apply to a different action.
-		const rejectField = (field, allowedActions) => {
-			if (data[field] !== undefined && !allowedActions.includes(action)) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					path: [field],
-					message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
-				});
-			}
-		};
+		const rejectField = rejectFieldForAction(data, ctx, action);
 		rejectField("filePath", ["read"]);
 		rejectField("outputPath", ["create"]);
 		rejectField("slideWidth", ["create"]);

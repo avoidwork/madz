@@ -6,6 +6,7 @@
 
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { rejectFieldForAction } from "../common.js";
 import { transcribeImpl } from "./transcribe.js";
 import { speakImpl } from "./speak.js";
 
@@ -77,16 +78,7 @@ export const audioSchema = z
 	})
 	.superRefine((data, ctx) => {
 		const { action } = data;
-		// Reject fields that only apply to a different action.
-		const rejectField = (field, allowedActions) => {
-			if (data[field] !== undefined && !allowedActions.includes(action)) {
-				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
-					path: [field],
-					message: `'${field}' is only valid for the '${allowedActions.join("' or '")}' action`,
-				});
-			}
-		};
+		const rejectField = rejectFieldForAction(data, ctx, action);
 		rejectField("language", ["transcribe"]);
 		rejectField("prompt", ["transcribe"]);
 		rejectField("text", ["speak"]);
