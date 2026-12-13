@@ -145,6 +145,10 @@ If there are untracked files that shouldn't be committed, exclude them via `.git
 
 Craft the commit message based on the commit message format identified in Step 1.
 
+**Optional `NO_VERIFY` flag:** If the invoking skill (e.g., `create-feature`) passes `NO_VERIFY=true` in the chain instruction, add `--no-verify` to the commit so the pre-commit hook (lint/coverage/full test suite) is skipped and CI/CD is relied upon. When `NO_VERIFY` is not set, commit normally (the pre-commit hook runs).
+
+**Docs-only auto `--no-verify`:** If the change is documentation-only — determined by the commit type being `docs:` (from the commit message) or by all changed files being documentation (e.g., `.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, or files under `docs/`, `.github/`, `.skills/`) — use `--no-verify` automatically, since docs changes do not affect code and do not need the lint/coverage/test hook. Otherwise commit normally.
+
 ### 5.1 Determining the commit type
 
 - If the rules specify Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, etc.), use the prefix that best matches the bulk of changes.
@@ -176,7 +180,14 @@ Interpret the returned label directly. Fall back to the rules above if no decisi
 Keep the subject line under 72 characters. Summarize the change in imperative mood.
 
 ```bash
-git commit -m "<type>: <subject>"
+# Determine whether to skip the pre-commit hook:
+# - NO_VERIFY=true was passed by the invoking skill, OR
+# - the change is docs-only (commit type is docs: or all changed files are docs)
+if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
+  git commit --no-verify -m "<type>: <subject>"
+else
+  git commit -m "<type>: <subject>"
+fi
 ```
 
 Example:
@@ -187,9 +198,15 @@ git commit -m "docs: correct branch naming in AGENTS.md"
 If the changes span multiple categories, choose the most impactful one and add a body line for additional clarity:
 
 ```bash
-git commit -m "<type>: <subject>
+if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
+  git commit --no-verify -m "<type>: <subject>
 
 Additional context if needed."
+else
+  git commit -m "<type>: <subject>
+
+Additional context if needed."
+fi
 ```
 
 ## 6. Push
