@@ -5,10 +5,15 @@
  * @module vector/embedder
  */
 
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
 import { debug, warn } from "./fileFilters.js";
+import {
+	getOrtWasmDir,
+	redirectOnnxRuntime,
+	isMusl,
+	isOnnxRedirected,
+} from "../shared/onnxRuntime.js";
+
+export { isMusl };
 
 const OPENAI_MODEL = "text-embedding-3-small";
 const DEFAULT_OPENAI_URL = "https://api.openai.com/v1/embeddings";
@@ -22,54 +27,7 @@ const MAX_RETRIES = 4;
 const FETCH_TIMEOUT_MS = 30000;
 const MAX_ERROR_BODY = 300;
 
-/**
- * Resolve the absolute path to the onnxruntime-web WASM directory.
- * The trailing slash is required — ORT concatenates wasmPaths + filename.
- *
- * @returns {string} Absolute path to onnxruntime-web/dist/ with trailing slash
- */
-function getOrtWasmDir() {
-	const moduleDir = dirname(fileURLToPath(import.meta.url));
-	const wasmDir = join(moduleDir, "../../node_modules/onnxruntime-web/dist/");
-	return wasmDir.endsWith("/") ? wasmDir : wasmDir + "/";
-}
-
-let onnxRedirected = false;
 let wasmFallbackLogged = false;
-
-/**
- * Detect a musl libc host, where the native onnxruntime binding crashes with
- * ERR_DLOPEN_FAILED. glibc builds expose `glibcVersionRuntime`; musl builds do not.
- *
- * @returns {boolean} True when the host C library is not glibc
- */
-export function isMusl() {
-	try {
-		const header = process.report?.getReport?.()?.header;
-		return header?.glibcVersionRuntime === undefined;
-	} catch {
-		// If the report is unavailable, assume the safer path (WASM).
-		return true;
-	}
-}
-
-/**
- * Redirect the CJS require cache so that `require("onnxruntime-node")`
- * resolves to `onnxruntime-web` instead. Runs once per process.
- */
-function redirectOnnxRuntime() {
-	if (onnxRedirected) return;
-	const require = createRequire(import.meta.url);
-	const web = require("onnxruntime-web");
-	const nodeMain = require.resolve("onnxruntime-node");
-	require.cache[nodeMain] = {
-		id: nodeMain,
-		filename: nodeMain,
-		loaded: true,
-		exports: web,
-	};
-	onnxRedirected = true;
-}
 
 /**
  * @param {number} ms - Milliseconds
@@ -141,7 +99,7 @@ export function createEmbedder(options = {}) {
 		pipelinePromise ??= (async () => {
 			if (isMusl()) redirectOnnxRuntime();
 			const { env, pipeline } = await import("@xenova/transformers");
-			if (onnxRedirected) {
+			if (isOnnxRedirected()) {
 				env.backends.onnx.wasm.wasmPaths = getOrtWasmDir();
 				// numThreads MUST stay 1: values above 1 fail to spawn the threaded
 				// WASM worker on this runtime (ERR_WORKER_PATH — the worker is created
@@ -155,7 +113,7 @@ export function createEmbedder(options = {}) {
 				}
 				return await pipeline("feature-extraction", LOCAL_MODEL_ID, { quantized: true });
 			} catch (nativeErr) {
-				if (onnxRedirected) throw nativeErr;
+				if (isOnnxRedirected()) throw nativeErr;
 				// Native load failed on a host we expected to support it. Fall back
 				// to WASM once, logging the reason a single time.
 				redirectOnnxRuntime();

@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { readFile, stat } from "node:fs/promises";
-import { extname, dirname, join } from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { extname } from "node:path";
 import { loadConfig } from "../../config/loader.js";
 import { validatePath, checkFileLimit } from "../common.js";
+import { getOrtWasmDir, redirectOnnxRuntime } from "../../shared/onnxRuntime.js";
 
 // Supported audio extensions for the local Whisper path.
 const AUDIO_EXTENSIONS = new Set([
@@ -21,38 +20,6 @@ const AUDIO_EXTENSIONS = new Set([
 ]);
 
 const WHISPER_MODEL = "Xenova/whisper-tiny.en";
-
-/**
- * Resolve the absolute path to the onnxruntime-web WASM directory.
- * The trailing slash is required — ORT concatenates wasmPaths + filename
- * directly, so without it the path would be malformed.
- * @returns {string} Absolute path to onnxruntime-web/dist/ with trailing slash
- */
-function getOrtWasmDir() {
-	const moduleDir = dirname(fileURLToPath(import.meta.url));
-	const wasmDir = join(moduleDir, "../../../node_modules/onnxruntime-web/dist/");
-	return wasmDir.endsWith("/") ? wasmDir : wasmDir + "/";
-}
-
-/**
- * Redirect the CJS require cache so that `require("onnxruntime-node")`
- * resolves to `onnxruntime-web` instead. This must run BEFORE any
- * import of `@xenova/transformers`, because its bundle unconditionally
- * requires `onnxruntime-node` at import time via an eval escape hatch.
- * On Alpine/musl the native binding crashes with ERR_DLOPEN_FAILED;
- * redirecting to the WASM build avoids that entirely.
- */
-function redirectOnnxRuntime() {
-	const require = createRequire(import.meta.url);
-	const web = require("onnxruntime-web");
-	const nodeMain = require.resolve("onnxruntime-node");
-	require.cache[nodeMain] = {
-		id: nodeMain,
-		filename: nodeMain,
-		loaded: true,
-		exports: web,
-	};
-}
 
 /**
  * Call the OpenAI audio/transcriptions endpoint.
