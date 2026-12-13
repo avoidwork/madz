@@ -52,10 +52,12 @@ fi
 ### 2. Scan for Issues
 
 ```bash
-gh issue list --state open --label approved --search '-label:"in progress"' --sort created --order asc --limit 5 --json number,title,url,labels --repo "$REPO"
+gh issue list --state open --label approved --search '-label:"in progress" sort:created-asc' --limit 5 --json number,title,url,labels --repo "$REPO"
 ```
 
-This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. `--sort created --order asc` returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
+This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. The `sort:created-asc` search qualifier returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
+
+> **Note:** `gh issue list` has no `--sort` or `--order` flags — those are invalid. Sorting is done via the search query qualifier (`sort:created-asc`), which is what the command above uses.
 
 If no issues match, report `No approved, unassigned issues found.` and exit cleanly.
 
