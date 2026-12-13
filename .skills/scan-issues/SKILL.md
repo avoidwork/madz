@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, sets squash auto-merge on audit pass, checks out main and pulls after each merge, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, recovers incomplete subagent runs in-line, sets squash auto-merge on audit pass, checks out main and pulls after each merge, and resolves merge conflicts. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -94,7 +94,7 @@ For each issue (in order):
 
 4. **If fix-issue succeeds:** Log the issue number and PR number.
 
-5. **If fix-issue fails:** Log the error, skip the issue, and continue with the next. Never abort the queue over a single failure.
+5. **If fix-issue fails or returns incomplete:** Do not simply skip. Run the Subagent Recovery procedure (section 5) to audit where the work left off and complete it in-line. Only if recovery is not possible should the issue be skipped and the queue continue. Never abort the queue over a single failure.
 
 6. **Checkout `main` and pull after the PR is merged.** Before starting the next ticket (if there is one), ensure the working repo is on `main` and up to date with the merged PR. This prevents the next `fix-issue` → `create-feature` run from building on a stale base. Only perform this step when the current PR has actually been merged (auto-merge completed per section 6) and there is a next issue to process:
 
@@ -111,6 +111,100 @@ For each issue (in order):
 **Rate limiting:** If GitHub API returns 403 rate limit, wait 60 seconds and retry the current issue once.
 
 **Timeout handling:** Each fix-issue run can take 30-60 minutes (via create-feature). If a run exceeds 60 minutes, report a timeout warning but do not abort — the issue may still be processing.
+
+### 5. Subagent Recovery (Incomplete fix-issue Runs)
+
+The `fix-issue` → `create-feature` pipeline runs as a subagent. A subagent can fail to complete its work — timeout, context limit, crash, or silent termination — leaving the issue in a partial state. When a `fix-issue` invocation does not return a completed pipeline (no `PR_NUMBER`, or a PR that is visibly incomplete), the orchestrator must **recover the work itself** rather than re-dispatching.
+
+**Recovery rule:** The orchestrator does **not** re-invoke `fix-issue` as a subagent. Once it has determined where the subagent left off, the orchestrator performs **all remaining steps of the pipeline in-line**, using its own tools, to bring the work to completion. Re-dispatching a subagent that already failed risks repeating the same failure.
+
+#### 5.1 Detect an Incomplete Run
+
+A `fix-issue` run is incomplete if any of the following is true:
+- No `PR_NUMBER` was captured from the fix-issue output (the pipeline did not reach PR creation).
+- The subagent reported a timeout, crash, context-limit, or otherwise terminated without a final report.
+- The subagent returned, but the work is visibly incomplete (see 5.2).
+
+#### 5.2 Audit Where the Work Left Off
+
+The orchestrator inspects the actual state on disk and on GitHub to determine the furthest completed step. Check, in order:
+
+1. **Issue state.** Is the issue still labeled `in progress`? Does an open PR reference it?
+   ```bash
+   gh issue view "$ISSUE_NUM" --json labels,state --repo "$REPO"
+   gh pr list --state open --search "#$ISSUE_NUM" --json number,url --repo "$REPO"
+   ```
+
+2. **Worktree.** Does a session worktree exist in the sibling worktrees directory?
+   ```bash
+   ls -d "${WORKTREES_DIR}"/*/ 2>/dev/null
+   ```
+   A worktree that exists but has no feature branch, or an empty/partial checkout, indicates the run stopped early.
+
+3. **OpenSpec change.** Does `openspec/changes/<change>/` exist, and which artifacts are present (proposal.md, design.md, tasks.md, specs/)?
+   ```bash
+   ls -la "$WORKTREE_PATH/openspec/changes/" 2>/dev/null
+   ```
+
+4. **Task progress.** In `tasks.md`, which tasks are marked `[x]` vs `[ ]`? This is the primary signal of implementation progress.
+   ```bash
+   grep -c '^- \[x\]' "$WORKTREE_PATH/openspec/changes/$CHANGE_NAME/tasks.md" 2>/dev/null
+   grep -c '^- \[ \]' "$WORKTREE_PATH/openspec/changes/$CHANGE_NAME/tasks.md" 2>/dev/null
+   ```
+
+5. **PR state.** Does the PR exist? Is it mergeable? Does it carry an audit comment with `## Verdict`?
+   ```bash
+   gh pr view "$PR_NUMBER" --json state,mergeable --repo "$REPO"
+   gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | contains("## Verdict"))] | last | .body' --repo "$REPO"
+   ```
+
+#### 5.3 Determine Next Steps
+
+Map the audit to a recovery decision:
+
+| Audit finding | Decision |
+|---|---|
+| No worktree, no PR, no openspec change | **Restart in-line.** The subagent did not begin. The orchestrator runs the full pipeline itself. |
+| Worktree exists, openspec change exists, tasks incomplete, no PR | **Continue.** Resume implementation in the existing worktree. |
+| PR exists, tasks complete, no audit comment | **Continue.** Run the audit, post the audit comment, then auto-merge. |
+| PR exists, audit comment present | **Continue.** Proceed to merge-conflict resolution and auto-merge. |
+| Inconsistent state (e.g., PR exists but tasks incomplete, or worktree corrupted) | **Restart in-line.** Clean up the partial work and run the pipeline fresh. |
+
+Use the `decision` tool to judge ambiguous cases:
+
+```
+Question: "Should the orchestrator continue the incomplete fix-issue work or restart it in-line?"
+Type: choice
+Options: continue, restart
+Criteria:
+  continue = the work is substantially complete; only the remaining pipeline steps are left
+  restart  = the work is incomplete or inconsistent; a clean re-run is more reliable
+```
+
+#### 5.4 Orchestrator Executes Remaining Steps In-Line
+
+The orchestrator completes the pipeline itself. It does **not** re-dispatch to a subagent. The remaining steps are the ones from the `create-feature` pipeline that the audit shows are not yet done:
+
+- **If restarting:** Clean up any partial worktree/PR, then run the full `create-feature` pipeline in-line (synthesize goals → propose → implement → test → PR → audit → archive).
+- **If continuing:** Take over the existing worktree and PR, and execute only the steps that remain:
+  - Implement remaining tasks from `tasks.md` (marking them `[x]`).
+  - Commit and push implementation code to the PR.
+  - Verify the app starts.
+  - Audit results against goals/specs.
+  - Archive the OpenSpec change.
+  - Update the PR title/description.
+  - Post the audit comment.
+  - Poll the PR and address CI/review feedback.
+  - Clean up the worktree.
+
+The orchestrator uses its own file, git, and gh tools for these steps. It must not leave the worktree or temp files behind (see create-feature Step 14).
+
+#### 5.5 Report the Recovery
+
+In the final report, label the issue with its recovery outcome:
+- `recovered (continued)` — the orchestrator resumed the subagent's work and completed it.
+- `recovered (restarted)` — the orchestrator discarded the partial work and re-ran the pipeline in-line.
+- `failed` — recovery was not possible; the issue remains for a future scan.
 
 ### 6. PR Auto-Merge (Squash, on Audit Pass)
 
@@ -239,7 +333,7 @@ Label each fixed PR with its actual outcome: `auto-merged` when the audit passed
 - **No `gh` auth:** Suggest `gh auth login`.
 - **API rate limit:** Wait 60 seconds, retry once. If it fails again, report the rate limit and stop.
 - **Network error:** Retry once, then report.
-- **fix-issue failure on individual issue:** Log it, skip it, continue with the next. Never abort the entire queue over a single failure.
+- **fix-issue failure on individual issue:** Run the Subagent Recovery procedure (section 5) to complete the work in-line. Only if recovery is not possible, log it, skip it, and continue with the next. Never abort the entire queue over a single failure.
 
 ## Gotchas
 
@@ -247,6 +341,7 @@ Label each fixed PR with its actual outcome: `auto-merged` when the audit passed
 - **The 5-issue cap is hardcoded.** `--limit 5` in the scan command and the "5 oldest" wording in section 4 are the same value. If you change one, change the other.
 - **`$CONVERSATION_HISTORY` is not a real environment variable.** The PR_NUMBER capture patterns reference it as a placeholder. The agent running the skill substitutes the actual conversation text when executing the command — do not treat it as a shell variable you can echo.
 - **Auto-merge is gated on the audit, not on PR creation.** A PR is only auto-merged when the audit passes. Do not enable auto-merge unconditionally after `fix-issue` creates a PR.
+- **Recovery is the orchestrator's job, not a re-dispatch.** When a fix-issue subagent fails to complete, the orchestrator audits where it left off and executes all remaining pipeline steps in-line (section 5). Do not re-invoke fix-issue as a subagent — it already failed once and will likely fail again.
 
 ## Cron Schedule
 
@@ -274,16 +369,24 @@ Processing issue #57 — "Missing error boundary"...
 
 Processing issue #89 — "Auth timeout race"...
   Invoking fix-issue...
-  fix-issue failed: gh auth not configured
+  fix-issue subagent timed out after 60 minutes without a final report.
+  Auditing where the work left off...
+    Worktree found: madz.worktrees/4e2a4546deb10720
+    OpenSpec change present, tasks 3/5 complete, no PR yet.
+  Decision: continue in-line.
+  Orchestrator resuming implementation in the existing worktree...
+    Implemented remaining 2 tasks, committed and pushed.
+    Audit passed — posting audit comment.
+    Auto-merge (squash) verified for PR #103.
 
 Scan complete.
 ✅ Fixed: #42 — "Crash on empty input" (PR #101, auto-merged)
 ✅ Fixed: #57 — "Missing error boundary" (PR #102, PR open — audit did not pass)
-❌ Skipped: #89 — "Auth timeout race" (fix-issue failed)
+✅ Fixed: #89 — "Auth timeout race" (PR #103, auto-merged, recovered (continued))
 
 Total scanned: 3
-Success: 2
-Failed: 1
+Success: 3
+Failed: 0
 ```
 
 ---
