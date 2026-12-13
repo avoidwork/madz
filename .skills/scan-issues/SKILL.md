@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, sets squash auto-merge on audit pass, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, sets squash auto-merge on audit pass, checks out main and pulls after each merge, and resolves merge conflicts. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -93,6 +93,15 @@ For each issue (in order):
 4. **If fix-issue succeeds:** Log the issue number and PR number.
 
 5. **If fix-issue fails:** Log the error, skip the issue, and continue with the next. Never abort the queue over a single failure.
+
+6. **Checkout `main` and pull after the PR is merged.** Before starting the next ticket (if there is one), ensure the working repo is on `main` and up to date with the merged PR. This prevents the next `fix-issue` → `create-feature` run from building on a stale base. Only perform this step when the current PR has actually been merged (auto-merge completed per section 6) and there is a next issue to process:
+
+   ```bash
+   git checkout main
+   git pull origin main
+   ```
+
+   If the PR was not merged (audit did not pass, auto-merge not enabled, or the PR is still open), skip this step — the next issue can still proceed, but note the stale base in the report.
 
 **Rate limiting:** If GitHub API returns 403 rate limit, wait 60 seconds and retry the current issue once.
 
