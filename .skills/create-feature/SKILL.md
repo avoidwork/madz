@@ -714,28 +714,16 @@ gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-r
 
 ---
 
-## Step 12.5: Poll PR and Address Feedback
+## Step 12.5: Return the PR Link (no polling)
 
-After the implementation is pushed and the audit comment posted, the agent must poll the PR and address any issues raised by CI/CD or by reviewers/applications in comments. Commit & push fixes into the PR branch.
+After the audit comment is posted, **return the PR link and stop.** Do **NOT** poll the PR for CI status or wait for it to go green. CI/CD and auto-merge are handled by the caller (e.g., `scan-issues` enables auto-merge on an audit pass and lets GitHub merge when checks are green). The subagent must not block on a poll-until-green loop.
 
-1. **Poll the PR for CI status and comments:**
+Print the PR link as the final structured output:
 
-```bash
-# Check CI status
-gh pr checks "$PR_NUMBER" --repo "$GH_REPO" 2>/dev/null || true
-# Check review comments and issue comments
-gh api "repos/$GH_REPO/pulls/$PR_NUMBER/comments" --jq '.[].body' 2>/dev/null || true
-gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" --jq '.[].body' 2>/dev/null || true
 ```
-
-2. **If CI/CD fails:** Review the failure information.
-   - **Lint failures are always valid** — they require a local fix. Fix the lint issue in the worktree, then commit & push a fix.
-   - **Test failures:** Either fix the underlying issue and commit & push a fix, or restart the failed test. If the failure is flaky/transient, restart the test; if it is a real defect, fix it.
-   - After pushing a fix, re-poll until CI passes.
-
-3. **If reviewers or applications comment:** Address the comments. If a comment requests a change, implement it in the worktree, then commit & push a fix. If a comment is a question, respond on the PR.
-
-4. **Repeat** the poll → address → push loop until the PR is mergeable and CI passes, or until no further feedback is actionable.
+PR_NUMBER=<number>
+PR_URL=<url>
+```
 
 ---
 
@@ -753,6 +741,8 @@ Tests: passing
 Lint: passing
 Coverage: maintained
 ```
+
+**The PR link (`PR_URL`) is the primary return value.** The caller consumes it to hand off to auto-merge or review; the subagent does not wait on the PR's CI status.
 
 ---
 
