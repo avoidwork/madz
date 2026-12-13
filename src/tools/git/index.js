@@ -1009,7 +1009,12 @@ const handlers = {
 					}
 				}
 				const args = ["worktree", "add"];
-				if (input.branch && input.existing) {
+				if (input.detach) {
+					// Detached checkout at an existing ref (e.g. main). The ref is
+					// required — a detached worktree must point at a commit/ref.
+					args.push("--detach", input.path);
+					if (input.ref) args.push(input.ref);
+				} else if (input.branch && input.existing) {
 					args.push(input.path, input.branch);
 				} else if (input.branch) {
 					args.push("-b", input.branch, input.path);
