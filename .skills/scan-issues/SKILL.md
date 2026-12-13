@@ -110,7 +110,7 @@ The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR cr
 
    If no audit comment exists (the pipeline did not reach the audit step), do not auto-merge — log it and continue.
 
-2. **Determine if the audit is a pass.** Do not match on a literal string — LLM output varies. Instead, pass the verdict section (or the full audit prose) to the `decision` tool and let it judge whether the audit passed:
+2. **Determine if the audit is a pass.** Do not match on a literal string — LLM output varies. If the harness provides a structured-decision tool (e.g., `decision`), use it to judge whether the audit passed:
 
    ```
    Question: "Did the create-feature audit pass?"
