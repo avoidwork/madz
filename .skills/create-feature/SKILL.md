@@ -11,6 +11,12 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
+> **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
+> - For git: use `git -C "$WORKTREE_PATH" <command>`.
+> - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
+> - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
+> - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after the worktree is created. All feature work happens in the worktree only.
+
 Orchestrate a complete feature lifecycle from raw goals to shipped code. This is the full pipeline — synthesis, specification, implementation, verification, delivery, and archive.
 
 ## Prerequisites
@@ -79,23 +85,24 @@ mkdir -p "$WORKTREES_DIR"
 ```
 
 ```bash
-# Only checkout main if not already on it
-if [ "$(git branch --show-current)" != "main" ]; then
+# Only checkout main if not already on it. Scope to the MAIN repo ($PROJECT_ROOT).
+# This runs BEFORE the worktree exists, so it targets the main checkout.
+if [ "$(git -C "$PROJECT_ROOT" branch --show-current)" != "main" ]; then
   # Verify main exists on remote before pulling
   REMOTE_MAIN=$(git ls-remote --heads origin main 2>/dev/null)
   if [ -n "$REMOTE_MAIN" ]; then
-    git fetch origin main
-    git checkout main
-    git pull origin main
+    git -C "$PROJECT_ROOT" fetch origin main
+    git -C "$PROJECT_ROOT" checkout main
+    git -C "$PROJECT_ROOT" pull origin main
   else
-    echo "WARNING: No remote branch 'main' found. Current branch '$(git branch --show-current)' will be used as-is."
+    echo "WARNING: No remote branch 'main' found. Current branch '$(git -C "$PROJECT_ROOT" branch --show-current)' will be used as-is."
   fi
 fi
 ```
 
-Verify the working tree is clean:
+Verify the main working tree is clean:
 ```bash
-git status --porcelain
+git -C "$PROJECT_ROOT" status --porcelain
 ```
 
 If there are uncommitted changes, report them and stop. Do not proceed with a dirty tree.
@@ -126,8 +133,9 @@ Create a dedicated git worktree so all feature work is isolated from the main wo
 ```bash
 WORKTREE_PATH="${WORKTREES_DIR}/${SESSION_ID}"
 
-# Create the worktree from main (--detach since main is already checked out)
-git worktree add --detach "$WORKTREE_PATH" main
+# Create the worktree from main (--detach since main is already checked out).
+# Scoped to the MAIN repo ($PROJECT_ROOT) — the worktree is created FROM it.
+git -C "$PROJECT_ROOT" worktree add --detach "$WORKTREE_PATH" main
 
 # Verify worktree creation succeeded
 if [ ! -d "$WORKTREE_PATH" ]; then
@@ -138,15 +146,24 @@ fi
 # Record the original directory so we can return for cleanup
 ORIGINAL_DIR=$(pwd)
 echo "WORKTREE_PATH=$WORKTREE_PATH"
+
+# VERIFY the worktree is the intended target before any further work.
+# This is the single most important guard: every subsequent command must
+# operate on the worktree, never on the main repo.
+WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
+if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
+  echo "ERROR: Worktree top-level '$WORKTREE_TOPLEVEL' does not match '$WORKTREE_PATH'. Aborting."
+  exit 1
+fi
+echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
 ```
 
-**Change into the worktree** — all subsequent steps run from here:
+**All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Scope every command explicitly:
 
-```bash
-cd "$WORKTREE_PATH"
-```
+- Git: `git -C "$WORKTREE_PATH" <command>`
+- openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
-**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree and all temp files. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed), return to `$ORIGINAL_DIR`, and delete the temp files (`${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, `${SESSION_ID}-pr-number.txt`, `${SESSION_ID}-test-patterns.md`).
+**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree and all temp files. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed), return to `$ORIGINAL_DIR`, and delete the temp files (`${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, `${SESSION_ID}-pr-number.txt`, `${SESSION_ID}-test-patterns.md`).
 
 ---
 
@@ -185,9 +202,9 @@ Write the proposal prompt to a file named `${SESSION_ID}-feature-prompt.md` (use
 Parse the change name from the proposal prompt in Step 2. This is the kebab-case identifier that will be used for the OpenSpec change directory.
 
 ```bash
-CHANGE_NAME=$(grep -o 'CHANGE_NAME: .*' "${SESSION_ID}-feature-prompt.md" | sed 's/^CHANGE_NAME: //' | sed 's/ *$//' | head -1)
+CHANGE_NAME=$(grep -o 'CHANGE_NAME: .*' "${WORKTREE_PATH}/${SESSION_ID}-feature-prompt.md" | sed 's/^CHANGE_NAME: //' | sed 's/ *$//' | head -1)
 if [ -z "$CHANGE_NAME" ]; then
-  CHANGE_NAME=$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
+  CHANGE_NAME=$(basename "$WORKTREE_PATH" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
 fi
 echo "CHANGE_NAME=$CHANGE_NAME"
 ```
@@ -214,12 +231,12 @@ esac
 
 # Strip any existing type prefix from CHANGE_NAME to avoid double-prefixing
 BRANCH_NAME=$(echo "$CHANGE_NAME" | sed 's/^\(feat\|fix\|chore\|docs\|test\)\///')
-git checkout -b "${BRANCH_TYPE}/${BRANCH_NAME}"
+git -C "$WORKTREE_PATH" checkout -b "${BRANCH_TYPE}/${BRANCH_NAME}"
 ```
 
-Verify the branch was created:
+Verify the branch was created **in the worktree**:
 ```bash
-git branch --show-current
+git -C "$WORKTREE_PATH" branch --show-current
 ```
 
 ---
@@ -229,27 +246,27 @@ git branch --show-current
 Run the OpenSpec propose workflow for the synthesized change:
 
 ```bash
-openspec new change "$CHANGE_NAME"
+cd "$WORKTREE_PATH" && openspec new change "$CHANGE_NAME"
 ```
 
-Then generate all artifacts using this procedure (optimized for the automated pipeline):
+Then generate all artifacts using this procedure (optimized for the automated pipeline). All openspec commands run in the worktree:
 
 1. Get the artifact build order:
    ```bash
-   openspec status --change "$CHANGE_NAME" --json
+   cd "$WORKTREE_PATH" && openspec status --change "$CHANGE_NAME" --json
    ```
 
 2. For each artifact that is `ready` (dependencies satisfied):
-   - Get instructions: `openspec instructions <artifact-id> --change "$CHANGE_NAME" --json`
+   - Get instructions: `cd "$WORKTREE_PATH" && openspec instructions <artifact-id> --change "$CHANGE_NAME" --json`
    - Read any completed dependency files for context
    - Create the artifact file using the template and following the instructions
-   - Re-run `openspec status --change "$CHANGE_NAME" --json` after each artifact
+   - Re-run `cd "$WORKTREE_PATH" && openspec status --change "$CHANGE_NAME" --json` after each artifact
 
 3. Continue until all `applyRequires` artifacts are complete.
 
 After completion, verify all expected files exist:
 ```bash
-ls -la openspec/changes/$CHANGE_NAME/
+ls -la "$WORKTREE_PATH/openspec/changes/$CHANGE_NAME/"
 ```
 
 Expected files: `.openspec.yaml`, `proposal.md`, `design.md`, `tasks.md`, and any spec deltas in `specs/`.
@@ -408,12 +425,12 @@ After completion, verify:
 **Check which npm scripts are available before running them** — not all projects define the same scripts:
 
 ```bash
-AVAILABLE_SCRIPTS=$(node -e "console.log(Object.keys(require('./package.json').scripts || {}).join('\n'))" 2>/dev/null)
+AVAILABLE_SCRIPTS=$(cd "$WORKTREE_PATH" && node -e "console.log(Object.keys(require('./package.json').scripts || {}).join('\n'))" 2>/dev/null)
 ```
 
-- If `test` script exists, run: `npm run test`
-- If `lint` script exists, run: `npm run lint`
-- If `coverage` script exists, run: `npm run coverage`
+- If `test` script exists, run: `cd "$WORKTREE_PATH" && npm run test`
+- If `lint` script exists, run: `cd "$WORKTREE_PATH" && npm run lint`
+- If `coverage` script exists, run: `cd "$WORKTREE_PATH" && npm run coverage`
 - If no script exists in package.json, skip the step and note "No script defined — skipped."
 
 If any verification fails, fix the issues and re-verify.
@@ -461,10 +478,11 @@ After tasks are applied, verify the application actually starts without crashing
 
 ```bash
 # Portable timeout: use Perl if available, otherwise background + sleep + kill
+# Runs in the worktree.
 if command -v timeout >/dev/null 2>&1; then
-  timeout 10 npm start 2>&1 || true
+  cd "$WORKTREE_PATH" && timeout 10 npm start 2>&1 || true
 else
-  npm start &
+  cd "$WORKTREE_PATH" && npm start &
   NPM_PID=$!
   sleep 10
   kill $NPM_PID 2>/dev/null || true
@@ -542,7 +560,7 @@ Example answer: false
           ARCHIVE_ATTEMPTS=$((ARCHIVE_ATTEMPTS + 1))
           echo "Archive attempt $ARCHIVE_ATTEMPTS/$ARCHIVE_MAX..."
 
-          ARCHIVE_OUTPUT=$(openspec archive "$CHANGE_NAME" --yes 2>&1)
+          ARCHIVE_OUTPUT=$(cd "$WORKTREE_PATH" && openspec archive "$CHANGE_NAME" --yes 2>&1)
           ARCHIVE_EXIT=$?
 
           if [ $ARCHIVE_EXIT -eq 0 ]; then
@@ -580,7 +598,7 @@ Example answer: false
 
     4. **Verify** the archive was created:
         ```bash
-        ls openspec/changes/archive/
+        ls "$WORKTREE_PATH/openspec/changes/archive/"
         ```
 
     The change directory should now be under `openspec/changes/archive/YYYY-MM-DD-<name>/`.
@@ -649,8 +667,8 @@ echo "PR_NUMBER=$PR_NUMBER (verified after update-pr)"
 Post the final audit results from Step 9 as a comment on the PR:
 
 ```bash
-PR_NUMBER=$(cat "${SESSION_ID}-pr-number.txt")
-gh pr comment "$PR_NUMBER" --body "$(cat "${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
+PR_NUMBER=$(cat "${WORKTREE_PATH}/${SESSION_ID}-pr-number.txt")
+gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
 ```
 
 ---
