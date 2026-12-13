@@ -230,7 +230,7 @@ The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR cr
 
    The `noul` type returns a single float in [0,1] — the probability of `true`. Interpret it as: `≥ 0.6` → pass (proceed to auto-merge), `≤ 0.4` → fail (do not auto-merge), between → treat as fail and log the uncertainty. If no `decision` tool is available, fall back to reading the verdict prose directly and judging it as pass/fail.
 
-3. **Set squash auto-merge only on a pass.** If the `decision` tool judged the audit a pass (or the prose fallback read it as a pass), enable auto-merge with squash:
+3. **Set squash auto-merge immediately after the audit comment is posted, on a pass.** If the `decision` tool judged the audit a pass (or the prose fallback read it as a pass), enable auto-merge with squash **right away** — do not wait for CI/CD to complete first. Set it and wait for the PR to merge on its own; auto-merge will hold until CI passes and then merge. Setting it early means the merge happens as soon as the checks are green, rather than only after a separate poll-and-wait cycle:
 
    ```bash
    if [ "$AUDIT_PASS" = "true" ]; then
@@ -249,6 +249,8 @@ The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR cr
    ```
 
    Here `AUDIT_PASS` is the pass/fail judgment derived from the `decision` tool in step 2 (or the prose fallback), not a value read from a shell variable.
+
+   **Set & wait, don't wait-then-set.** Once auto-merge is enabled, do not poll for CI completion before enabling it — that is the wrong order. Enable it on the positive verdict, then let GitHub merge the PR automatically when the required checks pass. If the PR is not yet mergeable (e.g., a conflict), resolve it (section 7) and the auto-merge will proceed.
 
 - If auto-merge is not available or fails, note it in the report but do not block on it.
 
