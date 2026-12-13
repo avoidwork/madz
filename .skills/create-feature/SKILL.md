@@ -44,6 +44,8 @@ The input may include a `BRANCH_TYPE` prefix (e.g., `BRANCH_TYPE=fix create-feat
 
 Read `BRANCH_TYPE` from the conversation history if provided by the invoking skill. If not present, default to `feat`.
 
+The input may also include a `NO_VERIFY` flag (e.g., `NO_VERIFY=true create-feature ...`). When set, create-feature passes `NO_VERIFY=true` to the `commit-push` skill so it commits with `--no-verify`, skipping the pre-commit hook (lint/coverage/full suite) and relying on CI/CD. When `NO_VERIFY` is not set, commit-push commits normally.
+
 ## Input
 
 The user provides a list of goals/features in any format (natural language, JSON, markdown list, etc.). Parse and normalize them into a clean array of goal strings.
@@ -164,6 +166,41 @@ echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
 - openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
 **Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree and all temp files. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree with `git -C "$PROJECT_ROOT" worktree remove "$WORKTREE_PATH" --force` (falling back to `rm -rf "$WORKTREE_PATH"` if needed), return to `$ORIGINAL_DIR`, and delete the temp files (`${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, `${SESSION_ID}-pr-number.txt`, `${SESSION_ID}-test-patterns.md`).
+
+---
+
+## Step 0.8: Install Dependencies
+
+After the worktree is created, install the project dependencies before any tests run. Detect the project's language and package manager from the files present in the worktree, then run the appropriate install command. Do not assume npm — support any project and language loaded into madz.
+
+```bash
+cd "$WORKTREE_PATH"
+
+# Detect the package manager / language from lockfiles and manifest files
+if [ -f "package-lock.json" ] || [ -f "package.json" ]; then
+  npm install
+elif [ -f "pnpm-lock.yaml" ]; then
+  pnpm install
+elif [ -f "yarn.lock" ]; then
+  yarn install
+elif [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then
+  bun install
+elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
+  python -m pip install -e . 2>/dev/null || pip install -r requirements.txt 2>/dev/null || true
+elif [ -f "Cargo.toml" ]; then
+  cargo build
+elif [ -f "go.mod" ]; then
+  go mod download
+elif [ -f "Gemfile" ]; then
+  bundle install
+elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+  echo "Java/Gradle project detected — run the project's build/install command."
+else
+  echo "WARNING: No recognized package manager detected. Install dependencies manually if required."
+fi
+```
+
+Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command.
 
 ---
 
@@ -316,7 +353,7 @@ Example answer: false
 
 **Purpose:** Lock the spec documents into a pull request before implementation begins.
 
-**Do not perform git operations inline.** Invoke the `commit-push` skill to handle staging, committing, pushing, and PR creation.
+**Do not perform git operations inline.** Invoke the `commit-push` skill to handle staging, committing, pushing, and PR creation. Pass `NO_VERIFY=true` in the chain instruction when the `NO_VERIFY` flag is set, so commit-push uses `--no-verify`.
 
 The `commit-push` skill will:
 - Stage all OpenSpec files and spec deltas
@@ -428,7 +465,14 @@ After completion, verify:
 AVAILABLE_SCRIPTS=$(cd "$WORKTREE_PATH" && node -e "console.log(Object.keys(require('./package.json').scripts || {}).join('\n'))" 2>/dev/null)
 ```
 
-- If `test` script exists, run: `cd "$WORKTREE_PATH" && npm run test`
+**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those:
+
+```bash
+# Run only the tests covering the changed files (identified in Step 6.5)
+cd "$WORKTREE_PATH" && node --test tests/unit/<module>/<file>.test.js ...
+```
+
+- If the project's `test` script accepts file arguments, scope it to the relevant files instead of running the whole suite.
 - If `lint` script exists, run: `cd "$WORKTREE_PATH" && npm run lint`
 - If `coverage` script exists, run: `cd "$WORKTREE_PATH" && npm run coverage`
 - If no script exists in package.json, skip the step and note "No script defined — skipped."
@@ -441,7 +485,7 @@ If any verification fails, fix the issues and re-verify.
 
 **Purpose:** Push the code produced by `openspec-apply-change` to the open PR.
 
-Invoke the `commit-push` skill to stage, commit, push, and update the existing PR.
+Invoke the `commit-push` skill to stage, commit, push, and update the existing PR. Pass `NO_VERIFY=true` in the chain instruction when the `NO_VERIFY` flag is set, so commit-push uses `--no-verify`.
 
 This will:
 - Stage all implementation files (not openspec files — they are already committed)
@@ -603,7 +647,7 @@ Example answer: false
 
     The change directory should now be under `openspec/changes/archive/YYYY-MM-DD-<name>/`.
 
-2. **Push the archive (and all remaining changes) to the open PR** by invoking `commit-push`.
+2. **Push the archive (and all remaining changes) to the open PR** by invoking `commit-push`. Pass `NO_VERIFY=true` in the chain instruction when the `NO_VERIFY` flag is set, so commit-push uses `--no-verify`.
 
     This will:
     - Stage the archived change directory and any delta specs synced from the archive
@@ -670,6 +714,31 @@ Post the final audit results from Step 9 as a comment on the PR:
 PR_NUMBER=$(cat "${WORKTREE_PATH}/${SESSION_ID}-pr-number.txt")
 gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
 ```
+
+---
+
+## Step 12.5: Poll PR and Address Feedback
+
+After the implementation is pushed and the audit comment posted, the agent must poll the PR and address any issues raised by CI/CD or by reviewers/applications in comments. Commit & push fixes into the PR branch.
+
+1. **Poll the PR for CI status and comments:**
+
+```bash
+# Check CI status
+gh pr checks "$PR_NUMBER" --repo "$GH_REPO" 2>/dev/null || true
+# Check review comments and issue comments
+gh api "repos/$GH_REPO/pulls/$PR_NUMBER/comments" --jq '.[].body' 2>/dev/null || true
+gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" --jq '.[].body' 2>/dev/null || true
+```
+
+2. **If CI/CD fails:** Review the failure information.
+   - **Lint failures are always valid** — they require a local fix. Fix the lint issue in the worktree, then commit & push a fix.
+   - **Test failures:** Either fix the underlying issue and commit & push a fix, or restart the failed test. If the failure is flaky/transient, restart the test; if it is a real defect, fix it.
+   - After pushing a fix, re-poll until CI passes.
+
+3. **If reviewers or applications comment:** Address the comments. If a comment requests a change, implement it in the worktree, then commit & push a fix. If a comment is a question, respond on the PR.
+
+4. **Repeat** the poll → address → push loop until the PR is mergeable and CI passes, or until no further feedback is actionable.
 
 ---
 
