@@ -102,10 +102,10 @@ For each issue (in order):
 
 The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR creation and posts the audit results as a comment on the PR (create-feature Step 12). After extracting `PR_NUMBER` from the fix-issue output, read that audit comment and only enable auto-merge if the audit is a **pass**.
 
-1. **Read the audit comment** from the PR. The audit comment is the one posted by `create-feature` and contains a `## Verdict` section:
+1. **Read the audit comment** from the PR. The audit comment is the one posted by `create-feature` (Step 12). Do not rely on a single heading — `create-feature` does not guarantee a `## Verdict` heading. Match on the audit content markers instead, selecting the last comment that looks like an audit:
 
    ```bash
-   AUDIT_COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | contains("## Verdict"))] | last | .body' --repo "$REPO" 2>/dev/null || true)
+   AUDIT_COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | test("Goal fulfillment|## Verdict|Audited the implemented|Spec compliance"))] | last | .body' --repo "$REPO" 2>/dev/null || true)
    ```
 
    If no audit comment exists (the pipeline did not reach the audit step), do not auto-merge — log it and continue.
@@ -210,7 +210,7 @@ After all issues are processed, produce a structured summary:
 ```
 Scan complete.
 ✅ Fixed: #42 — "Crash on empty input" (PR #101, auto-merged)
-✅ Fixed: #57 — "Missing error boundary" (PR #102, auto-merged)
+✅ Fixed: #57 — "Missing error boundary" (PR #102, PR open — audit did not pass)
 ❌ Skipped: #89 — "Auth timeout race" (fix-issue failed)
 
 Total scanned: 3
@@ -218,12 +218,21 @@ Success: 2
 Failed: 1
 ```
 
+Label each fixed PR with its actual outcome: `auto-merged` when the audit passed and squash auto-merge was enabled, or `PR open — audit did not pass` when the audit failed and auto-merge was left off.
+
 ## Error Handling
 
 - **No `gh` auth:** Suggest `gh auth login`.
 - **API rate limit:** Wait 60 seconds, retry once. If it fails again, report the rate limit and stop.
 - **Network error:** Retry once, then report.
 - **fix-issue failure on individual issue:** Log it, skip it, continue with the next. Never abort the entire queue over a single failure.
+
+## Gotchas
+
+- **The audit comment is matched by content markers, not a single heading.** Section 6 selects the audit comment by matching `Goal fulfillment`, `## Verdict`, `Audited the implemented`, or `Spec compliance`. `create-feature` does not guarantee a `## Verdict` heading, so the filter is deliberately broad. If you change the audit-comment format in `create-feature`, update these markers to match.
+- **The 5-issue cap is hardcoded.** `--limit 5` in the scan command and the "5 oldest" wording in section 4 are the same value. If you change one, change the other.
+- **`$CONVERSATION_HISTORY` is not a real environment variable.** The PR_NUMBER capture patterns reference it as a placeholder. The agent running the skill substitutes the actual conversation text when executing the command — do not treat it as a shell variable you can echo.
+- **Auto-merge is gated on the audit, not on PR creation.** A PR is only auto-merged when the audit passes. Do not enable auto-merge unconditionally after `fix-issue` creates a PR.
 
 ## Cron Schedule
 
@@ -241,12 +250,13 @@ Found 3 approved, unassigned issues.
 Processing issue #42 — "Crash on empty input"...
   Invoking fix-issue...
   PR created: #101
-  Auto-merge: ENABLED
+  Audit passed — enabling squash auto-merge...
+  Auto-merge (squash) verified for PR #101.
 
 Processing issue #57 — "Missing error boundary"...
   Invoking fix-issue...
   PR created: #102
-  Auto-merge: ENABLED
+  Audit did not pass — not enabling auto-merge.
 
 Processing issue #89 — "Auth timeout race"...
   Invoking fix-issue...
@@ -254,7 +264,7 @@ Processing issue #89 — "Auth timeout race"...
 
 Scan complete.
 ✅ Fixed: #42 — "Crash on empty input" (PR #101, auto-merged)
-✅ Fixed: #57 — "Missing error boundary" (PR #102, auto-merged)
+✅ Fixed: #57 — "Missing error boundary" (PR #102, PR open — audit did not pass)
 ❌ Skipped: #89 — "Auth timeout race" (fix-issue failed)
 
 Total scanned: 3
