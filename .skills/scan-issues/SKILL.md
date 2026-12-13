@@ -110,17 +110,21 @@ The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR cr
 
    If no audit comment exists (the pipeline did not reach the audit step), do not auto-merge — log it and continue.
 
-2. **Determine if the audit is a pass.** The verdict is a pass when it reports no errors:
+2. **Determine if the audit is a pass.** Do not match on a literal string — LLM output varies. Instead, pass the verdict section (or the full audit prose) to the `decision` tool and let it judge whether the audit passed:
 
-   ```bash
-   if echo "$AUDIT_COMMENT" | grep -qi 'no errors found'; then
-     AUDIT_PASS=true
-   else
-     AUDIT_PASS=false
-   fi
+   ```
+   Question: "Did the create-feature audit pass?"
+   Type: noul
+   State: <the audit comment's ## Verdict section, or the full audit prose>
+   Criteria:
+     false = the audit reported errors, missing goals, spec violations, incomplete tasks, or quality issues
+     true  = the audit reported no errors, all goals fulfilled, spec-compliant, tasks complete
+   Example answer: true
    ```
 
-3. **Set squash auto-merge only on a pass.** If the audit passed, enable auto-merge with squash:
+   The `noul` type returns a single float in [0,1] — the probability of `true`. Interpret it as: `≥ 0.6` → pass (proceed to auto-merge), `≤ 0.4` → fail (do not auto-merge), between → treat as fail and log the uncertainty. If no `decision` tool is available, fall back to reading the verdict prose directly and judging it as pass/fail.
+
+3. **Set squash auto-merge only on a pass.** If the `decision` tool judged the audit a pass (or the prose fallback read it as a pass), enable auto-merge with squash:
 
    ```bash
    if [ "$AUDIT_PASS" = "true" ]; then
@@ -137,6 +141,8 @@ The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR cr
      echo "Audit did not pass for PR #$PR_NUMBER — not enabling auto-merge."
    fi
    ```
+
+   Here `AUDIT_PASS` is the pass/fail judgment derived from the `decision` tool in step 2 (or the prose fallback), not a value read from a shell variable.
 
 - If auto-merge is not available or fails, note it in the report but do not block on it.
 
