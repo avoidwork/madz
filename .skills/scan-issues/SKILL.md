@@ -102,10 +102,10 @@ For each issue (in order):
 
 The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR creation and posts the audit results as a comment on the PR (create-feature Step 12). After extracting `PR_NUMBER` from the fix-issue output, read that audit comment and only enable auto-merge if the audit is a **pass**.
 
-1. **Read the audit comment** from the PR. The audit comment is the one posted by `create-feature` (Step 12). Do not rely on a single heading — `create-feature` does not guarantee a `## Verdict` heading. Match on the audit content markers instead, selecting the last comment that looks like an audit:
+1. **Read the audit comment** from the PR. The audit comment is the one posted by `create-feature` (Step 12). It ends with a `## Verdict` section (guaranteed by `create-feature` Step 9). Select the last comment that contains `## Verdict`:
 
    ```bash
-   AUDIT_COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | test("Goal fulfillment|## Verdict|Audited the implemented|Spec compliance"))] | last | .body' --repo "$REPO" 2>/dev/null || true)
+   AUDIT_COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | contains("## Verdict"))] | last | .body' --repo "$REPO" 2>/dev/null || true)
    ```
 
    If no audit comment exists (the pipeline did not reach the audit step), do not auto-merge — log it and continue.
@@ -229,7 +229,7 @@ Label each fixed PR with its actual outcome: `auto-merged` when the audit passed
 
 ## Gotchas
 
-- **The audit comment is matched by content markers, not a single heading.** Section 6 selects the audit comment by matching `Goal fulfillment`, `## Verdict`, `Audited the implemented`, or `Spec compliance`. `create-feature` does not guarantee a `## Verdict` heading, so the filter is deliberately broad. If you change the audit-comment format in `create-feature`, update these markers to match.
+- **The audit comment must contain `## Verdict`.** Section 6 selects the audit comment by filtering for `## Verdict`, which `create-feature` Step 9 guarantees. If you change the audit-comment format in `create-feature`, update this filter to match.
 - **The 5-issue cap is hardcoded.** `--limit 5` in the scan command and the "5 oldest" wording in section 4 are the same value. If you change one, change the other.
 - **`$CONVERSATION_HISTORY` is not a real environment variable.** The PR_NUMBER capture patterns reference it as a placeholder. The agent running the skill substitutes the actual conversation text when executing the command — do not treat it as a shell variable you can echo.
 - **Auto-merge is gated on the audit, not on PR creation.** A PR is only auto-merged when the audit passes. Do not enable auto-merge unconditionally after `fix-issue` creates a PR.

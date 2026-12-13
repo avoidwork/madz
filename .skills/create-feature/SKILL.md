@@ -487,6 +487,22 @@ Read the original goals from the file named `${SESSION_ID}-feature-goals.md` (us
 
 Write audit findings to the file named `${SESSION_ID}-audit-results.md` (use an example name — the agent decides where to place it) (overwrite previous results).
 
+**The audit-results file MUST end with a `## Verdict` section.** This is a machine-readable signal consumed by downstream skills (e.g., `scan-issues` reads it to decide whether to enable auto-merge). The verdict must state clearly whether the audit passed or failed, e.g.:
+
+```
+## Verdict
+
+No errors found. All goals fulfilled, spec-compliant, tasks complete.
+```
+
+or, when errors remain:
+
+```
+## Verdict
+
+Errors found. <summary of remaining issues>.
+```
+
 **Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to decide whether errors remain before iterating. Pass the audit findings as state.
 
 ```
