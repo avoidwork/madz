@@ -5,6 +5,7 @@
  */
 
 import { parseStringPromise } from "xml2js";
+import { findSheetXml } from "./zipUtil.js";
 
 /**
  * Convert XLSX to markdown tables.
@@ -48,25 +49,6 @@ export async function xlsxToMarkdown(zipContent) {
 	}
 
 	return markdown.trim();
-}
-
-/**
- * Find the sheet XML file by sheet ID.
- * @param {Map<string, string>} zipContent - Map of internal path → content
- * @param {string} sheetId - Sheet ID
- * @returns {string | null} Sheet XML content or null
- */
-function findSheetXml(zipContent, sheetId) {
-	// Try common patterns
-	const patterns = [`xl/worksheets/sheet${sheetId}.xml`, `xl/worksheets/sheet${sheetId}.xml`];
-
-	for (const pattern of patterns) {
-		if (zipContent.has(pattern)) {
-			return zipContent.get(pattern);
-		}
-	}
-
-	return null;
 }
 
 /**

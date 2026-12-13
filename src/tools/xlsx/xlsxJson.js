@@ -5,6 +5,7 @@
  */
 
 import { parseStringPromise } from "xml2js";
+import { findSheetXml } from "./zipUtil.js";
 
 /**
  * Convert XLSX to JSON object with sheet names as keys.
@@ -43,24 +44,6 @@ export async function xlsxToJson(zipContent) {
 	}
 
 	return result;
-}
-
-/**
- * Find the sheet XML file by sheet ID.
- * @param {Map<string, string>} zipContent - Map of internal path → content
- * @param {string} sheetId - Sheet ID
- * @returns {string | null}
- */
-function findSheetXml(zipContent, sheetId) {
-	const patterns = [`xl/worksheets/sheet${sheetId}.xml`];
-
-	for (const pattern of patterns) {
-		if (zipContent.has(pattern)) {
-			return zipContent.get(pattern);
-		}
-	}
-
-	return null;
 }
 
 /**
