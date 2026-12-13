@@ -107,7 +107,7 @@ describe("loadSystemPrompt", () => {
 		delete process.env.AGENT_DECISION_BASE_URL;
 		const { loadSystemPrompt } = await import("../../src/memory/prompts.js");
 		const result = await loadSystemPrompt(fullTestDir);
-		assert.ok(!result.includes("**Decision tool:**"));
+		assert.ok(!result.includes("**1.0. Delegate every decision"));
 		assert.ok(!result.includes("<!-- DECISION_TOOL_INSTRUCTION -->"));
 	});
 
@@ -122,7 +122,10 @@ describe("loadSystemPrompt", () => {
 		configLoader._resetConfigCache();
 		const { loadSystemPrompt } = await import("../../src/memory/prompts.js");
 		const result = await loadSystemPrompt(fullTestDir);
-		assert.ok(result.includes("**Decision tool:**"));
+		assert.ok(result.includes("**1.0. Delegate every decision to the `decision` tool.**"));
+		assert.ok(result.includes("`choice`"));
+		assert.ok(result.includes("`noul`"));
+		assert.ok(result.includes("`score`"));
 		assert.ok(!result.includes("<!-- DECISION_TOOL_INSTRUCTION -->"));
 		delete process.env.AGENT_DECISION_BASE_URL;
 	});

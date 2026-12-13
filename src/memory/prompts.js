@@ -7,10 +7,11 @@ import { logger } from "../shared/logger.js";
 // Token replaced in SYSTEM_PROMPT.md when the decision tool is enabled.
 const DECISION_TOOL_TOKEN = "<!-- DECISION_TOOL_INSTRUCTION -->";
 
-// Instruction block injected when agent.decision.baseUrl is set. Standalone and
-// unnumbered so disabling the tool leaves no gap in any numbered list.
+// Instruction block injected when agent.decision.baseUrl is set. Formatted as
+// numbered rule 1.0 so it outranks every other rule by numerical place; the
+// token sits at the top of OPERATING CONTEXT so the rule renders first.
 const DECISION_TOOL_INSTRUCTION =
-	"**Decision tool:** A `decision` tool is available for fast, structured classification (routing, policy checks, rubric scoring). It accepts a `state` and a `questions` record, where each question has a `type` (`choice`, `noul`, or `score`), `instructions`, and optional `criteria`. Use it when you need a quick, deterministic judgment from a dedicated decision model rather than reasoning it out yourself.";
+	"- **1.0. Delegate every decision to the `decision` tool.** Whenever you face a question or decision that fits the tool's supported types — `choice` (pick among options), `noul` (yes/no), or `score` (rate against ordered criteria) — call the `decision` tool instead of reasoning it out yourself. This applies to all such judgments: routing, classification, policy checks, rubric scoring, prioritization, and yes/no determinations. The dedicated decision model is faster and more deterministic than LLM reasoning; prefer it by default. Pass a `state` (string or JSON) and a `questions` record with `type`, `instructions`, and optional `criteria`. Reserve your own reasoning for work the tool cannot express (open-ended generation, code, synthesis).";
 
 // Token replaced in SYSTEM_PROMPT.md when the sampling tool is enabled.
 const SAMPLING_TOOL_TOKEN = "<!-- SAMPLING_TOOL_INSTRUCTION -->";
