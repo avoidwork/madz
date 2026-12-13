@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes them via fix-issue, opens PRs with auto-merge, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, sets squash auto-merge on audit pass, and resolves merge conflicts. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -52,10 +52,10 @@ fi
 ### 2. Scan for Issues
 
 ```bash
-gh issue list --state open --label approved --search '-label:"in progress"' --json number,title,url,labels --repo "$REPO"
+gh issue list --state open --label approved --search '-label:"in progress"' --sort created --order asc --limit 5 --json number,title,url,labels --repo "$REPO"
 ```
 
-This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed.
+This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. `--sort created --order asc` returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
 
 If no issues match, report `No approved, unassigned issues found.` and exit cleanly.
 
@@ -65,14 +65,14 @@ Extract each issue's `number`, `title`, `url`, and `labels` from the JSON array.
 
 ### 4. Process Issues
 
-**Process each issue independently.** Issues can be processed in parallel — spawn subagents or dispatch concurrent `fix-issue` runs. Worktree isolation is handled internally by `create-feature`, so parallel runs do not conflict:
+**Process issues sequentially, oldest first.** Only the **5 oldest** approved, unassigned issues are processed per run (the scan in step 2 already sorts by creation date ascending and caps at 5). Process them one at a time — do **not** run `fix-issue` in parallel. Worktree isolation is handled internally by `create-feature`.
 
-For each issue:
+For each issue (in order):
 
 1. **Invoke fix-issue** as a chain instruction.
    This chains through the full `fix-issue` → `create-feature` pipeline. The `create-feature` skill handles worktree creation and cleanup internally.
 
-2. **Wait for completion.** Each `fix-issue` run completes on its own; parallel runs proceed independently.
+2. **Wait for completion.** Each `fix-issue` run completes on its own before the next issue begins. Do not start the next issue until the current one finishes.
 
 3. **Extract PR_NUMBER from fix-issue output.** The `fix-issue` chain prints `PR_NUMBER=<number>` as structured output in the conversation history. Read it from there — do not attempt to grep a shell variable.
 
@@ -98,22 +98,52 @@ For each issue:
 
 **Timeout handling:** Each fix-issue run can take 30-60 minutes (via create-feature). If a run exceeds 60 minutes, report a timeout warning but do not abort — the issue may still be processing.
 
-### 6. PR Auto-Merge
+### 6. PR Auto-Merge (Squash, on Audit Pass)
 
-The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR creation. After extracting `PR_NUMBER` from the fix-issue output:
+The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR creation and posts the audit results as a comment on the PR (create-feature Step 12). After extracting `PR_NUMBER` from the fix-issue output, read that audit comment and only enable auto-merge if the audit is a **pass**.
 
-- Set it to auto-merge if the repo supports it:
-  ```bash
-  gh pr merge "$PR_NUMBER" --auto --merge --repo "$REPO"
+1. **Read the audit comment** from the PR. The audit comment is the one posted by `create-feature` (Step 12). It ends with a `## Verdict` section (guaranteed by `create-feature` Step 9). Select the last comment that contains `## Verdict`:
 
-  # Verify auto-merge was enabled successfully
-  AUTO_MERGE=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' --repo "$REPO" 2>/dev/null || true)
-  if [ "$AUTO_MERGE" != "true" ]; then
-    echo "WARNING: Auto-merge may not be enabled for PR #$PR_NUMBER (state: $AUTO_MERGE)."
-  else
-    echo "Auto-merge verified for PR #$PR_NUMBER."
-  fi
-  ```
+   ```bash
+   AUDIT_COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '[.[] | select(.body | contains("## Verdict"))] | last | .body' --repo "$REPO" 2>/dev/null || true)
+   ```
+
+   If no audit comment exists (the pipeline did not reach the audit step), do not auto-merge — log it and continue.
+
+2. **Determine if the audit is a pass.** Do not match on a literal string — LLM output varies. If the harness provides a structured-decision tool (e.g., `decision`), use it to judge whether the audit passed:
+
+   ```
+   Question: "Did the create-feature audit pass?"
+   Type: noul
+   State: <the audit comment's ## Verdict section, or the full audit prose>
+   Criteria:
+     false = the audit reported errors, missing goals, spec violations, incomplete tasks, or quality issues
+     true  = the audit reported no errors, all goals fulfilled, spec-compliant, tasks complete
+   Example answer: true
+   ```
+
+   The `noul` type returns a single float in [0,1] — the probability of `true`. Interpret it as: `≥ 0.6` → pass (proceed to auto-merge), `≤ 0.4` → fail (do not auto-merge), between → treat as fail and log the uncertainty. If no `decision` tool is available, fall back to reading the verdict prose directly and judging it as pass/fail.
+
+3. **Set squash auto-merge only on a pass.** If the `decision` tool judged the audit a pass (or the prose fallback read it as a pass), enable auto-merge with squash:
+
+   ```bash
+   if [ "$AUDIT_PASS" = "true" ]; then
+     gh pr merge "$PR_NUMBER" --auto --squash --repo "$REPO"
+
+     # Verify auto-merge was enabled successfully
+     AUTO_MERGE=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' --repo "$REPO" 2>/dev/null || true)
+     if [ "$AUTO_MERGE" != "true" ]; then
+       echo "WARNING: Auto-merge may not be enabled for PR #$PR_NUMBER (state: $AUTO_MERGE)."
+     else
+       echo "Auto-merge (squash) verified for PR #$PR_NUMBER."
+     fi
+   else
+     echo "Audit did not pass for PR #$PR_NUMBER — not enabling auto-merge."
+   fi
+   ```
+
+   Here `AUDIT_PASS` is the pass/fail judgment derived from the `decision` tool in step 2 (or the prose fallback), not a value read from a shell variable.
+
 - If auto-merge is not available or fails, note it in the report but do not block on it.
 
 ### 7. Resolve Merge Conflicts
@@ -180,7 +210,7 @@ After all issues are processed, produce a structured summary:
 ```
 Scan complete.
 ✅ Fixed: #42 — "Crash on empty input" (PR #101, auto-merged)
-✅ Fixed: #57 — "Missing error boundary" (PR #102, auto-merged)
+✅ Fixed: #57 — "Missing error boundary" (PR #102, PR open — audit did not pass)
 ❌ Skipped: #89 — "Auth timeout race" (fix-issue failed)
 
 Total scanned: 3
@@ -188,12 +218,21 @@ Success: 2
 Failed: 1
 ```
 
+Label each fixed PR with its actual outcome: `auto-merged` when the audit passed and squash auto-merge was enabled, or `PR open — audit did not pass` when the audit failed and auto-merge was left off.
+
 ## Error Handling
 
 - **No `gh` auth:** Suggest `gh auth login`.
 - **API rate limit:** Wait 60 seconds, retry once. If it fails again, report the rate limit and stop.
 - **Network error:** Retry once, then report.
 - **fix-issue failure on individual issue:** Log it, skip it, continue with the next. Never abort the entire queue over a single failure.
+
+## Gotchas
+
+- **The audit comment must contain `## Verdict`.** Section 6 selects the audit comment by filtering for `## Verdict`, which `create-feature` Step 9 guarantees. If you change the audit-comment format in `create-feature`, update this filter to match.
+- **The 5-issue cap is hardcoded.** `--limit 5` in the scan command and the "5 oldest" wording in section 4 are the same value. If you change one, change the other.
+- **`$CONVERSATION_HISTORY` is not a real environment variable.** The PR_NUMBER capture patterns reference it as a placeholder. The agent running the skill substitutes the actual conversation text when executing the command — do not treat it as a shell variable you can echo.
+- **Auto-merge is gated on the audit, not on PR creation.** A PR is only auto-merged when the audit passes. Do not enable auto-merge unconditionally after `fix-issue` creates a PR.
 
 ## Cron Schedule
 
@@ -211,12 +250,13 @@ Found 3 approved, unassigned issues.
 Processing issue #42 — "Crash on empty input"...
   Invoking fix-issue...
   PR created: #101
-  Auto-merge: ENABLED
+  Audit passed — enabling squash auto-merge...
+  Auto-merge (squash) verified for PR #101.
 
 Processing issue #57 — "Missing error boundary"...
   Invoking fix-issue...
   PR created: #102
-  Auto-merge: ENABLED
+  Audit did not pass — not enabling auto-merge.
 
 Processing issue #89 — "Auth timeout race"...
   Invoking fix-issue...
@@ -224,7 +264,7 @@ Processing issue #89 — "Auth timeout race"...
 
 Scan complete.
 ✅ Fixed: #42 — "Crash on empty input" (PR #101, auto-merged)
-✅ Fixed: #57 — "Missing error boundary" (PR #102, auto-merged)
+✅ Fixed: #57 — "Missing error boundary" (PR #102, PR open — audit did not pass)
 ❌ Skipped: #89 — "Auth timeout race" (fix-issue failed)
 
 Total scanned: 3
