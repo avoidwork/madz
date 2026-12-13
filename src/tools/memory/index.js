@@ -3,6 +3,7 @@ import { z } from "zod";
 import { writeFile, readFile, readdir, unlink, access } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { loadConfig } from "../../config/loader.js";
+import { parseFrontmatter } from "../../memory/reader.js";
 
 const config = loadConfig();
 // Resolve app files against the immutable application root, not the mutable
@@ -33,46 +34,6 @@ async function pathExists(filePath) {
 	} catch (_err) {
 		return false;
 	}
-}
-
-/**
- * Parse entry content by extracting frontmatter and body text.
- * @param {string} content - Raw file content
- * @returns {{ frontmatter: Record<string, string>, body: string }}
- */
-function parseEntryContent(content) {
-	const lines = content.split("\n");
-	const fmLines = [];
-	let inFrontmatter = false;
-	let bodyStart = 0;
-
-	for (let i = 0; i < lines.length; i++) {
-		if (lines[i].trim() === "---" && !inFrontmatter) {
-			inFrontmatter = true;
-			continue;
-		}
-		if (lines[i].trim() === "---" && inFrontmatter) {
-			bodyStart = i + 1;
-			break;
-		}
-		if (inFrontmatter) fmLines.push(lines[i]);
-	}
-
-	const frontmatter = {};
-	for (const line of fmLines) {
-		const i = line.indexOf(":");
-		if (i !== -1) {
-			let val = line.slice(i + 1).trim();
-			if (val.startsWith('"') && val.endsWith('"')) {
-				val = val.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-			} else if (val.startsWith("'") && val.endsWith("'")) {
-				val = val.slice(1, -1).replace(/\\'/g, "'").replace(/\\\\/g, "\\");
-			}
-			frontmatter[line.slice(0, i).trim().toLowerCase()] = val;
-		}
-	}
-
-	return { frontmatter, body: lines.slice(bodyStart).join("\n").trim() };
 }
 
 /**
@@ -122,13 +83,13 @@ async function loadEntry(key, contextDir, cwdParam = cwd) {
 	const filePath = getEntryPath(key, contextDir, cwdParam);
 	try {
 		const content = await readFile(filePath, "utf-8");
-		const { frontmatter, body } = parseEntryContent(content);
-		const created = frontmatter.createddate || new Date().toISOString();
+		const { frontmatter, content: body } = parseFrontmatter(content);
+		const created = frontmatter.createdDate || new Date().toISOString();
 		return {
 			found: true,
 			value: body,
 			createdDate: created,
-			updatedDate: frontmatter.updateddate || created,
+			updatedDate: frontmatter.updatedDate || created,
 			key: frontmatter.key,
 		};
 	} catch (_err) {
@@ -282,16 +243,16 @@ export async function memoryImpl(input, options) {
 
 				for (const file of files) {
 					const content = await readFile(join(resolveContextDir(contextDir, cwd), file), "utf-8");
-					const { frontmatter, body } = parseEntryContent(content);
+					const { frontmatter, content: body } = parseFrontmatter(content);
 					const stem = basename(file, ".md").toLocaleLowerCase();
 					if (query && ![stem, body].join(" ").toLowerCase().includes(query.toLowerCase()))
 						continue;
-					const created = frontmatter.createddate || new Date().toISOString();
+					const created = frontmatter.createdDate || new Date().toISOString();
 					entries.push({
 						key: frontmatter.key || stem,
 						value: body,
 						createdDate: created,
-						updatedDate: frontmatter.updateddate || created,
+						updatedDate: frontmatter.updatedDate || created,
 					});
 				}
 
