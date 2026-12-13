@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, recovers incomplete subagent runs in-line, sets squash auto-merge on audit pass, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, recovers incomplete subagent runs in-line, sets squash auto-merge on audit pass, checks out main and pulls after each merge, and resolves merge conflicts. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -52,10 +52,10 @@ fi
 ### 2. Scan for Issues
 
 ```bash
-gh issue list --state open --label approved --search '-label:"in progress"' --sort created --order asc --limit 5 --json number,title,url,labels --repo "$REPO"
+gh issue list --state open --label approved --search '-label:"in progress" sort:created-asc' --limit 5 --json number,title,url,labels --repo "$REPO"
 ```
 
-This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. `--sort created --order asc` returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
+This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. The `sort:created-asc` search qualifier returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
 
 If no issues match, report `No approved, unassigned issues found.` and exit cleanly.
 
@@ -93,6 +93,18 @@ For each issue (in order):
 4. **If fix-issue succeeds:** Log the issue number and PR number.
 
 5. **If fix-issue fails or returns incomplete:** Do not simply skip. Run the Subagent Recovery procedure (section 5) to audit where the work left off and complete it in-line. Only if recovery is not possible should the issue be skipped and the queue continue. Never abort the queue over a single failure.
+
+6. **Checkout `main` and pull after the PR is merged.** Before starting the next ticket (if there is one), ensure the working repo is on `main` and up to date with the merged PR. This prevents the next `fix-issue` → `create-feature` run from building on a stale base. Only perform this step when the current PR has actually been merged (auto-merge completed per section 6) and there is a next issue to process:
+
+   **This must run in the main repository checkout, not in a worktree.** The `fix-issue` → `create-feature` pipeline creates and cleans up isolated worktrees internally; those are throwaway checkouts for a single feature and must never be the target of this step. Run the commands from the primary project root (the main repo checkout, e.g. the directory `git rev-parse --show-toplevel` returns when no worktree is active), not from inside any worktree. Switching branches or pulling inside a worktree would corrupt the worktree's own branch state and does nothing to refresh the main checkout that the next run builds on.
+
+   ```bash
+   # Run from the main repository checkout, NOT from a worktree
+   git checkout main
+   git pull origin main
+   ```
+
+   If the PR was not merged (audit did not pass, auto-merge not enabled, or the PR is still open), skip this step — the next issue can still proceed, but note the stale base in the report.
 
 **Rate limiting:** If GitHub API returns 403 rate limit, wait 60 seconds and retry the current issue once.
 
