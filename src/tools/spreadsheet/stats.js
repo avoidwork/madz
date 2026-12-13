@@ -3,6 +3,8 @@
  * @module spreadsheet/stats
  */
 
+import { safeNumber } from "./util.js";
+
 /**
  * Calculate the mean (average) of an array of numbers.
  * @param {number[]} data - Array of numeric values
@@ -221,19 +223,4 @@ export function groupByDate(data, dateField, range = "month") {
 	}
 
 	return [...groups.entries()].map(([key, items]) => ({ key, items }));
-}
-
-/**
- * Safely convert a value to a number.
- * @param {*} v - Value to convert
- * @returns {number} Numeric value, or 0 if not convertible
- */
-function safeNumber(v) {
-	if (typeof v === "number") return v;
-	if (typeof v === "string") {
-		const n = Number(v);
-		return isNaN(n) ? 0 : n;
-	}
-	if (v instanceof Date) return v.getTime();
-	return 0;
 }

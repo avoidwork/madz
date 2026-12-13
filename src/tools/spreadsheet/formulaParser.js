@@ -6,6 +6,9 @@
  * @returns {function} A function that evaluates the parsed formula against a cell context
  * @throws {Error} If the formula is invalid or contains unsupported operations
  */
+
+import { safeNumber } from "./util.js";
+
 export function parseFormula(formula) {
 	if (!formula || typeof formula !== "string") {
 		throw new Error("Formula must be a non-empty string");
@@ -443,15 +446,6 @@ const BUILTIN_FUNCTIONS = {
 	NOW: () => new Date().toISOString(),
 	TODAY: () => new Date().toISOString().split("T")[0],
 };
-
-function safeNumber(v) {
-	if (typeof v === "number") return v;
-	if (typeof v === "string") {
-		const n = Number(v);
-		return isNaN(n) ? 0 : n;
-	}
-	return 0;
-}
 
 function evaluateCondition(v) {
 	if (typeof v === "boolean") return v;
