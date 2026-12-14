@@ -442,9 +442,20 @@ For each directory in the queue:
    # Append each finding as a table row (populated from the audit results collected above)
    # Example: printf "| SEC-001 | src/foo.py | critical | Hardcoded secret pattern (N occurrences) |\n" >> "$AUDIT_FILE"
 
-   gh issue edit "$ISSUE_NUMBER" --body-file "$AUDIT_FILE" --repo "$REPO"
+   # IMPORTANT: append the audit table to the EXISTING issue body. Do NOT use
+   # `gh issue edit --body-file "$AUDIT_FILE"` alone — that replaces the entire
+   # body and destroys the description create-issue wrote. Read the current
+   # body, combine it with the audit table, and write the combined body back.
+   CURRENT_BODY=$(gh issue view "$ISSUE_NUMBER" --json body --jq '.body' --repo "$REPO" 2>/dev/null || true)
+   {
+     printf '%s\n' "$CURRENT_BODY"
+     printf '\n## Audit Findings\n\n'
+     cat "$AUDIT_FILE"
+   } > "$AUDIT_FILE.combined"
 
-   # Verify the body was updated successfully
+   gh issue edit "$ISSUE_NUMBER" --body-file "$AUDIT_FILE.combined" --repo "$REPO"
+
+   # Verify the body was updated successfully and the original description preserved
    VERIFY_BODY=$(gh issue view "$ISSUE_NUMBER" --json body --jq '.body' --repo "$REPO" 2>/dev/null || true)
    if ! echo "$VERIFY_BODY" | grep -q "Rule.*File.*Severity.*Summary"; then
      echo "WARNING: Failed to verify audit table was written to issue #$ISSUE_NUMBER."
@@ -452,7 +463,7 @@ For each directory in the queue:
      echo "Audit table verified on issue #$ISSUE_NUMBER."
    fi
 
-   rm -f "$AUDIT_FILE"
+   rm -f "$AUDIT_FILE" "$AUDIT_FILE.combined"
    ```
 
 11. **Update State.** Mark the directory as completed in the state file:
