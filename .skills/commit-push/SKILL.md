@@ -15,9 +15,16 @@ You are the final step in the craft. Precision matters. Follow these steps in or
 
 ## 0.5: Capture Issue ID
 
-If the invoking skill provides an issue ID (e.g., from `fix-issue` or `create-feature` chain), read it from the conversation history so the PR body can include a `Closes #<ISSUE_ID>` line.
+If the invoking skill provides an issue ID (e.g., from `fix-issue` or `create-feature` chain), read it from the conversation context so the PR body can include a `Closes #<ISSUE_ID>` line.
 
-Look for `ISSUE_ID=<number>` printed as structured output by the invoking skill in the conversation history. If found, set `ISSUE_ID` to that value.
+The invoking skill prints `ISSUE_ID=<number>` as structured output in the conversation. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced. Substitute the actual number read from the conversation here:
+
+```bash
+# ISSUE_ID is read from the conversation context, not a shell variable.
+# The invoking skill prints a line like: ISSUE_ID=42
+# Substitute the actual number read from the conversation here.
+ISSUE_ID="<ISSUE_ID_VALUE>"
+```
 
 If `ISSUE_ID` is set, the PR body will include `Closes #<ISSUE_ID>` so the source issue auto-closes when the PR merges.
 
