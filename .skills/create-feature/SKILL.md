@@ -726,9 +726,10 @@ gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-r
 
 After the audit comment is posted, **return the PR link and stop.** Do **NOT** poll the PR for CI status or wait for it to go green. CI/CD and auto-merge are handled by the caller (e.g., `scan-issues` enables auto-merge on an audit pass and lets GitHub merge when checks are green). The subagent must not block on a poll-until-green loop.
 
-Print the PR link as the final structured output:
+Print the PR link as the final structured output. If this run was invoked for a specific issue (e.g., via `fix-issue`), also print `ISSUE_ID=<number>` so the downstream `commit-push` skill can add a `Closes #<ISSUE_ID>` line to the PR body:
 
 ```
+ISSUE_ID=<number>
 PR_NUMBER=<number>
 PR_URL=<url>
 ```
