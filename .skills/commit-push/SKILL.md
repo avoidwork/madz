@@ -197,10 +197,13 @@ Keep the subject line under 72 characters. Summarize the change in imperative mo
 # Determine whether to skip the pre-commit hook:
 # - NO_VERIFY=true was passed by the invoking skill, OR
 # - the change is docs-only (commit type is docs: or all changed files are docs)
+# Use the $COMMIT_TYPE variable and a synthesized $COMMIT_SUBJECT — do not
+# substitute literal "<type>: <subject>" tokens.
+COMMIT_SUBJECT="<synthesized subject>"
 if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
-  git commit --no-verify -m "<type>: <subject>"
+  git commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
 else
-  git commit -m "<type>: <subject>"
+  git commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
 fi
 ```
 
@@ -213,11 +216,11 @@ If the changes span multiple categories, choose the most impactful one and add a
 
 ```bash
 if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
-  git commit --no-verify -m "<type>: <subject>
+  git commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}
 
 Additional context if needed."
 else
-  git commit -m "<type>: <subject>
+  git commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}
 
 Additional context if needed."
 fi

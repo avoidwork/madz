@@ -262,7 +262,8 @@ echo "BUMP=$BUMP"
 Replace the version in `package.json` with the new semver value. Use `jq` for precision:
 
 ```bash
-cd "$WORKTREE_PATH" && jq --arg v "<NEW_VERSION>" '.version = $v' package.json > package.json.tmp && mv package.json.tmp package.json
+# Use the $NEW_VERSION variable computed in Step 5 — do not substitute a literal token.
+cd "$WORKTREE_PATH" && jq --arg v "$NEW_VERSION" '.version = $v' package.json > package.json.tmp && mv package.json.tmp package.json
 ```
 
 If `jq` is unavailable, fall back to `sed` — but verify there's only one version field:
@@ -273,7 +274,7 @@ if [ "$VERSION_COUNT" -ne 1 ]; then
   echo "ERROR: Found $VERSION_COUNT version fields in package.json. Cannot proceed safely."
   exit 1
 fi
-cd "$WORKTREE_PATH" && sed 's/"version": "[^"]*"/"version": "<NEW_VERSION>"/' package.json > package.json.tmp && mv package.json.tmp package.json
+cd "$WORKTREE_PATH" && sed "s/\"version\": \"[^\"]*\"/\"version\": \"$NEW_VERSION\"/" package.json > package.json.tmp && mv package.json.tmp package.json
 ```
 
 Verify the change:
@@ -369,12 +370,12 @@ If auto-merge fails (e.g., repo settings don't support it), report the error and
 Print a final announcement:
 
 ```
-Version <NEW_VERSION> is live.
+Version $NEW_VERSION is live.
 
-Branch: <branch-name>
-PR: <PR_URL>
-Bump: <type> (<count> commits analyzed)
-From: <TARGET_TAG or "initial">
+Branch: $BRANCH
+PR: $PR_URL
+Bump: $BUMP ($(echo "$COMMITS" | wc -l) commits analyzed)
+From: ${TARGET_TAG:-initial}
 Changelog: updated
 
 The world gets a new version.

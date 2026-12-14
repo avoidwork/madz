@@ -329,9 +329,9 @@ fi
 ```bash
 BODY_FILE=$(mktemp)
 
-cat > "$BODY_FILE" << BODYEOF
-$(echo "$FULL_TEMPLATE_BODY" | sed "s|<SYNTHESIZED_TITLE>|$SYNTHESIZED_TITLE|g")
-BODYEOF
+# Write the populated template body directly. The title is passed via --title
+# below; do not rely on a literal "<SYNTHESIZED_TITLE>" token in the body.
+printf '%s\n' "$FULL_TEMPLATE_BODY" > "$BODY_FILE"
 
 ISSUE_URL=$(gh issue create \
   --title "$SYNTHESIZED_TITLE" \
