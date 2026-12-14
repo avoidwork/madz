@@ -222,7 +222,7 @@ The orchestrator completes the pipeline itself. It does **not** re-dispatch to a
   - Archive the OpenSpec change.
   - Update the PR title/description.
   - Post the audit comment.
-  - Poll the PR and address CI/review feedback.
+  - Poll the PR and address CI/review feedback. (This is the orchestrator's job — the `create-feature` subagent never polls; see create-feature Step 12.5.)
   - Clean up the worktree.
 
 The orchestrator uses its own file, git, and gh tools for these steps. It must not leave the worktree or temp files behind (see create-feature Step 14).
