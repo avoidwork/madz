@@ -238,6 +238,14 @@ If `SKIP_OPENSPEC` was set in Step 7, include `SKIP_OPENSPEC=true` in the chain 
 
 **Read the `PR_NUMBER` from the structured output printed by `create-feature`.** Do not attempt to grep a shell variable — the value is in the conversation history.
 
+**Emit `ISSUE_ID=<number>` as structured output** so the downstream `commit-push` skill can add a `Closes #<ISSUE_ID>` line to the PR body. Print it alongside the PR number:
+
+```
+ISSUE_ID=$ISSUE_NUM
+PR_NUMBER=<number>
+PR_URL=<url>
+```
+
 **Do NOT create todo items in this skill.** Todo management is the sole responsibility of `create-feature`.
 
 **If create-feature fails:** Remove the `in progress` label, log the error, skip Step 9 (commenting), and report the failure in the final summary. Do not attempt to recover.

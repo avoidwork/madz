@@ -418,11 +418,12 @@ For each directory in the queue:
    **Capture `ISSUE_NUMBER` from the create-issue output** (the chained skill prints `ISSUE_NUMBER=<number>`):
 
    ```bash
-   # Capture ISSUE_NUMBER from the conversation history (last occurrence wins)
-   ISSUE_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^ISSUE_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+   # ISSUE_NUMBER is read from the conversation context, not a shell variable.
+   # The chained skill prints a line like: ISSUE_NUMBER=42
+   # Substitute the actual number read from the conversation here.
+   ISSUE_NUMBER="<ISSUE_NUMBER_VALUE>"
    if [ -z "$ISSUE_NUMBER" ]; then
-     echo "ERROR: Could not capture ISSUE_NUMBER from create-issue output. Conversation history:"
-     echo "$CONVERSATION_HISTORY" | tail -20
+     echo "ERROR: Could not capture ISSUE_NUMBER from create-issue output."
      exit 1
    fi
    echo "ISSUE_NUMBER=$ISSUE_NUMBER"

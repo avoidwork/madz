@@ -29,15 +29,23 @@ Before starting, ensure:
 
 ## OpenSpec Detection
 
-Whether this run uses OpenSpec is decided by exactly one signal: **the project root has an `openspec/` directory.** The `openspec` CLI is always installed, so its presence says nothing about the project and must never be checked or used as a signal.
+Whether this run uses OpenSpec is decided by the `SKIP_OPENSPEC` flag if set, otherwise by **the project root having an `openspec/` directory.** The `openspec` CLI is always installed, so its presence says nothing about the project and must never be checked or used as a signal.
 
 ```bash
-if [ -d "$(git rev-parse --show-toplevel)/openspec" ]; then USE_OPENSPEC=true; else USE_OPENSPEC=false; fi
+# SKIP_OPENSPEC is the authoritative override when set by the invoking skill.
+# Otherwise, detect from the openspec/ directory.
+if [ "${SKIP_OPENSPEC:-false}" = "true" ]; then
+  USE_OPENSPEC=false
+elif [ -d "$(git rev-parse --show-toplevel)/openspec" ]; then
+  USE_OPENSPEC=true
+else
+  USE_OPENSPEC=false
+fi
 echo "USE_OPENSPEC=$USE_OPENSPEC"
 ```
 
 - **`USE_OPENSPEC=true`:** run every step as written.
-- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not.
+- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not. Because Step 6 is skipped, `${SESSION_ID}-pr-number.txt` is never written in this path — read `PR_NUMBER` from the conversation context (the commit-push output) instead of the file (see Step 12).
 
 ## Input Parsing
 
@@ -46,6 +54,8 @@ The input may include a `BRANCH_TYPE` prefix (e.g., `BRANCH_TYPE=fix create-feat
 Read `BRANCH_TYPE` from the conversation history if provided by the invoking skill. If not present, default to `feat`.
 
 The input may also include a `NO_VERIFY` flag (e.g., `NO_VERIFY=true create-feature ...`). When set, create-feature passes `NO_VERIFY=true` to the `commit-push` skill so it commits with `--no-verify`, skipping the pre-commit hook (lint/coverage/full suite) and relying on CI/CD. When `NO_VERIFY` is not set, commit-push commits normally.
+
+The input may also include a `SKIP_OPENSPEC` flag (e.g., `SKIP_OPENSPEC=true create-feature ...`). When set, create-feature forces `USE_OPENSPEC=false` regardless of whether an `openspec/` directory exists. This is the authoritative signal when the invoking skill (e.g., `fix-issue`) has determined the project has no OpenSpec workflow. When `SKIP_OPENSPEC` is not set, create-feature detects OpenSpec from the `openspec/` directory as described below. If `SKIP_OPENSPEC` conflicts with the directory detection, `SKIP_OPENSPEC` wins.
 
 ## Input
 
@@ -173,16 +183,37 @@ After the worktree is created, install the project dependencies before any tests
 ```bash
 cd "$WORKTREE_PATH"
 
-# Detect the package manager / language from lockfiles and manifest files
+# Detect the package manager / language from lockfiles and manifest files.
+# Set PKG_MANAGER, TEST_CMD, and START_CMD so Steps 7 and 8 use the right
+# commands for the detected ecosystem instead of hardcoding npm/node.
+PKG_MANAGER=""
+TEST_CMD=""
+START_CMD=""
+
 if [ -f "package-lock.json" ] || [ -f "package.json" ]; then
+  PKG_MANAGER="npm"
+  TEST_CMD="npm test"
+  START_CMD="npm start"
   npm install
 elif [ -f "pnpm-lock.yaml" ]; then
+  PKG_MANAGER="pnpm"
+  TEST_CMD="pnpm test"
+  START_CMD="pnpm start"
   pnpm install
 elif [ -f "yarn.lock" ]; then
+  PKG_MANAGER="yarn"
+  TEST_CMD="yarn test"
+  START_CMD="yarn start"
   yarn install
 elif [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then
+  PKG_MANAGER="bun"
+  TEST_CMD="bun test"
+  START_CMD="bun start"
   bun install
 elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
+  PKG_MANAGER="python"
+  TEST_CMD="python -m pytest"
+  START_CMD="python -m <module>"
   # Do NOT swallow install failures with `|| true`. If the install fails,
   # abort the pipeline so a broken dependency state is not committed.
   if ! python -m pip install -e . 2>/dev/null; then
@@ -192,19 +223,35 @@ elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; t
     fi
   fi
 elif [ -f "Cargo.toml" ]; then
+  PKG_MANAGER="cargo"
+  TEST_CMD="cargo test"
+  START_CMD="cargo run"
   cargo build
 elif [ -f "go.mod" ]; then
+  PKG_MANAGER="go"
+  TEST_CMD="go test ./..."
+  START_CMD="go run ."
   go mod download
 elif [ -f "Gemfile" ]; then
+  PKG_MANAGER="bundle"
+  TEST_CMD="bundle exec rspec"
+  START_CMD="bundle exec <command>"
   bundle install
 elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+  PKG_MANAGER="gradle"
+  TEST_CMD="./gradlew test"
+  START_CMD="./gradlew run"
   echo "Java/Gradle project detected — run the project's build/install command."
 else
   echo "WARNING: No recognized package manager detected. Install dependencies manually if required."
 fi
+
+echo "PKG_MANAGER=$PKG_MANAGER"
+echo "TEST_CMD=$TEST_CMD"
+echo "START_CMD=$START_CMD"
 ```
 
-Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline. A broken dependency state must not be committed.
+Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command and set `PKG_MANAGER`, `TEST_CMD`, and `START_CMD` accordingly. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline. A broken dependency state must not be committed.
 
 ---
 
@@ -368,22 +415,19 @@ The `commit-push` skill will:
 
 Read the `PR_NUMBER` from the structured output printed by `commit-push`. Do not attempt to grep a shell variable — the value is in the conversation history.
 
-**Capture `PR_NUMBER` from the conversation history** (the chained skill prints `PR_NUMBER=<number>` as structured output). Read it from the conversation context, not from a shell variable:
+**Capture `PR_NUMBER` from the conversation context.** The chained skill (`commit-push`) prints `PR_NUMBER=<number>` as structured output in the conversation. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced.
 
 ```bash
-# PR_NUMBER is captured from the conversation history, not a shell variable.
-# The chained skill prints lines like: PR_NUMBER=42 or PR_URL=https://...
-# Use grep to find lines matching the pattern, take the last one
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+# PR_NUMBER is read from the conversation context, not a shell variable.
+# The chained skill prints a line like: PR_NUMBER=42
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: Could not capture PR_NUMBER from commit-push output. Conversation history:"
-  echo "$CONVERSATION_HISTORY" | tail -20
+  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
   exit 1
 fi
 echo "PR_NUMBER=$PR_NUMBER"
 ```
-
-**Note:** `$CONVERSATION_HISTORY` is not a real environment variable. The agent running this skill substitutes the actual conversation text when executing the command. If the conversation history is not available as a shell variable, the agent should read the PR number directly from the conversation context instead of running this grep command.
 
 Write it to a file for later use in Step 12:
 
@@ -405,7 +449,7 @@ Before implementing, read existing tests to understand the project's testing con
 
 **Identify source files from the spec:** Look at the tasks in `tasks.md`, the design document, and spec deltas to determine which source files will be created or modified.
 
-**Find related tests using these rules:**
+**Find related tests using these rules.** The `src/` and `tests/unit/` paths below are examples for a Node.js project; derive the actual source and test directories from the detected ecosystem (`PKG_MANAGER` from Step 0.8) and the project's layout, not from a hardcoded convention.
 
 1. **Nested test directory** (most common): If the source file lives in `src/foo/bar.js`, look for `tests/unit/foo/bar.test.js` or `tests/unit/bar.test.test.js`. Mirror the directory structure.
 2. **Flat test directory**: If tests live in a flat `tests/` or `tests/unit/` directory with no nesting, find tests by filename matching — e.g., `src/foo/bar.js` → `tests/bar.test.js` or `tests/bar.test.test.js`.
@@ -469,16 +513,17 @@ After completion, verify:
 AVAILABLE_SCRIPTS=$(cd "$WORKTREE_PATH" && node -e "console.log(Object.keys(require('./package.json').scripts || {}).join('\n'))" 2>/dev/null)
 ```
 
-**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those:
+**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those. Use the `TEST_CMD` detected in Step 0.8 for the project's ecosystem — do not hardcode `node --test`:
 
 ```bash
-# Run only the tests covering the changed files (identified in Step 6.5)
-cd "$WORKTREE_PATH" && node --test tests/unit/<module>/<file>.test.js ...
+# Run only the tests covering the changed files (identified in Step 6.5).
+# Use the detected TEST_CMD; scope to the relevant files when the runner accepts them.
+cd "$WORKTREE_PATH" && $TEST_CMD tests/unit/<module>/<file>.test.js ...
 ```
 
 - If the project's `test` script accepts file arguments, scope it to the relevant files instead of running the whole suite.
-- If `lint` script exists, run: `cd "$WORKTREE_PATH" && npm run lint`
-- If `coverage` script exists, run: `cd "$WORKTREE_PATH" && npm run coverage`
+- If `lint` script exists, run: `cd "$WORKTREE_PATH" && $PKG_MANAGER run lint`
+- If `coverage` script exists, run: `cd "$WORKTREE_PATH" && $PKG_MANAGER run coverage`
 - If no script exists in package.json, skip the step and note "No script defined — skipped."
 
 If any verification fails, fix the issues and re-verify.
@@ -500,11 +545,12 @@ This will:
 
 Read the `PR_NUMBER` from the structured output. If `commit-push` fails, report the error and stop. Do not attempt to recover with manual git commands.
 
-**Capture `PR_NUMBER` from the conversation history** (the chained skill prints `PR_NUMBER=<number>` as structured output). Read it from the conversation context, not from a shell variable:
+**Capture `PR_NUMBER` from the conversation context.** The chained skill (`commit-push`) prints `PR_NUMBER=<number>` as structured output. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced.
 
 ```bash
-# PR_NUMBER is captured from the conversation history, not a shell variable.
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+# PR_NUMBER is read from the conversation context, not a shell variable.
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
   echo "ERROR: Could not capture PR_NUMBER from commit-push output."
   exit 1
@@ -512,29 +558,27 @@ fi
 echo "PR_NUMBER=$PR_NUMBER"
 ```
 
-**Note:** `$CONVERSATION_HISTORY` is not a real environment variable. The agent substitutes the actual conversation text when executing the command. If the conversation history is not available as a shell variable, read the PR number directly from the conversation context instead.
-
 **After `/commit-push` completes, continue to Step 8.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
 ---
 
-## Step 8: Verify Application Starts (`npm start`)
+## Step 8: Verify Application Starts
 
-After tasks are applied, verify the application actually starts without crashing.
+After tasks are applied, verify the application actually starts without crashing. Use the `START_CMD` detected in Step 0.8 for the project's ecosystem — do not hardcode `npm start`.
 
 **Run with a timeout** — use a portable approach that works on both GNU and BSD:
 
 ```bash
 # Portable timeout: use Perl if available, otherwise background + sleep + kill
-# Runs in the worktree.
+# Runs in the worktree. Uses the detected START_CMD.
 if command -v timeout >/dev/null 2>&1; then
-  cd "$WORKTREE_PATH" && timeout 10 npm start 2>&1 || true
+  cd "$WORKTREE_PATH" && timeout 10 $START_CMD 2>&1 || true
 else
-  cd "$WORKTREE_PATH" && npm start &
-  NPM_PID=$!
+  cd "$WORKTREE_PATH" && $START_CMD &
+  APP_PID=$!
   sleep 10
-  kill $NPM_PID 2>/dev/null || true
-  wait $NPM_PID 2>/dev/null || true
+  kill $APP_PID 2>/dev/null || true
+  wait $APP_PID 2>/dev/null || true
 fi
 ```
 
@@ -666,8 +710,9 @@ Example answer: false
     Add a reusable capture pattern to extract `PR_NUMBER` from the conversation history after `commit-push` completes:
 
     ```bash
-    # Capture PR_NUMBER from the conversation history (last occurrence wins)
-    PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+    # PR_NUMBER is read from the conversation context, not a shell variable.
+    # Substitute the actual number read from the conversation here.
+    PR_NUMBER="<PR_NUMBER_VALUE>"
     if [ -z "$PR_NUMBER" ]; then
       echo "ERROR: Could not capture PR_NUMBER from commit-push output."
       exit 1
@@ -697,10 +742,11 @@ Add a reusable capture pattern to confirm `PR_NUMBER` is still available from th
 
 ```bash
 # PR_NUMBER was already captured from earlier commit-push steps.
-# Re-capture to confirm it's still available after update-pr.
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+# Re-read it from the conversation context to confirm it's still available.
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: PR_NUMBER not found in conversation history after update-pr."
+  echo "ERROR: PR_NUMBER not found in conversation context after update-pr."
   exit 1
 fi
 echo "PR_NUMBER=$PR_NUMBER (verified after update-pr)"
@@ -715,7 +761,15 @@ echo "PR_NUMBER=$PR_NUMBER (verified after update-pr)"
 Post the final audit results from Step 9 as a comment on the PR:
 
 ```bash
-PR_NUMBER=$(cat "${WORKTREE_PATH}/${SESSION_ID}-pr-number.txt")
+# PR_NUMBER is read from the conversation context (the commit-push output),
+# not from a file. In the non-OpenSpec path Step 6 is skipped, so
+# ${SESSION_ID}-pr-number.txt is never written — do not rely on it.
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
+if [ -z "$PR_NUMBER" ]; then
+  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
+  exit 1
+fi
 gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
 ```
 
@@ -725,9 +779,10 @@ gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-r
 
 After the audit comment is posted, **return the PR link and stop.** Do **NOT** poll the PR for CI status or wait for it to go green. CI/CD and auto-merge are handled by the caller (e.g., `scan-issues` enables auto-merge on an audit pass and lets GitHub merge when checks are green). The subagent must not block on a poll-until-green loop.
 
-Print the PR link as the final structured output:
+Print the PR link as the final structured output. If this run was invoked for a specific issue (e.g., via `fix-issue`), also print `ISSUE_ID=<number>` so the downstream `commit-push` skill can add a `Closes #<ISSUE_ID>` line to the PR body:
 
 ```
+ISSUE_ID=<number>
 PR_NUMBER=<number>
 PR_URL=<url>
 ```
