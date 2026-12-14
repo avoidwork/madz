@@ -148,16 +148,14 @@ The system SHALL resolve the git tool's working directory from the active projec
 - **WHEN** no worktree-scoped cwd is set and no explicit `options.cwd` is provided
 - **THEN** the git tool resolves its working directory via `getProjectCwd() || config.cwd || process.cwd()`
 
-### Requirement: Worktree add links to an existing branch
-The system SHALL support linking a worktree to an existing branch via `git worktree add <path> <existing-branch>` when the `existing` flag is set, without creating a new branch.
+### Requirement: Worktree add creates a new branch
 
-#### Scenario: Link worktree to existing branch
-- **WHEN** the `git` tool is called with `action: "worktree"`, `sub: "add"`, a `path`, a `branch`, and `existing: true`
-- **THEN** the system runs `git worktree add <path> <branch>` and returns `{ ok: true, path, branch, ref }`
+The system SHALL support creating a new branch and linking a worktree to it via `git worktree add -b <branch> <path> <ref>` when `path`, `branch`, and `ref` are set. The `worktree add` action SHALL require `path`, `branch`, and `ref`.
 
 #### Scenario: New branch worktree add is preserved
-- **WHEN** the `git` tool is called with `action: "worktree"`, `sub: "add"`, a `path`, and a `branch` without `existing`
-- **THEN** the system runs `git worktree add -b <branch> <path>` and returns `{ ok: true, path, branch, ref }`
+
+- **WHEN** the `git` tool is called with `action: "worktree"`, `sub: "add"`, a `path`, a `branch`, and a `ref`
+- **THEN** the system runs `git worktree add -b <branch> <path> <ref>` and returns `{ ok: true, path, branch, ref }`
 
 ### Requirement: Branch delete returns worktree hint
 The system SHALL detect the "cannot delete branch ... used by worktree" stderr on `branch -d`/`-D` and return a structured hint identifying the worktree path.

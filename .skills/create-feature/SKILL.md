@@ -45,7 +45,7 @@ echo "USE_OPENSPEC=$USE_OPENSPEC"
 ```
 
 - **`USE_OPENSPEC=true`:** run every step as written.
-- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not. Because Step 6 is skipped, `${SESSION_ID}-pr-number.txt` is never written in this path — read `PR_NUMBER` from the conversation context (the commit-push output) instead of the file (see Step 12).
+- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not. Because Step 6 is skipped, `/tmp/${SESSION_ID}-pr-number.txt` is never written in this path — read `PR_NUMBER` from the conversation context (the commit-push output) instead of the file (see Step 12).
 
 ## Input Parsing
 
@@ -133,25 +133,89 @@ SESSION_ID=$(head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n' || e
 echo "SESSION_ID=$SESSION_ID"
 ```
 
-**Where to store temp files:** The agent running this skill decides where to place temp files. Use example names like `${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, and `${SESSION_ID}-pr-number.txt`. The agent may place them in `tmp/`, `state/`, or any other directory that fits the project's conventions.
+**Where to store temp files:** Save all temp files to `/tmp` for consistency. Use example names like `/tmp/${SESSION_ID}-feature-goals.md`, `/tmp/${SESSION_ID}-feature-prompt.md`, `/tmp/${SESSION_ID}-audit-results.md`, and `/tmp/${SESSION_ID}-pr-number.txt`.
 
-**Cleanup:** The agent must remove all temp files and the worktree when the task completes, and also when cleaning up after a failure or interruption. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. The worktree path is defined in Step 0.75; the agent should track it and remove it as part of cleanup.
+**Cleanup:** The agent must remove all temp files and the worktree when the task completes, and also when cleaning up after a failure or interruption. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. The worktree is created in Step 3.5; the agent should track it and remove it as part of cleanup.
 
 ---
 
-## Step 0.75: Create Isolated Worktree
 
-Create a dedicated git worktree so all feature work is isolated from the main working tree. Using absolute paths (`PROJECT_ROOT`) prevents the worktree from being nested inside another worktree.
+## Step 1: Synthesize Detailed Goals
 
-**Create the worktree through the `git` tool's `worktree` action** — `git` tool with `action: "worktree"`, `sub: "add"`, `path: "$WORKTREE_PATH"`, `branch: "main"`, `detach: true`. Do **NOT** run `git worktree add` through the `process` tool: the `git` tool is what sets the worktree-scoped cwd, and bypassing it via `process` leaves the cwd pointing at the main repo, so every subsequent path resolves wrong.
+Take the raw goals from the input and expand each into a more detailed, actionable specification. For each goal, produce:
+
+- **Goal:** The original goal string
+- **Scope:** What is included and explicitly excluded
+- **Key Requirements:** 3-5 concrete requirements
+- **Acceptance Criteria:** How success is measured
+- **Dependencies:** Any existing code, configs, or specs that need to change
+- **Risks / Edge Cases:** Potential pitfalls to consider
+
+Write the detailed goals to a file named `/tmp/${SESSION_ID}-feature-goals.md`. This file serves as the source of truth for all subsequent audits.
+
+---
+
+## Step 2: Synthesize Proposal Prompt
+
+Using the detailed goals from Step 1, synthesize a multi-paragraph proposal prompt suitable for feeding into `openspec-propose`. The prompt should:
+
+- Start with a parseable change name on the first line: `CHANGE_NAME: <kebab-case-name>` (e.g., `CHANGE_NAME: web-page-summarizer-tui-memory-stats`)
+- Include a concise summary of what is being built and why
+- Describe the technical approach in 2-4 paragraphs
+- Reference specific files, modules, and patterns in the codebase
+- Note any architectural decisions or trade-offs
+- Be specific enough that `openspec new change` + artifact generation will produce useful specs
+
+Write the proposal prompt to a file named `/tmp/${SESSION_ID}-feature-prompt.md`.
+
+---
+
+## Step 3: Extract Change Name
+
+Parse the change name from the proposal prompt in Step 2. This is the kebab-case identifier that will be used for the OpenSpec change directory.
 
 ```bash
+CHANGE_NAME=$(grep -o 'CHANGE_NAME: .*' "/tmp/${SESSION_ID}-feature-prompt.md" | sed 's/^CHANGE_NAME: //' | sed 's/ *$//' | head -1)
+if [ -z "$CHANGE_NAME" ]; then
+  CHANGE_NAME=$(basename "$WORKTREE_PATH" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
+fi
+echo "CHANGE_NAME=$CHANGE_NAME"
+```
+
+---
+
+## Step 3.5: Create Worktree with Feature Branch
+
+This is the **only** step that creates the worktree. It creates the worktree and the feature branch in a single `worktree add` call using the simplified signature (`path`, `branch`, `ref`). Do **NOT** create the worktree anywhere else in this skill.
+
+Determine the branch type from the input context. If the input contains a reference to an issue with a known type (e.g., from `fix-issue` chain), extract it. Otherwise, default to `feat`.
+
+Valid types: `feat`, `fix`, `chore`, `docs`, `test`.
+
+Strip any existing type prefix from `$CHANGE_NAME` to avoid double-prefixing:
+
+```bash
+# Determine branch type — default to feat if not specified
+BRANCH_TYPE="${BRANCH_TYPE:-feat}"
+
+# Validate branch type
+case "$BRANCH_TYPE" in
+  feat|fix|chore|docs|test) ;;
+  *) BRANCH_TYPE="feat" ;;
+esac
+
+# Strip any existing type prefix from CHANGE_NAME to avoid double-prefixing
+BRANCH_NAME=$(echo "$CHANGE_NAME" | sed 's/^\(feat\|fix\|chore\|docs\|test\)\///')
+
+# Derive the worktree path from the session id.
 WORKTREE_PATH="${WORKTREES_DIR}/${SESSION_ID}"
 
 # Record the original directory so we can return for cleanup
 ORIGINAL_DIR=$(pwd)
 echo "WORKTREE_PATH=$WORKTREE_PATH"
 ```
+
+Create the worktree with the feature branch in one call, through the `git` tool's `worktree` action (`action: "worktree"`, `sub: "add"`, `path: "$WORKTREE_PATH"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `ref: "main"`). Do **NOT** run `git worktree add` through the `process` tool: the `git` tool is what sets the worktree-scoped cwd, and bypassing it via `process` leaves the cwd pointing at the main repo, so every subsequent path resolves wrong.
 
 Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
 
@@ -165,18 +229,14 @@ if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
   exit 1
 fi
 echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
+
+# Verify the feature branch was created in the worktree.
+git -C "$WORKTREE_PATH" branch --show-current
 ```
-
-**All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Scope every command explicitly:
-
-- Git: `git -C "$WORKTREE_PATH" <command>`
-- openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
-
-**Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree and all temp files. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. **Remove the worktree through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd. Return to `$ORIGINAL_DIR`, and delete the temp files (`${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, `${SESSION_ID}-pr-number.txt`, `${SESSION_ID}-test-patterns.md`).
 
 ---
 
-## Step 0.8: Install Dependencies
+## Step 3.6: Install Dependencies
 
 After the worktree is created, install the project dependencies before any tests run. Detect the project's language and package manager from the files present in the worktree, then run the appropriate install command. Do not assume npm — support any project and language loaded into madz.
 
@@ -255,80 +315,6 @@ Verify the install succeeded before proceeding. If the project uses a package ma
 
 ---
 
-## Step 1: Synthesize Detailed Goals
-
-Take the raw goals from the input and expand each into a more detailed, actionable specification. For each goal, produce:
-
-- **Goal:** The original goal string
-- **Scope:** What is included and explicitly excluded
-- **Key Requirements:** 3-5 concrete requirements
-- **Acceptance Criteria:** How success is measured
-- **Dependencies:** Any existing code, configs, or specs that need to change
-- **Risks / Edge Cases:** Potential pitfalls to consider
-
-Write the detailed goals to a file named `${SESSION_ID}-feature-goals.md` (use an example name — the agent decides where to place it). This file serves as the source of truth for all subsequent audits.
-
----
-
-## Step 2: Synthesize Proposal Prompt
-
-Using the detailed goals from Step 1, synthesize a multi-paragraph proposal prompt suitable for feeding into `openspec-propose`. The prompt should:
-
-- Start with a parseable change name on the first line: `CHANGE_NAME: <kebab-case-name>` (e.g., `CHANGE_NAME: web-page-summarizer-tui-memory-stats`)
-- Include a concise summary of what is being built and why
-- Describe the technical approach in 2-4 paragraphs
-- Reference specific files, modules, and patterns in the codebase
-- Note any architectural decisions or trade-offs
-- Be specific enough that `openspec new change` + artifact generation will produce useful specs
-
-Write the proposal prompt to a file named `${SESSION_ID}-feature-prompt.md` (use an example name — the agent decides where to place it).
-
----
-
-## Step 3: Extract Change Name
-
-Parse the change name from the proposal prompt in Step 2. This is the kebab-case identifier that will be used for the OpenSpec change directory.
-
-```bash
-CHANGE_NAME=$(grep -o 'CHANGE_NAME: .*' "${WORKTREE_PATH}/${SESSION_ID}-feature-prompt.md" | sed 's/^CHANGE_NAME: //' | sed 's/ *$//' | head -1)
-if [ -z "$CHANGE_NAME" ]; then
-  CHANGE_NAME=$(basename "$WORKTREE_PATH" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
-fi
-echo "CHANGE_NAME=$CHANGE_NAME"
-```
-
----
-
-## Step 3.5: Create Feature Branch
-
-Determine the branch type from the input context. If the input contains a reference to an issue with a known type (e.g., from `fix-issue` chain), extract it. Otherwise, default to `feat`.
-
-Valid types: `feat`, `fix`, `chore`, `docs`, `test`.
-
-Strip any existing type prefix from `$CHANGE_NAME` to avoid double-prefixing:
-
-```bash
-# Determine branch type — default to feat if not specified
-BRANCH_TYPE="${BRANCH_TYPE:-feat}"
-
-# Validate branch type
-case "$BRANCH_TYPE" in
-  feat|fix|chore|docs|test) ;;
-  *) BRANCH_TYPE="feat" ;;
-esac
-
-# Strip any existing type prefix from CHANGE_NAME to avoid double-prefixing
-BRANCH_NAME=$(echo "$CHANGE_NAME" | sed 's/^\(feat\|fix\|chore\|docs\|test\)\///')
-git -C "$WORKTREE_PATH" checkout -b "${BRANCH_TYPE}/${BRANCH_NAME}"
-```
-
-Verify the branch was created **in the worktree**:
-```bash
-git -C "$WORKTREE_PATH" branch --show-current
-```
-
----
-
 ## Step 4: Create OpenSpec Change
 
 Run the OpenSpec propose workflow for the synthesized change:
@@ -365,7 +351,7 @@ If any expected file is missing, stop and report the error.
 
 ## Step 5: Audit Specs Against Goals (Up to 3 Iterations)
 
-Read the detailed goals from the file named `${SESSION_ID}-feature-goals.md` (use an example name — the agent decides where to place it) and the generated spec documents (proposal.md, design.md, tasks.md, and any spec deltas).
+Read the detailed goals from the file named `/tmp/${SESSION_ID}-feature-goals.md` and the generated spec documents (proposal.md, design.md, tasks.md, and any spec deltas).
 
 Perform a thorough audit:
 
@@ -374,7 +360,7 @@ Perform a thorough audit:
 3. **Completeness audit:** Are there missing requirements, edge cases, or acceptance criteria not captured?
 4. **Consistency audit:** Do the tasks in tasks.md map to the requirements in the specs?
 
-Write audit findings to a file named `${SESSION_ID}-audit-results.md` (use an example name — the agent decides where to place it).
+Write audit findings to a file named `/tmp/${SESSION_ID}-audit-results.md`.
 
 **Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to decide whether errors remain before iterating. Pass the audit findings as state.
 
@@ -449,7 +435,7 @@ echo "PR_URL=$PR_URL"
 Write it to a file for later use in Step 12:
 
 ```bash
-echo "$PR_NUMBER" > "${SESSION_ID}-pr-number.txt"
+echo "$PR_NUMBER" > "/tmp/${SESSION_ID}-pr-number.txt"
 ```
 
 If the commit or push fails, report the error and stop. Do not attempt to recover with manual git commands.
@@ -463,7 +449,7 @@ Before implementing, read existing tests to understand the project's testing con
 
 **Identify source files from the spec:** Look at the tasks in `tasks.md`, the design document, and spec deltas to determine which source files will be created or modified.
 
-**Find related tests using these rules.** The `src/` and `tests/unit/` paths below are examples for a Node.js project; derive the actual source and test directories from the detected ecosystem (`PKG_MANAGER` from Step 0.8) and the project's layout, not from a hardcoded convention.
+**Find related tests using these rules.** The `src/` and `tests/unit/` paths below are examples for a Node.js project; derive the actual source and test directories from the detected ecosystem (`PKG_MANAGER` from Step 3.6) and the project's layout, not from a hardcoded convention.
 
 1. **Nested test directory** (most common): If the source file lives in `src/foo/bar.js`, look for `tests/unit/foo/bar.test.js` or `tests/unit/bar.test.test.js`. Mirror the directory structure.
 2. **Flat test directory**: If tests live in a flat `tests/` or `tests/unit/` directory with no nesting, find tests by filename matching — e.g., `src/foo/bar.js` → `tests/bar.test.js` or `tests/bar.test.test.js`.
@@ -494,7 +480,7 @@ Read every test file you discover. Pay attention to:
 - **Naming conventions** — test file and test case naming
 - **Common helpers** — shared test utilities, factories, or fixtures
 
-Write a brief summary of the patterns you found to `${SESSION_ID}-test-patterns.md` (use an example name — the agent decides where to place it). This becomes context for Step 7 when implementing tests.
+Write a brief summary of the patterns you found to `/tmp/${SESSION_ID}-test-patterns.md`. This becomes context for Step 7 when implementing tests.
 
 If no related tests exist, note "No existing tests found — follow project conventions from AGENTS.md §3.5" and proceed.
 
@@ -527,7 +513,7 @@ After completion, verify:
 AVAILABLE_SCRIPTS=$(cd "$WORKTREE_PATH" && node -e "console.log(Object.keys(require('./package.json').scripts || {}).join('\n'))" 2>/dev/null)
 ```
 
-**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those. Use the `TEST_CMD` detected in Step 0.8 for the project's ecosystem — do not hardcode `node --test`:
+**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those. Use the `TEST_CMD` detected in Step 3.6 for the project's ecosystem — do not hardcode `node --test`:
 
 ```bash
 # Run only the tests covering the changed files (identified in Step 6.5).
@@ -580,7 +566,7 @@ The PR was created in Step 6 (or already exists). The `PR_NUMBER` is read from t
 
 ## Step 8: Verify Application Starts
 
-After tasks are applied, verify the application actually starts without crashing. Use the `START_CMD` detected in Step 0.8 for the project's ecosystem — do not hardcode `npm start`.
+After tasks are applied, verify the application actually starts without crashing. Use the `START_CMD` detected in Step 3.6 for the project's ecosystem — do not hardcode `npm start`.
 
 **Run with a timeout** — use a portable approach that works on both GNU and BSD:
 
@@ -604,14 +590,14 @@ If the application fails to start, fix the issue before proceeding. Do not skip 
 
 ## Step 9: Audit Results Against Specs & Goals (Up to 3 Iterations)
 
-Read the original goals from the file named `${SESSION_ID}-feature-goals.md` (use an example name — the agent decides where to place it) and the spec documents. Audit the implemented results:
+Read the original goals from the file named `/tmp/${SESSION_ID}-feature-goals.md` and the spec documents. Audit the implemented results:
 
 1. **Goal fulfillment:** Does the implementation satisfy every detailed goal?
 2. **Spec compliance:** Does the code match the requirements in the spec documents?
 3. **Task completion:** Were all tasks in tasks.md actually implemented correctly?
 4. **Quality check:** Are there any obvious issues, missing edge cases, or inconsistencies?
 
-Write audit findings to the file named `${SESSION_ID}-audit-results.md` (use an example name — the agent decides where to place it) (overwrite previous results).
+Write audit findings to the file named `/tmp/${SESSION_ID}-audit-results.md` (overwrite previous results).
 
 **The audit-results file MUST end with a `## Verdict` section.** This is a machine-readable signal consumed by downstream skills (e.g., `scan-issues` reads it to decide whether to enable auto-merge). The verdict must state clearly whether the audit passed or failed, e.g.:
 
@@ -672,13 +658,13 @@ Example answer: false
           ARCHIVE_EXIT=$?
 
           if [ $ARCHIVE_EXIT -eq 0 ]; then
-            echo "$ARCHIVE_OUTPUT" > "${SESSION_ID}-archive-output.md"
+            echo "$ARCHIVE_OUTPUT" > "/tmp/${SESSION_ID}-archive-output.md"
             echo "Archive succeeded on attempt $ARCHIVE_ATTEMPTS."
             break
           fi
 
           echo "Archive failed (attempt $ARCHIVE_ATTEMPTS): $ARCHIVE_OUTPUT"
-          echo "$ARCHIVE_OUTPUT" > "${SESSION_ID}-archive-error.md"
+          echo "$ARCHIVE_OUTPUT" > "/tmp/${SESSION_ID}-archive-error.md"
 
           if [ $ARCHIVE_ATTEMPTS -ge $ARCHIVE_MAX ]; then
             echo "ERROR: Archive failed after $ARCHIVE_MAX attempts. Stopping."
@@ -694,9 +680,9 @@ Example answer: false
 
     3. **Resolve spec issues if archive validation failed** (up to 3 fix iterations):
 
-        If the archive step above exited with an error (i.e., `openspec archive` returned non-zero and the loop terminated via `exit 1`), the file `${SESSION_ID}-archive-error.md` contains the error details. Use those details to identify and fix the underlying spec issues:
+        If the archive step above exited with an error (i.e., `openspec archive` returned non-zero and the loop terminated via `exit 1`), the file `/tmp/${SESSION_ID}-archive-error.md` contains the error details. Use those details to identify and fix the underlying spec issues:
 
-        - Read `${SESSION_ID}-archive-error.md` to understand what validation failed (missing requirements, inconsistent specs, task-to-spec mismatches, etc.)
+        - Read `/tmp/${SESSION_ID}-archive-error.md` to understand what validation failed (missing requirements, inconsistent specs, task-to-spec mismatches, etc.)
         - Fix the relevant spec documents (proposal.md, design.md, tasks.md, and any spec deltas in `specs/`)
         - Update tasks.md if task-to-spec mapping is broken
         - Re-run the archive attempt (go back to step 1 above)
@@ -779,14 +765,14 @@ Post the final audit results from Step 9 as a comment on the PR:
 ```bash
 # PR_NUMBER is read from the conversation context (the commit-push output),
 # not from a file. In the non-OpenSpec path Step 6 is skipped, so
-# ${SESSION_ID}-pr-number.txt is never written — do not rely on it.
+# /tmp/${SESSION_ID}-pr-number.txt is never written — do not rely on it.
 # Substitute the actual number read from the conversation here.
 PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
   echo "ERROR: Could not capture PR_NUMBER from commit-push output."
   exit 1
 fi
-gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
+gh pr comment "$PR_NUMBER" --body "$(cat "/tmp/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
 ```
 
 ---
@@ -828,7 +814,7 @@ Coverage: maintained
 
 ## Step 14: Cleanup
 
-Cleanup is the agent's responsibility. When the task completes, or when cleaning up after a failure or interruption, remove the worktree and all temp files as described in Step 0.75. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `force: true`), never via `rm -rf` through the `process` tool.
+Cleanup is the agent's responsibility. When the task completes, or when cleaning up after a failure or interruption, remove the worktree and all temp files as described in Step 3.5. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `force: true`), never via `rm -rf` through the `process` tool.
 
 Verify the worktree was removed:
 ```bash

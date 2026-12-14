@@ -1577,7 +1577,6 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 			create: bool("Create a branch on checkout/switch (-b/-c) or branch create"),
 			delete: bool("Delete a branch (-d, or -D with force), tag, or remote branch (push)"),
 			detach: bool("Detach HEAD (checkout/switch --detach [ref])"),
-			existing: bool("Link a worktree to an existing branch (worktree add <path> <branch>)"),
 			cached: bool("Diff the staged index (--cached); rm --cached; apply --cached"),
 			nameOnly: bool("List changed file names only (--name-only)"),
 			stat: bool("Show a diffstat (--stat)"),
