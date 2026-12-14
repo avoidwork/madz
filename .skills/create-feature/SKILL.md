@@ -45,7 +45,7 @@ echo "USE_OPENSPEC=$USE_OPENSPEC"
 ```
 
 - **`USE_OPENSPEC=true`:** run every step as written.
-- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not. Because Step 6 is skipped, `${SESSION_ID}-pr-number.txt` is never written in this path — read `PR_NUMBER` from the conversation context (the commit-push output) instead of the file (see Step 12).
+- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not. Because Step 6 is skipped, `/tmp/${SESSION_ID}-pr-number.txt` is never written in this path — read `PR_NUMBER` from the conversation context (the commit-push output) instead of the file (see Step 12).
 
 ## Input Parsing
 
@@ -133,7 +133,7 @@ SESSION_ID=$(head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n' || e
 echo "SESSION_ID=$SESSION_ID"
 ```
 
-**Where to store temp files:** The agent running this skill decides where to place temp files. Use example names like `${SESSION_ID}-feature-goals.md`, `${SESSION_ID}-feature-prompt.md`, `${SESSION_ID}-audit-results.md`, and `${SESSION_ID}-pr-number.txt`. The agent may place them in `tmp/`, `state/`, or any other directory that fits the project's conventions.
+**Where to store temp files:** Save all temp files to `/tmp` for consistency. Use example names like `/tmp/${SESSION_ID}-feature-goals.md`, `/tmp/${SESSION_ID}-feature-prompt.md`, `/tmp/${SESSION_ID}-audit-results.md`, and `/tmp/${SESSION_ID}-pr-number.txt`.
 
 **Cleanup:** The agent must remove all temp files and the worktree when the task completes, and also when cleaning up after a failure or interruption. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. The worktree is created in Step 3.5; the agent should track it and remove it as part of cleanup.
 
@@ -151,7 +151,7 @@ Take the raw goals from the input and expand each into a more detailed, actionab
 - **Dependencies:** Any existing code, configs, or specs that need to change
 - **Risks / Edge Cases:** Potential pitfalls to consider
 
-Write the detailed goals to a file named `${SESSION_ID}-feature-goals.md` (use an example name — the agent decides where to place it). This file serves as the source of truth for all subsequent audits.
+Write the detailed goals to a file named `/tmp/${SESSION_ID}-feature-goals.md`. This file serves as the source of truth for all subsequent audits.
 
 ---
 
@@ -166,7 +166,7 @@ Using the detailed goals from Step 1, synthesize a multi-paragraph proposal prom
 - Note any architectural decisions or trade-offs
 - Be specific enough that `openspec new change` + artifact generation will produce useful specs
 
-Write the proposal prompt to a file named `${SESSION_ID}-feature-prompt.md` (use an example name — the agent decides where to place it).
+Write the proposal prompt to a file named `/tmp/${SESSION_ID}-feature-prompt.md`.
 
 ---
 
@@ -175,7 +175,7 @@ Write the proposal prompt to a file named `${SESSION_ID}-feature-prompt.md` (use
 Parse the change name from the proposal prompt in Step 2. This is the kebab-case identifier that will be used for the OpenSpec change directory.
 
 ```bash
-CHANGE_NAME=$(grep -o 'CHANGE_NAME: .*' "${WORKTREE_PATH}/${SESSION_ID}-feature-prompt.md" | sed 's/^CHANGE_NAME: //' | sed 's/ *$//' | head -1)
+CHANGE_NAME=$(grep -o 'CHANGE_NAME: .*' "/tmp/${SESSION_ID}-feature-prompt.md" | sed 's/^CHANGE_NAME: //' | sed 's/ *$//' | head -1)
 if [ -z "$CHANGE_NAME" ]; then
   CHANGE_NAME=$(basename "$WORKTREE_PATH" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
 fi
@@ -351,7 +351,7 @@ If any expected file is missing, stop and report the error.
 
 ## Step 5: Audit Specs Against Goals (Up to 3 Iterations)
 
-Read the detailed goals from the file named `${SESSION_ID}-feature-goals.md` (use an example name — the agent decides where to place it) and the generated spec documents (proposal.md, design.md, tasks.md, and any spec deltas).
+Read the detailed goals from the file named `/tmp/${SESSION_ID}-feature-goals.md` and the generated spec documents (proposal.md, design.md, tasks.md, and any spec deltas).
 
 Perform a thorough audit:
 
@@ -360,7 +360,7 @@ Perform a thorough audit:
 3. **Completeness audit:** Are there missing requirements, edge cases, or acceptance criteria not captured?
 4. **Consistency audit:** Do the tasks in tasks.md map to the requirements in the specs?
 
-Write audit findings to a file named `${SESSION_ID}-audit-results.md` (use an example name — the agent decides where to place it).
+Write audit findings to a file named `/tmp/${SESSION_ID}-audit-results.md`.
 
 **Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to decide whether errors remain before iterating. Pass the audit findings as state.
 
@@ -435,7 +435,7 @@ echo "PR_URL=$PR_URL"
 Write it to a file for later use in Step 12:
 
 ```bash
-echo "$PR_NUMBER" > "${SESSION_ID}-pr-number.txt"
+echo "$PR_NUMBER" > "/tmp/${SESSION_ID}-pr-number.txt"
 ```
 
 If the commit or push fails, report the error and stop. Do not attempt to recover with manual git commands.
@@ -480,7 +480,7 @@ Read every test file you discover. Pay attention to:
 - **Naming conventions** — test file and test case naming
 - **Common helpers** — shared test utilities, factories, or fixtures
 
-Write a brief summary of the patterns you found to `${SESSION_ID}-test-patterns.md` (use an example name — the agent decides where to place it). This becomes context for Step 7 when implementing tests.
+Write a brief summary of the patterns you found to `/tmp/${SESSION_ID}-test-patterns.md`. This becomes context for Step 7 when implementing tests.
 
 If no related tests exist, note "No existing tests found — follow project conventions from AGENTS.md §3.5" and proceed.
 
@@ -590,14 +590,14 @@ If the application fails to start, fix the issue before proceeding. Do not skip 
 
 ## Step 9: Audit Results Against Specs & Goals (Up to 3 Iterations)
 
-Read the original goals from the file named `${SESSION_ID}-feature-goals.md` (use an example name — the agent decides where to place it) and the spec documents. Audit the implemented results:
+Read the original goals from the file named `/tmp/${SESSION_ID}-feature-goals.md` and the spec documents. Audit the implemented results:
 
 1. **Goal fulfillment:** Does the implementation satisfy every detailed goal?
 2. **Spec compliance:** Does the code match the requirements in the spec documents?
 3. **Task completion:** Were all tasks in tasks.md actually implemented correctly?
 4. **Quality check:** Are there any obvious issues, missing edge cases, or inconsistencies?
 
-Write audit findings to the file named `${SESSION_ID}-audit-results.md` (use an example name — the agent decides where to place it) (overwrite previous results).
+Write audit findings to the file named `/tmp/${SESSION_ID}-audit-results.md` (overwrite previous results).
 
 **The audit-results file MUST end with a `## Verdict` section.** This is a machine-readable signal consumed by downstream skills (e.g., `scan-issues` reads it to decide whether to enable auto-merge). The verdict must state clearly whether the audit passed or failed, e.g.:
 
@@ -658,13 +658,13 @@ Example answer: false
           ARCHIVE_EXIT=$?
 
           if [ $ARCHIVE_EXIT -eq 0 ]; then
-            echo "$ARCHIVE_OUTPUT" > "${SESSION_ID}-archive-output.md"
+            echo "$ARCHIVE_OUTPUT" > "/tmp/${SESSION_ID}-archive-output.md"
             echo "Archive succeeded on attempt $ARCHIVE_ATTEMPTS."
             break
           fi
 
           echo "Archive failed (attempt $ARCHIVE_ATTEMPTS): $ARCHIVE_OUTPUT"
-          echo "$ARCHIVE_OUTPUT" > "${SESSION_ID}-archive-error.md"
+          echo "$ARCHIVE_OUTPUT" > "/tmp/${SESSION_ID}-archive-error.md"
 
           if [ $ARCHIVE_ATTEMPTS -ge $ARCHIVE_MAX ]; then
             echo "ERROR: Archive failed after $ARCHIVE_MAX attempts. Stopping."
@@ -680,9 +680,9 @@ Example answer: false
 
     3. **Resolve spec issues if archive validation failed** (up to 3 fix iterations):
 
-        If the archive step above exited with an error (i.e., `openspec archive` returned non-zero and the loop terminated via `exit 1`), the file `${SESSION_ID}-archive-error.md` contains the error details. Use those details to identify and fix the underlying spec issues:
+        If the archive step above exited with an error (i.e., `openspec archive` returned non-zero and the loop terminated via `exit 1`), the file `/tmp/${SESSION_ID}-archive-error.md` contains the error details. Use those details to identify and fix the underlying spec issues:
 
-        - Read `${SESSION_ID}-archive-error.md` to understand what validation failed (missing requirements, inconsistent specs, task-to-spec mismatches, etc.)
+        - Read `/tmp/${SESSION_ID}-archive-error.md` to understand what validation failed (missing requirements, inconsistent specs, task-to-spec mismatches, etc.)
         - Fix the relevant spec documents (proposal.md, design.md, tasks.md, and any spec deltas in `specs/`)
         - Update tasks.md if task-to-spec mapping is broken
         - Re-run the archive attempt (go back to step 1 above)
@@ -765,14 +765,14 @@ Post the final audit results from Step 9 as a comment on the PR:
 ```bash
 # PR_NUMBER is read from the conversation context (the commit-push output),
 # not from a file. In the non-OpenSpec path Step 6 is skipped, so
-# ${SESSION_ID}-pr-number.txt is never written — do not rely on it.
+# /tmp/${SESSION_ID}-pr-number.txt is never written — do not rely on it.
 # Substitute the actual number read from the conversation here.
 PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
   echo "ERROR: Could not capture PR_NUMBER from commit-push output."
   exit 1
 fi
-gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
+gh pr comment "$PR_NUMBER" --body "$(cat "/tmp/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
 ```
 
 ---
