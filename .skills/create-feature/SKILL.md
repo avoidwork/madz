@@ -183,7 +183,14 @@ elif [ -f "yarn.lock" ]; then
 elif [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then
   bun install
 elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
-  python -m pip install -e . 2>/dev/null || pip install -r requirements.txt 2>/dev/null || true
+  # Do NOT swallow install failures with `|| true`. If the install fails,
+  # abort the pipeline so a broken dependency state is not committed.
+  if ! python -m pip install -e . 2>/dev/null; then
+    if ! pip install -r requirements.txt 2>/dev/null; then
+      echo "ERROR: Python dependency install failed."
+      exit 1
+    fi
+  fi
 elif [ -f "Cargo.toml" ]; then
   cargo build
 elif [ -f "go.mod" ]; then
@@ -197,7 +204,7 @@ else
 fi
 ```
 
-Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command.
+Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline. A broken dependency state must not be committed.
 
 ---
 
