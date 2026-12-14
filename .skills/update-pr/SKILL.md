@@ -91,6 +91,10 @@ Update an existing pull request's title and description following project conven
    # Get base and head refs from the PR
    BASE_REF=$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName' --repo "$GH_REPO")
    HEAD_REF=$(gh pr view <PR_NUMBER> --json headRefName --jq '.headRefName' --repo "$GH_REPO")
+
+   # Fetch the base and head refs first so the diff commands below succeed
+   # in a worktree or fresh clone where the branch refs may not exist yet.
+   git fetch origin "$BASE_REF" "$HEAD_REF" 2>/dev/null || true
    ```
 
    From this data, identify:
