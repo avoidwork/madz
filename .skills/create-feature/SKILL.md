@@ -29,10 +29,18 @@ Before starting, ensure:
 
 ## OpenSpec Detection
 
-Whether this run uses OpenSpec is decided by exactly one signal: **the project root has an `openspec/` directory.** The `openspec` CLI is always installed, so its presence says nothing about the project and must never be checked or used as a signal.
+Whether this run uses OpenSpec is decided by the `SKIP_OPENSPEC` flag if set, otherwise by **the project root having an `openspec/` directory.** The `openspec` CLI is always installed, so its presence says nothing about the project and must never be checked or used as a signal.
 
 ```bash
-if [ -d "$(git rev-parse --show-toplevel)/openspec" ]; then USE_OPENSPEC=true; else USE_OPENSPEC=false; fi
+# SKIP_OPENSPEC is the authoritative override when set by the invoking skill.
+# Otherwise, detect from the openspec/ directory.
+if [ "${SKIP_OPENSPEC:-false}" = "true" ]; then
+  USE_OPENSPEC=false
+elif [ -d "$(git rev-parse --show-toplevel)/openspec" ]; then
+  USE_OPENSPEC=true
+else
+  USE_OPENSPEC=false
+fi
 echo "USE_OPENSPEC=$USE_OPENSPEC"
 ```
 
@@ -46,6 +54,8 @@ The input may include a `BRANCH_TYPE` prefix (e.g., `BRANCH_TYPE=fix create-feat
 Read `BRANCH_TYPE` from the conversation history if provided by the invoking skill. If not present, default to `feat`.
 
 The input may also include a `NO_VERIFY` flag (e.g., `NO_VERIFY=true create-feature ...`). When set, create-feature passes `NO_VERIFY=true` to the `commit-push` skill so it commits with `--no-verify`, skipping the pre-commit hook (lint/coverage/full suite) and relying on CI/CD. When `NO_VERIFY` is not set, commit-push commits normally.
+
+The input may also include a `SKIP_OPENSPEC` flag (e.g., `SKIP_OPENSPEC=true create-feature ...`). When set, create-feature forces `USE_OPENSPEC=false` regardless of whether an `openspec/` directory exists. This is the authoritative signal when the invoking skill (e.g., `fix-issue`) has determined the project has no OpenSpec workflow. When `SKIP_OPENSPEC` is not set, create-feature detects OpenSpec from the `openspec/` directory as described below. If `SKIP_OPENSPEC` conflicts with the directory detection, `SKIP_OPENSPEC` wins.
 
 ## Input
 
