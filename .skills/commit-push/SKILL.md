@@ -301,9 +301,27 @@ else
   CHANGED_FILES=$(git diff --name-only --cached | head -5 | tr '\n' ', ' | sed 's/,$//')
 fi
 
-# Read the template, replace placeholders with actual content, write to temp file
-sed -e "s/<commit subject>/$COMMIT_SUBJECT/g" \
-    -e "s/<comma-separated changed filenames, shortened>/$CHANGED_FILES/g" \
+# Read the template and populate its real sections. The template does NOT
+# contain literal placeholders like <commit subject> — it has real sections
+# (Description, Type of Change, Testing, Coverage, Checklist). Fill the
+# Description with the commit subject and changed files, and check the
+# Type of Change box matching COMMIT_TYPE. Never emit a raw, unfilled template.
+DESCRIPTION_TEXT="Commit: $COMMIT_SUBJECT. Changed files: $CHANGED_FILES."
+case "$COMMIT_TYPE" in
+  fix)   TYPE_BOX="- [x] Bugfix (non-breaking change which fixes an issue)" ;;
+  feat)  TYPE_BOX="- [x] New feature (non-breaking change which adds functionality)" ;;
+  docs)  TYPE_BOX="- [x] Documentation update" ;;
+  chore) TYPE_BOX="- [x] CI / build / tooling" ;;
+  *)     TYPE_BOX="- [x] New feature (non-breaking change which adds functionality)" ;;
+esac
+
+# Replace the Description placeholder line and check the matching Type of Change box.
+# Use a temp file and sed with a delimiter that won't collide with the content.
+sed -e "s|Describe the changes in 1-3 sentences. Use \"N/A\" if not applicable.|$DESCRIPTION_TEXT|" \
+    -e "s|- \[ \] Bugfix (non-breaking change which fixes an issue)|$TYPE_BOX|" \
+    -e "s|- \[ \] New feature (non-breaking change which adds functionality)|$TYPE_BOX|" \
+    -e "s|- \[ \] Documentation update|$TYPE_BOX|" \
+    -e "s|- \[ \] CI / build / tooling|$TYPE_BOX|" \
     "$TEMPLATE_FILE" > "$BODY_FILE"
 ```
 
