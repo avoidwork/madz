@@ -1,6 +1,6 @@
 ---
 name: scan-issues
-description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, recovers incomplete subagent runs in-line, sets squash auto-merge on audit pass, checks out main and pulls after each merge, and resolves merge conflicts. Runs hourly.
+description: Scans GitHub for open issues labeled 'approved' (excluding those also labeled 'in progress'), processes the 5 oldest sequentially via fix-issue, recovers incomplete subagent runs in-line, sets squash auto-merge on audit pass, checks out main and pulls after each merge. Runs hourly.
 license: BSD 3-Clause
 compatibility: Requires gh CLI authenticated with a GitHub repo. Must be run from a git project root.
 metadata:
@@ -195,7 +195,7 @@ Map the audit to a recovery decision:
 | No worktree, no PR, no openspec change | **Restart in-line.** The subagent did not begin. The orchestrator runs the full pipeline itself. |
 | Worktree exists, openspec change exists, tasks incomplete, no PR | **Continue.** Resume implementation in the existing worktree. |
 | PR exists, tasks complete, no audit comment | **Continue.** Run the audit, post the audit comment, then auto-merge. |
-| PR exists, audit comment present | **Continue.** Proceed to merge-conflict resolution and auto-merge. |
+| PR exists, audit comment present | **Continue.** Proceed to auto-merge. |
 | Inconsistent state (e.g., PR exists but tasks incomplete, or worktree corrupted) | **Restart in-line.** Clean up the partial work and run the pipeline fresh. |
 
 Use the `decision` tool to judge ambiguous cases:
@@ -280,74 +280,11 @@ The `create-feature` → `commit-push` pipeline within `fix-issue` handles PR cr
 
    Here `AUDIT_PASS` is the pass/fail judgment derived from the `decision` tool in step 2 (or the prose fallback), not a value read from a shell variable.
 
-   **Set & wait, don't wait-then-set.** Once auto-merge is enabled, do not poll for CI completion before enabling it — that is the wrong order. Enable it on the positive verdict, then let GitHub merge the PR automatically when the required checks pass. If the PR is not yet mergeable (e.g., a conflict), resolve it (section 7) and the auto-merge will proceed.
+   **Set & wait, don't wait-then-set.** Once auto-merge is enabled, do not poll for CI completion before enabling it — that is the wrong order. Enable it on the positive verdict, then let GitHub merge the PR automatically when the required checks pass. If the PR is not yet mergeable (e.g., a conflict), note it in the report and do not block on it.
 
 - If auto-merge is not available or fails, note it in the report but do not block on it.
 
-### 7. Resolve Merge Conflicts
-
-If a PR cannot merge because it conflicts with the default branch, resolve the conflict in an **isolated worktree** so parallel runs do not collide on the shared checkout. Each conflict resolution uses its own session ID and worktree path (same pattern as `create-feature`).
-
-1. **Detect the conflict.** Check the PR's mergeable state:
-   ```bash
-   MERGEABLE=$(gh pr view "$PR_NUMBER" --json mergeable --jq '.mergeable' --repo "$REPO")
-   if [ "$MERGEABLE" = "CONFLICTING" ]; then
-     echo "PR #$PR_NUMBER has merge conflicts. Resolving..."
-   fi
-   ```
-
-2. **Create an isolated worktree for the PR branch.** Use a unique session ID and a sibling directory so parallel runs never share a checkout:
-   ```bash
-   PROJECT_ROOT=$(git rev-parse --show-toplevel)
-   WORKTREES_DIR="$(dirname "$PROJECT_ROOT")/$(basename "$PROJECT_ROOT").worktrees"
-   mkdir -p "$WORKTREES_DIR"
-   SESSION_ID=$(head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n' || echo $RANDOM$RANDOM$RANDOM)
-   WORKTREE_PATH="${WORKTREES_DIR}/conflict-${SESSION_ID}"
-   DEFAULT_BRANCH=$(git remote show origin | sed -n 's/.*HEAD branch: //p')
-   PR_BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq '.headRefName' --repo "$REPO")
-
-   git -C "$PROJECT_ROOT" fetch origin "$PR_BRANCH" "$DEFAULT_BRANCH"
-
-   # Create the worktree through the git tool's worktree action (sub: "add",
-   # path: "$WORKTREE_PATH", branch: "origin/$PR_BRANCH") — NOT via raw shell.
-   # The git tool is what sets the worktree-scoped cwd; bypassing it via the
-   # process tool leaves the cwd pointing at the main repo.
-
-   # VERIFY the worktree is the intended target before any further work.
-   WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
-   if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
-     echo "ERROR: Worktree top-level '$WORKTREE_TOPLEVEL' does not match '$WORKTREE_PATH'. Aborting."
-     exit 1
-   fi
-   ```
-
-3. **Merge the default branch into the PR branch.** Use `--no-commit` so the merge is staged but not committed, letting the same commit step handle both the clean and conflicted cases:
-   ```bash
-   git -C "$WORKTREE_PATH" merge --no-commit "origin/$DEFAULT_BRANCH"
-   ```
-
-4. **Resolve conflicts.** If the merge reports conflicts, resolve them manually:
-   - Inspect each conflicted file: `git -C "$WORKTREE_PATH" status` lists them.
-   - Edit each file to keep the correct changes, removing conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
-   - Stage the resolved files: `git -C "$WORKTREE_PATH" add <file>`.
-
-5. **Commit and push.** Once the merge is complete (clean or resolved) and staged:
-   ```bash
-   git -C "$WORKTREE_PATH" commit --no-edit
-   git -C "$WORKTREE_PATH" push origin "HEAD:refs/heads/$PR_BRANCH"
-   ```
-
-6. **Verify.** Confirm the PR is now mergeable:
-   ```bash
-   gh pr view "$PR_NUMBER" --json mergeable --jq '.mergeable' --repo "$REPO"
-   ```
-   If it reports `MERGEABLE`, the PR can merge. If it still reports `CONFLICTING`, repeat the resolution steps or report the unresolved conflict.
-
-7. **Clean up the worktree.** Return to the original directory and remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd.
-
-**Note:** Each conflict resolution runs in its own worktree with its own session ID, so parallel runs never share a checkout and never collide on the same branch. If the PR branch is already up to date with the default branch (no merge needed), `git merge --no-commit` reports "Already up to date" — skip the commit and push, then clean up.
-
-### 8. Report
+### 7. Report
 
 After all issues are processed, produce a structured summary:
 
