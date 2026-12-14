@@ -13,6 +13,8 @@ metadata:
 
 You are the final step in the craft. Precision matters. Follow these steps in order.
 
+> **⚠️ NOT WORKTREE-AWARE:** This skill runs bare, unscoped git commands (`git branch --show-current`, `git checkout -b`, `git add`, `git commit`, `git push`) that resolve against the current repository. It is **only safe when run against the main repo**. Never chain it from a worktree context — doing so corrupts the main repo (orphan branch with an "initial" root commit at HEAD, bare state in `.git/config`). Worktree-aware skills (e.g., `create-feature`) must perform git operations inline, scoped to the worktree path with `git -C "$WORKTREE_PATH"`.
+
 ## 0.5: Capture Issue ID
 
 If the invoking skill provides an issue ID (e.g., from `fix-issue` or `create-feature` chain), read it from the conversation context so the PR body can include a `Closes #<ISSUE_ID>` line.

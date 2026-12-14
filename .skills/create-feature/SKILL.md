@@ -400,47 +400,61 @@ Example answer: false
 
 ---
 
-## Step 6: Commit & Push OpenSpec Files (via commit-push)
+## Step 6: Commit & Push OpenSpec Files (worktree-aware)
 
 **Purpose:** Lock the spec documents into a pull request before implementation begins.
 
-**Do not perform git operations inline.** Invoke the `commit-push` skill to handle staging, committing, pushing, and PR creation. Pass `NO_VERIFY=true` in the chain instruction when the `NO_VERIFY` flag is set, so commit-push uses `--no-verify`.
+**Do not chain `commit-push`.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands (`git branch --show-current`, `git checkout -b`, `git add`, `git commit`, `git push`) that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. All git operations in this skill are scoped to `$WORKTREE_PATH` with `git -C "$WORKTREE_PATH"`.
 
-The `commit-push` skill will:
-- Stage all OpenSpec files and spec deltas
-- Commit using conventional commit format from the scanned project rules §5.1
-- Push to the remote
-- Create a PR using the template from the scanned project rules §5.4
-- Print structured output: `PR_NUMBER=<number>` and `PR_URL=<url>`
-
-Read the `PR_NUMBER` from the structured output printed by `commit-push`. Do not attempt to grep a shell variable — the value is in the conversation history.
-
-**Capture `PR_NUMBER` from the conversation context.** The chained skill (`commit-push`) prints `PR_NUMBER=<number>` as structured output in the conversation. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced.
+The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAME}`). Stage, commit, and push the OpenSpec files from within the worktree:
 
 ```bash
-# PR_NUMBER is read from the conversation context, not a shell variable.
-# The chained skill prints a line like: PR_NUMBER=42
-# Substitute the actual number read from the conversation here.
-PR_NUMBER="<PR_NUMBER_VALUE>"
-if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
-  exit 1
+# Confirm the target before any git command (the single most important guard).
+git -C "$WORKTREE_PATH" rev-parse --show-toplevel
+
+# Stage and commit the OpenSpec files in the worktree.
+git -C "$WORKTREE_PATH" add openspec/changes/"$CHANGE_NAME"
+git -C "$WORKTREE_PATH" commit -m "feat: add $CHANGE_NAME proposal"
+
+# Push the feature branch to the remote.
+git -C "$WORKTREE_PATH" push -u origin "${BRANCH_TYPE}/${BRANCH_NAME}"
+```
+
+Create the PR (or reuse an existing one) with `gh`, scoped to the repo and the feature branch:
+
+```bash
+# Determine the repo dynamically.
+GIT_REMOTE=$(git -C "$WORKTREE_PATH" remote get-url origin 2>/dev/null)
+if echo "$GIT_REMOTE" | grep -q '^git@'; then
+  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
+elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
+  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*github\.com[/:]\(.*\)\.git$/\1/')
+fi
+
+# Check for an existing PR on the feature branch.
+EXISTING_PR=$(gh pr list --head "${BRANCH_TYPE}/${BRANCH_NAME}" --base main --state open --json number,url --repo "$GH_REPO" --jq '.[0] // empty')
+if [ -n "$EXISTING_PR" ]; then
+  PR_NUMBER=$(echo "$EXISTING_PR" | jq -r '.number')
+  PR_URL=$(echo "$EXISTING_PR" | jq -r '.url')
+else
+  # Create the PR with the project template (Rule 5.4). Fill the template body
+  # per the project rules, then create the PR scoped to the feature branch.
+  PR_URL=$(gh pr create --title "feat: add $CHANGE_NAME proposal" --body-file "$BODY_FILE" --base main --head "${BRANCH_TYPE}/${BRANCH_NAME}" --repo "$GH_REPO")
+  PR_NUMBER=$(echo "$PR_URL" | sed 's/.*\/pull\///')
 fi
 echo "PR_NUMBER=$PR_NUMBER"
+echo "PR_URL=$PR_URL"
 ```
 
 Write it to a file for later use in Step 12:
 
 ```bash
-echo "<PR_NUMBER_VALUE>" > "${SESSION_ID}-pr-number.txt"
+echo "$PR_NUMBER" > "${SESSION_ID}-pr-number.txt"
 ```
 
-Replace `<PR_NUMBER_VALUE>` with the actual number read from the conversation history.
-
-If `commit-push` fails, report the error and stop. Do not attempt to recover with manual git commands.
+If the commit or push fails, report the error and stop. Do not attempt to recover with manual git commands.
 
 **After reading the PR number, continue to Step 7.** Do not stop or wait for further input — the pipeline proceeds automatically.
-
 ---
 
 ## Step 6.5: Discover Related Tests
@@ -530,35 +544,37 @@ If any verification fails, fix the issues and re-verify.
 
 ---
 
-## Step 7.5: Commit & Push Implementation Code (via commit-push)
+## Step 7.5: Commit & Push Implementation Code (worktree-aware)
 
 **Purpose:** Push the code produced by `openspec-apply-change` to the open PR.
 
-Invoke the `commit-push` skill to stage, commit, push, and update the existing PR. Pass `NO_VERIFY=true` in the chain instruction when the `NO_VERIFY` flag is set, so commit-push uses `--no-verify`.
+**Do not chain `commit-push`.** `commit-push` is not worktree-aware and corrupts the main repo when invoked from a worktree context. All git operations here are scoped to `$WORKTREE_PATH`.
 
-This will:
-- Stage all implementation files (not openspec files — they are already committed)
-- Commit using conventional commit format from the scanned project rules §5.1
-- Push to the remote
-- Update the existing PR (created in Step 6) if `commit-push` detects a pre-existing PR
-- Print structured output: `PR_NUMBER=<number>` and `PR_URL=<url>`
-
-Read the `PR_NUMBER` from the structured output. If `commit-push` fails, report the error and stop. Do not attempt to recover with manual git commands.
-
-**Capture `PR_NUMBER` from the conversation context.** The chained skill (`commit-push`) prints `PR_NUMBER=<number>` as structured output. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced.
+Stage, commit, and push the implementation files from within the worktree:
 
 ```bash
-# PR_NUMBER is read from the conversation context, not a shell variable.
-# Substitute the actual number read from the conversation here.
-PR_NUMBER="<PR_NUMBER_VALUE>"
-if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
-  exit 1
+# Confirm the target before any git command.
+git -C "$WORKTREE_PATH" rev-parse --show-toplevel
+
+# Stage the implementation files (not openspec files — they are already committed).
+git -C "$WORKTREE_PATH" add -u
+git -C "$WORKTREE_PATH" add <implementation-file-paths>
+
+# Commit using the conventional commit format from the scanned project rules §5.1.
+# Use --no-verify when the NO_VERIFY flag is set, or when the change is docs-only.
+if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
+  git -C "$WORKTREE_PATH" commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
+else
+  git -C "$WORKTREE_PATH" commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
 fi
-echo "PR_NUMBER=$PR_NUMBER"
+
+# Push the feature branch to the remote.
+git -C "$WORKTREE_PATH" push origin "${BRANCH_TYPE}/${BRANCH_NAME}"
 ```
 
-**After `/commit-push` completes, continue to Step 8.** Do not stop or wait for further input — the pipeline proceeds automatically.
+The PR was created in Step 6 (or already exists). The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
+
+**After the commit and push complete, continue to Step 8.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
 ---
 
@@ -637,7 +653,7 @@ Example answer: false
 
 ---
 
-## Step 10: Archive and Push (openspec-archive-change → commit-push)
+## Step 10: Archive and Push (openspec-archive-change → worktree-aware push)
 
 **Purpose:** Archive the OpenSpec change and push the archive (and any remaining implementation fixes from Step 9) to the open PR.
 
@@ -695,30 +711,30 @@ Example answer: false
 
     The change directory should now be under `openspec/changes/archive/YYYY-MM-DD-<name>/`.
 
-2. **Push the archive (and all remaining changes) to the open PR** by invoking `commit-push`. Pass `NO_VERIFY=true` in the chain instruction when the `NO_VERIFY` flag is set, so commit-push uses `--no-verify`.
-
-    This will:
-    - Stage the archived change directory and any delta specs synced from the archive
-    - Stage any remaining implementation fixes from Step 9
-    - Commit using conventional commit format from the scanned project rules §5.1
-    - Push to the remote
-    - Update the existing PR (created in Step 6) if `commit-push` detects a pre-existing PR
-    - Print structured output: `PR_NUMBER=<number>` and `PR_URL=<url>`
-
-    Read the `PR_NUMBER` from the structured output. If `commit-push` fails, report the error and stop. Do not attempt to recover with manual git commands.
-
-    Add a reusable capture pattern to extract `PR_NUMBER` from the conversation history after `commit-push` completes:
+2. **Push the archive (and all remaining changes) to the open PR** with worktree-aware git commands. Do **not** chain `commit-push` — it is not worktree-aware and corrupts the main repo.
 
     ```bash
-    # PR_NUMBER is read from the conversation context, not a shell variable.
-    # Substitute the actual number read from the conversation here.
-    PR_NUMBER="<PR_NUMBER_VALUE>"
-    if [ -z "$PR_NUMBER" ]; then
-      echo "ERROR: Could not capture PR_NUMBER from commit-push output."
-      exit 1
+    # Confirm the target before any git command.
+    git -C "$WORKTREE_PATH" rev-parse --show-toplevel
+
+    # Stage the archived change directory, any delta specs synced from the
+    # archive, and any remaining implementation fixes from Step 9.
+    git -C "$WORKTREE_PATH" add -u
+    git -C "$WORKTREE_PATH" add openspec/changes/archive/
+
+    # Commit using the conventional commit format from the scanned project rules §5.1.
+    # Use --no-verify when the NO_VERIFY flag is set, or when the change is docs-only.
+    if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
+      git -C "$WORKTREE_PATH" commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
+    else
+      git -C "$WORKTREE_PATH" commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
     fi
-    echo "PR_NUMBER=$PR_NUMBER"
+
+    # Push the feature branch to the remote.
+    git -C "$WORKTREE_PATH" push origin "${BRANCH_TYPE}/${BRANCH_NAME}"
     ```
+
+    The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
 
 **After the archive and push complete, continue to Step 11.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
@@ -831,7 +847,7 @@ ls "$WORKTREE_PATH" 2>&1 || echo "Worktree cleaned up successfully."
 ## Gotchas
 
 - **Session IDs prevent collisions.** When running multiple instances (e.g., subagents), always use a unique `SESSION_ID` to avoid temp file collisions.
-- **`commit-push` is delegated, not inline.** Steps 6, 7.5, and 10 invoke `commit-push` as a chain instruction — do not perform git operations inline at those steps.
-- **The pipeline is non-blocking.** After each delegated skill completes, the pipeline proceeds automatically. Do not wait for user confirmation between steps.
+- **Never chain `commit-push` from a worktree.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. Steps 6, 7.5, and 10 perform git operations inline, scoped to `$WORKTREE_PATH` with `git -C "$WORKTREE_PATH"`. `commit-push` is only safe when run against the main repo.
+- **The pipeline is non-blocking.** After each step completes, the pipeline proceeds automatically. Do not wait for user confirmation between steps.
 - **`openspec-apply-change` is resumable.** If interrupted by timeout or context limit, re-invoke with the same `CHANGE_NAME` to resume from where it left off.
 left off.
