@@ -30,7 +30,14 @@ Before doing anything, verify the Docker image has not already been pushed. Dock
 ```bash
 # Extract version reliably using node (avoids matching nested "version" keys)
 TAG_VERSION=$(node -e "console.log(require('./package.json').version)")
-DOCKER_USER=${DOCKER_USER:-avoidwork}
+# DOCKER_USER is the registry namespace. Parameterize it via env or config;
+# do not hardcode a single user. If unset, derive from the git remote owner.
+DOCKER_USER="${DOCKER_USER:-$(git remote get-url origin 2>/dev/null | sed 's/.*github.com[\/:]\{1,\}\([^\/]*\).*/\1/')}"
+if [ -z "$DOCKER_USER" ]; then
+  echo "ERROR: Could not determine DOCKER_USER. Set DOCKER_USER env var."
+  exit 1
+fi
+echo "DOCKER_USER=$DOCKER_USER"
 
 # Verify Docker is running
 docker info >/dev/null 2>&1
