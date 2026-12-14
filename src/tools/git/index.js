@@ -996,6 +996,7 @@ const handlers = {
 		switch (sub) {
 			case "add": {
 				if (!input.path) return { ok: false, error: "worktree add requires a path" };
+				if (!input.ref) return { ok: false, error: "worktree add requires a ref" };
 				// Reject paths that would create a nested worktree inside the repo.
 				const rootRes = await runGit(["rev-parse", "--show-toplevel"], cwd);
 				if (rootRes.code === 0) {
