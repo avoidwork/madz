@@ -400,6 +400,12 @@ function makeDbMock(collections, docs) {
 
 Code that can never execute is a smell. Remove dead code to avoid coverage gaps and confusion.
 
+### 6.7 No Tests for the `git` Tool (especially worktrees)
+
+Tests for the `git` tool are **prohibited** — especially any test that exercises the `worktree` action. The `git` tool's `worktree` subcommands create, remove, and relocate actual git worktrees; running those tests from inside a worktree corrupts the very state being tested and is self-defeating. The `create-feature` pipeline isolates work in a worktree, so any test that spins up or tears down a worktree from within that isolated checkout breaks the tool's own `worktreeCwd` bookkeeping.
+
+Do not write or add tests for the `git` tool. When a change touches `src/tools/git/index.js`, commit with `--no-verify` and let CI/CD run the suite instead of attempting to test worktree behavior locally.
+
 ---
 
 ## 7. Session Learnings
