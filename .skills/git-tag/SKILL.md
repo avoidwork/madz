@@ -314,7 +314,7 @@ Print a final summary using actual variable values:
 ```
 Tagged: $TAG_VERSION
 From: ${PREV_TAG:-initial}
-Commits: $(git log --oneline "${PREV_TAG:-HEAD}..HEAD" | wc -l)
+Commits: $(if [ -n "$PREV_TAG" ]; then git log --oneline "${PREV_TAG}..HEAD" | wc -l; else git log --oneline | wc -l; fi)
 Pushed: origin/$TAG_VERSION
 
 $DESCRIPTION
