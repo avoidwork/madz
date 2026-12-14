@@ -1008,7 +1008,8 @@ const handlers = {
 						};
 					}
 				}
-				const args = ["worktree", "add", "-b", input.branch, input.path, input.ref];
+				const args = ["worktree", "add", "-b", input.branch, input.path];
+				if (input.ref) args.push(input.ref);
 				return run(args, cwd, () => {
 					const resolvedPath = path.resolve(cwd, input.path);
 					setWorktreeCwd(resolvedPath);
