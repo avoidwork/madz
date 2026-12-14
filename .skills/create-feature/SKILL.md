@@ -183,31 +183,68 @@ After the worktree is created, install the project dependencies before any tests
 ```bash
 cd "$WORKTREE_PATH"
 
-# Detect the package manager / language from lockfiles and manifest files
+# Detect the package manager / language from lockfiles and manifest files.
+# Set PKG_MANAGER, TEST_CMD, and START_CMD so Steps 7 and 8 use the right
+# commands for the detected ecosystem instead of hardcoding npm/node.
+PKG_MANAGER=""
+TEST_CMD=""
+START_CMD=""
+
 if [ -f "package-lock.json" ] || [ -f "package.json" ]; then
+  PKG_MANAGER="npm"
+  TEST_CMD="npm test"
+  START_CMD="npm start"
   npm install
 elif [ -f "pnpm-lock.yaml" ]; then
+  PKG_MANAGER="pnpm"
+  TEST_CMD="pnpm test"
+  START_CMD="pnpm start"
   pnpm install
 elif [ -f "yarn.lock" ]; then
+  PKG_MANAGER="yarn"
+  TEST_CMD="yarn test"
+  START_CMD="yarn start"
   yarn install
 elif [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then
+  PKG_MANAGER="bun"
+  TEST_CMD="bun test"
+  START_CMD="bun start"
   bun install
 elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
+  PKG_MANAGER="python"
+  TEST_CMD="python -m pytest"
+  START_CMD="python -m <module>"
   python -m pip install -e . 2>/dev/null || pip install -r requirements.txt 2>/dev/null || true
 elif [ -f "Cargo.toml" ]; then
+  PKG_MANAGER="cargo"
+  TEST_CMD="cargo test"
+  START_CMD="cargo run"
   cargo build
 elif [ -f "go.mod" ]; then
+  PKG_MANAGER="go"
+  TEST_CMD="go test ./..."
+  START_CMD="go run ."
   go mod download
 elif [ -f "Gemfile" ]; then
+  PKG_MANAGER="bundle"
+  TEST_CMD="bundle exec rspec"
+  START_CMD="bundle exec <command>"
   bundle install
 elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+  PKG_MANAGER="gradle"
+  TEST_CMD="./gradlew test"
+  START_CMD="./gradlew run"
   echo "Java/Gradle project detected — run the project's build/install command."
 else
   echo "WARNING: No recognized package manager detected. Install dependencies manually if required."
 fi
+
+echo "PKG_MANAGER=$PKG_MANAGER"
+echo "TEST_CMD=$TEST_CMD"
+echo "START_CMD=$START_CMD"
 ```
 
-Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command.
+Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command and set `PKG_MANAGER`, `TEST_CMD`, and `START_CMD` accordingly.
 
 ---
 
@@ -405,7 +442,7 @@ Before implementing, read existing tests to understand the project's testing con
 
 **Identify source files from the spec:** Look at the tasks in `tasks.md`, the design document, and spec deltas to determine which source files will be created or modified.
 
-**Find related tests using these rules:**
+**Find related tests using these rules.** The `src/` and `tests/unit/` paths below are examples for a Node.js project; derive the actual source and test directories from the detected ecosystem (`PKG_MANAGER` from Step 0.8) and the project's layout, not from a hardcoded convention.
 
 1. **Nested test directory** (most common): If the source file lives in `src/foo/bar.js`, look for `tests/unit/foo/bar.test.js` or `tests/unit/bar.test.test.js`. Mirror the directory structure.
 2. **Flat test directory**: If tests live in a flat `tests/` or `tests/unit/` directory with no nesting, find tests by filename matching — e.g., `src/foo/bar.js` → `tests/bar.test.js` or `tests/bar.test.test.js`.
@@ -469,16 +506,17 @@ After completion, verify:
 AVAILABLE_SCRIPTS=$(cd "$WORKTREE_PATH" && node -e "console.log(Object.keys(require('./package.json').scripts || {}).join('\n'))" 2>/dev/null)
 ```
 
-**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those:
+**Run only the tests that cover the feature or fix being worked on** — not the full suite. The full suite runs in CI/CD. Use the test files discovered in Step 6.5 and run only those. Use the `TEST_CMD` detected in Step 0.8 for the project's ecosystem — do not hardcode `node --test`:
 
 ```bash
-# Run only the tests covering the changed files (identified in Step 6.5)
-cd "$WORKTREE_PATH" && node --test tests/unit/<module>/<file>.test.js ...
+# Run only the tests covering the changed files (identified in Step 6.5).
+# Use the detected TEST_CMD; scope to the relevant files when the runner accepts them.
+cd "$WORKTREE_PATH" && $TEST_CMD tests/unit/<module>/<file>.test.js ...
 ```
 
 - If the project's `test` script accepts file arguments, scope it to the relevant files instead of running the whole suite.
-- If `lint` script exists, run: `cd "$WORKTREE_PATH" && npm run lint`
-- If `coverage` script exists, run: `cd "$WORKTREE_PATH" && npm run coverage`
+- If `lint` script exists, run: `cd "$WORKTREE_PATH" && $PKG_MANAGER run lint`
+- If `coverage` script exists, run: `cd "$WORKTREE_PATH" && $PKG_MANAGER run coverage`
 - If no script exists in package.json, skip the step and note "No script defined — skipped."
 
 If any verification fails, fix the issues and re-verify.
@@ -517,23 +555,23 @@ echo "PR_NUMBER=$PR_NUMBER"
 
 ---
 
-## Step 8: Verify Application Starts (`npm start`)
+## Step 8: Verify Application Starts
 
-After tasks are applied, verify the application actually starts without crashing.
+After tasks are applied, verify the application actually starts without crashing. Use the `START_CMD` detected in Step 0.8 for the project's ecosystem — do not hardcode `npm start`.
 
 **Run with a timeout** — use a portable approach that works on both GNU and BSD:
 
 ```bash
 # Portable timeout: use Perl if available, otherwise background + sleep + kill
-# Runs in the worktree.
+# Runs in the worktree. Uses the detected START_CMD.
 if command -v timeout >/dev/null 2>&1; then
-  cd "$WORKTREE_PATH" && timeout 10 npm start 2>&1 || true
+  cd "$WORKTREE_PATH" && timeout 10 $START_CMD 2>&1 || true
 else
-  cd "$WORKTREE_PATH" && npm start &
-  NPM_PID=$!
+  cd "$WORKTREE_PATH" && $START_CMD &
+  APP_PID=$!
   sleep 10
-  kill $NPM_PID 2>/dev/null || true
-  wait $NPM_PID 2>/dev/null || true
+  kill $APP_PID 2>/dev/null || true
+  wait $APP_PID 2>/dev/null || true
 fi
 ```
 
