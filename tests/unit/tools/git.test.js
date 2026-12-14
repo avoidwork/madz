@@ -60,7 +60,13 @@ describe("tools - git", () => {
 
 		it("accepts worktree subcommands", () => {
 			for (const sub of ["add", "remove", "list", "prune"]) {
-				const result = git.schema.safeParse({ action: "worktree", sub });
+				const input = { action: "worktree", sub };
+				if (sub === "add") {
+					input.path = "/tmp/worktree";
+					input.branch = "feature";
+					input.ref = "main";
+				}
+				const result = git.schema.safeParse(input);
 				assert.ok(result.success, `worktree sub '${sub}' should be valid`);
 			}
 		});
@@ -117,6 +123,7 @@ describe("tools - git", () => {
 				sub: "add",
 				path: "/tmp/worktree",
 				branch: "feature",
+				ref: "main",
 				existing: true,
 			});
 			assert.ok(result.success, "worktree existing flag should be valid");

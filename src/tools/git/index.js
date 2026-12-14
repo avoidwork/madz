@@ -996,6 +996,8 @@ const handlers = {
 		switch (sub) {
 			case "add": {
 				if (!input.path) return { ok: false, error: "worktree add requires a path" };
+				if (!input.branch) return { ok: false, error: "worktree add requires a branch" };
+				if (!input.ref) return { ok: false, error: "worktree add requires a ref" };
 				// Reject paths that would create a nested worktree inside the repo.
 				const rootRes = await runGit(["rev-parse", "--show-toplevel"], cwd);
 				if (rootRes.code === 0) {
@@ -1008,21 +1010,8 @@ const handlers = {
 						};
 					}
 				}
-				const args = ["worktree", "add"];
-				if (input.detach) {
-					// Detached checkout at an existing ref (e.g. main). The ref is
-					// required — a detached worktree must point at a commit/ref.
-					args.push("--detach", input.path);
-					if (input.ref) args.push(input.ref);
-				} else if (input.branch && input.existing) {
-					args.push(input.path, input.branch);
-				} else if (input.branch) {
-					args.push("-b", input.branch, input.path);
-					if (input.ref) args.push(input.ref);
-				} else {
-					args.push("--detach", input.path);
-					if (input.ref) args.push(input.ref);
-				}
+				const args = ["worktree", "add", "-b", input.branch, input.path];
+				if (input.ref) args.push(input.ref);
 				return run(args, cwd, () => {
 					const resolvedPath = path.resolve(cwd, input.path);
 					setWorktreeCwd(resolvedPath);
@@ -1560,109 +1549,124 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 		"show supports stat/nameOnly and file (show path at ref). tag supports lightweight/force/delete/sortVersion. " +
 		"worktree sub: add/remove/list/prune/lock/unlock/move. remote sub: get-url/list/add/set-url/remove/rename/prune. config sub: get/list/set/unset (execution-capable keys refused). submodule sub: status/update/init/sync. " +
 		"Values beginning with '-' or '+' are rejected. Uses execFile('git', [args]) — never sh -c.",
-	schema: z.object({
-		action: z.enum(VALID_ACTIONS).describe(`Action to perform (${VALID_ACTIONS.join(", ")})`),
-		cwd: str(
-			"Working directory to run git commands in (overrides worktree/project cwd resolution)",
-		),
-		path: str("Single path (status/diff/log/add/rm/mv/restore/blame/show/ls-files/worktree)"),
-		paths: z.array(z.string()).optional().describe("Multiple paths for path-aware actions"),
-		to: str("Destination for mv or worktree move"),
-		message: str("Commit/tag/merge/stash message, or worktree lock reason"),
-		branch: str(
-			"Branch for checkout/switch/branch/merge/rebase/push/fetch/pull/clone/init/worktree actions",
-		),
-		remote: str("Remote for push/pull/fetch/ls-remote/remote actions"),
-		ref: str(
-			"Ref/range for show/diff/log/rev-parse/describe/tag/checkout/reset/restore/blame/cherry-pick/revert/merge-base/worktree/branch-merged (space-separated for multiple)",
-		),
-		limit: z.number().int().positive().optional().describe("Maximum commits for log"),
-		force: bool(
-			"Pass --force semantics: push --force, branch -D, worktree remove --force, reset --hard confirm, clean/rm/tag -f, checkout/stash overrides",
-		),
-		sub: str("Subcommand for worktree/remote/stash/config/submodule"),
-		name: str("Tag name (tag), new name (branch rename, remote rename)"),
-		url: str("URL for remote add/set-url or clone"),
-		flag: z.enum(REV_PARSE_FLAGS).optional().describe("Flag for rev-parse action"),
-		create: bool("Create a branch on checkout/switch (-b/-c) or branch create"),
-		delete: bool("Delete a branch (-d, or -D with force), tag, or remote branch (push)"),
-		detach: bool("Detach HEAD (checkout/switch --detach [ref])"),
-		existing: bool("Link a worktree to an existing branch (worktree add <path> <branch>)"),
-		cached: bool("Diff the staged index (--cached); rm --cached; apply --cached"),
-		nameOnly: bool("List changed file names only (--name-only)"),
-		stat: bool("Show a diffstat (--stat)"),
-		patch: bool("Show the full unified diff (raw patch); for stash show, include the patch"),
-		numstat: bool("Show numstat (default for diff)"),
-		subject: bool("List commit subjects only (log --pretty=format:%s)"),
-		full: bool("log: include author, email, date as structured fields"),
-		pattern: str("Pattern for tag list (-l)"),
-		tags: bool("ls-remote --tags, push --tags, fetch --tags"),
-		heads: bool("ls-remote --heads"),
-		// add / commit
-		all: bool("add -A; commit -a; fetch/pull --all; branch list -a"),
-		update: bool("add -u (stage tracked changes only)"),
-		amend: bool("commit --amend (message optional)"),
-		allowEmpty: bool("commit --allow-empty"),
-		noVerify: bool("commit --no-verify"),
-		signoff: bool("commit --signoff"),
-		// push / pull / fetch
-		setUpstream: bool("push -u"),
-		forceWithLease: bool("push --force-with-lease"),
-		allowProtected: bool("Allow destructive operations on main/master/trunk/develop/production"),
-		rebase: bool("pull --rebase"),
-		ffOnly: bool("pull/merge --ff-only"),
-		prune: bool("fetch/pull --prune"),
-		// merge / sequencer
-		noFf: bool("merge --no-ff"),
-		squash: bool("merge --squash"),
-		abort: bool("merge/rebase/cherry-pick/revert --abort"),
-		continue: bool("merge/rebase/cherry-pick/revert --continue"),
-		skip: bool("rebase/cherry-pick/revert --skip"),
-		onto: str("rebase --onto <ref>"),
-		noCommit: bool("cherry-pick/revert -n"),
-		isAncestor: bool("merge-base --is-ancestor (ref: '<ancestor> <descendant>')"),
-		// status / diff / log
-		untracked: z.enum(["all", "normal", "no"]).optional().describe("status untracked files mode"),
-		unified: z.number().int().min(0).optional().describe("diff context lines (-U<n>)"),
-		ignoreWhitespace: bool("diff -w"),
-		author: str("log --author"),
-		since: str("log --since"),
-		until: str("log --until"),
-		grep: str("log --grep"),
-		maxBytes: z
-			.number()
-			.int()
-			.positive()
-			.optional()
-			.describe("Max output characters before truncation"),
-		// branch
-		remotes: bool("branch list -r"),
-		merged: bool("branch list --merged [ref|HEAD]"),
-		current: bool("branch --show-current"),
-		// stash / restore / reset
-		index: z.number().int().min(0).optional().describe("Stash index (stash@{n}), default 0"),
-		includeUntracked: bool("stash push -u"),
-		staged: bool("restore --staged"),
-		worktree: bool("restore --worktree (default when staged is not set)"),
-		mode: z.enum(["soft", "mixed", "hard"]).optional().describe("reset mode (default mixed)"),
-		// show / blame / tag
-		file: bool("show: print the file at path as of ref (ref:path)"),
-		startLine: z.number().int().positive().optional().describe("blame start line"),
-		endLine: z.number().int().positive().optional().describe("blame end line"),
-		lightweight: bool("tag: create a lightweight (non-annotated) tag"),
-		sortVersion: bool("tag list: sort by version, newest first"),
-		// rm / clean / ls-files / config / apply / clone
-		recursive: bool("rm -r"),
-		directories: bool("clean -d"),
-		others: bool("ls-files: untracked files (excluding ignored)"),
-		ignored: bool("ls-files: ignored files"),
-		modified: bool("ls-files: modified files"),
-		key: str("config key"),
-		value: str("config value for set"),
-		scope: z.enum(["local", "global"]).optional().describe("config scope"),
-		patchText: str("Unified diff text for apply (passed via stdin)"),
-		checkOnly: bool("apply --check (verify without applying)"),
-		reverse: bool("apply -R"),
-		depth: z.number().int().positive().optional().describe("clone --depth"),
-	}),
+	schema: z
+		.object({
+			action: z.enum(VALID_ACTIONS).describe(`Action to perform (${VALID_ACTIONS.join(", ")})`),
+			cwd: str(
+				"Working directory to run git commands in (overrides worktree/project cwd resolution)",
+			),
+			path: str("Single path (status/diff/log/add/rm/mv/restore/blame/show/ls-files/worktree)"),
+			paths: z.array(z.string()).optional().describe("Multiple paths for path-aware actions"),
+			to: str("Destination for mv or worktree move"),
+			message: str("Commit/tag/merge/stash message, or worktree lock reason"),
+			branch: str(
+				"Branch for checkout/switch/branch/merge/rebase/push/fetch/pull/clone/init/worktree actions",
+			),
+			remote: str("Remote for push/pull/fetch/ls-remote/remote actions"),
+			ref: str(
+				"Ref/range for show/diff/log/rev-parse/describe/tag/checkout/reset/restore/blame/cherry-pick/revert/merge-base/worktree/branch-merged (space-separated for multiple)",
+			),
+			limit: z.number().int().positive().optional().describe("Maximum commits for log"),
+			force: bool(
+				"Pass --force semantics: push --force, branch -D, worktree remove --force, reset --hard confirm, clean/rm/tag -f, checkout/stash overrides",
+			),
+			sub: str("Subcommand for worktree/remote/stash/config/submodule"),
+			name: str("Tag name (tag), new name (branch rename, remote rename)"),
+			url: str("URL for remote add/set-url or clone"),
+			flag: z.enum(REV_PARSE_FLAGS).optional().describe("Flag for rev-parse action"),
+			create: bool("Create a branch on checkout/switch (-b/-c) or branch create"),
+			delete: bool("Delete a branch (-d, or -D with force), tag, or remote branch (push)"),
+			detach: bool("Detach HEAD (checkout/switch --detach [ref])"),
+			existing: bool("Link a worktree to an existing branch (worktree add <path> <branch>)"),
+			cached: bool("Diff the staged index (--cached); rm --cached; apply --cached"),
+			nameOnly: bool("List changed file names only (--name-only)"),
+			stat: bool("Show a diffstat (--stat)"),
+			patch: bool("Show the full unified diff (raw patch); for stash show, include the patch"),
+			numstat: bool("Show numstat (default for diff)"),
+			subject: bool("List commit subjects only (log --pretty=format:%s)"),
+			full: bool("log: include author, email, date as structured fields"),
+			pattern: str("Pattern for tag list (-l)"),
+			tags: bool("ls-remote --tags, push --tags, fetch --tags"),
+			heads: bool("ls-remote --heads"),
+			// add / commit
+			all: bool("add -A; commit -a; fetch/pull --all; branch list -a"),
+			update: bool("add -u (stage tracked changes only)"),
+			amend: bool("commit --amend (message optional)"),
+			allowEmpty: bool("commit --allow-empty"),
+			noVerify: bool("commit --no-verify"),
+			signoff: bool("commit --signoff"),
+			// push / pull / fetch
+			setUpstream: bool("push -u"),
+			forceWithLease: bool("push --force-with-lease"),
+			allowProtected: bool("Allow destructive operations on main/master/trunk/develop/production"),
+			rebase: bool("pull --rebase"),
+			ffOnly: bool("pull/merge --ff-only"),
+			prune: bool("fetch/pull --prune"),
+			// merge / sequencer
+			noFf: bool("merge --no-ff"),
+			squash: bool("merge --squash"),
+			abort: bool("merge/rebase/cherry-pick/revert --abort"),
+			continue: bool("merge/rebase/cherry-pick/revert --continue"),
+			skip: bool("rebase/cherry-pick/revert --skip"),
+			onto: str("rebase --onto <ref>"),
+			noCommit: bool("cherry-pick/revert -n"),
+			isAncestor: bool("merge-base --is-ancestor (ref: '<ancestor> <descendant>')"),
+			// status / diff / log
+			untracked: z.enum(["all", "normal", "no"]).optional().describe("status untracked files mode"),
+			unified: z.number().int().min(0).optional().describe("diff context lines (-U<n>)"),
+			ignoreWhitespace: bool("diff -w"),
+			author: str("log --author"),
+			since: str("log --since"),
+			until: str("log --until"),
+			grep: str("log --grep"),
+			maxBytes: z
+				.number()
+				.int()
+				.positive()
+				.optional()
+				.describe("Max output characters before truncation"),
+			// branch
+			remotes: bool("branch list -r"),
+			merged: bool("branch list --merged [ref|HEAD]"),
+			current: bool("branch --show-current"),
+			// stash / restore / reset
+			index: z.number().int().min(0).optional().describe("Stash index (stash@{n}), default 0"),
+			includeUntracked: bool("stash push -u"),
+			staged: bool("restore --staged"),
+			worktree: bool("restore --worktree (default when staged is not set)"),
+			mode: z.enum(["soft", "mixed", "hard"]).optional().describe("reset mode (default mixed)"),
+			// show / blame / tag
+			file: bool("show: print the file at path as of ref (ref:path)"),
+			startLine: z.number().int().positive().optional().describe("blame start line"),
+			endLine: z.number().int().positive().optional().describe("blame end line"),
+			lightweight: bool("tag: create a lightweight (non-annotated) tag"),
+			sortVersion: bool("tag list: sort by version, newest first"),
+			// rm / clean / ls-files / config / apply / clone
+			recursive: bool("rm -r"),
+			directories: bool("clean -d"),
+			others: bool("ls-files: untracked files (excluding ignored)"),
+			ignored: bool("ls-files: ignored files"),
+			modified: bool("ls-files: modified files"),
+			key: str("config key"),
+			value: str("config value for set"),
+			scope: z.enum(["local", "global"]).optional().describe("config scope"),
+			patchText: str("Unified diff text for apply (passed via stdin)"),
+			checkOnly: bool("apply --check (verify without applying)"),
+			reverse: bool("apply -R"),
+			depth: z.number().int().positive().optional().describe("clone --depth"),
+		})
+		.superRefine((val, ctx) => {
+			// worktree add requires path, branch, and ref.
+			if (val.action === "worktree" && val.sub === "add") {
+				for (const field of ["path", "branch", "ref"]) {
+					if (!val[field]) {
+						ctx.addIssue({
+							code: z.ZodIssueCode.custom,
+							path: [field],
+							message: `worktree add requires a ${field}`,
+						});
+					}
+				}
+			}
+		}),
 });
