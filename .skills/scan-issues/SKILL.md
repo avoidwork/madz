@@ -86,8 +86,10 @@ For each issue (in order):
    Add a reusable capture pattern to extract `PR_NUMBER` from the conversation history after `fix-issue` completes:
 
    ```bash
-   # Capture PR_NUMBER from the conversation history (last occurrence wins)
-   PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | sed -n 's/^PR_NUMBER=\([0-9]\{1,\}\)$/\1/p' | tail -1)
+   # PR_NUMBER is read from the conversation context, not a shell variable.
+   # The chained skill prints a line like: PR_NUMBER=42
+   # Substitute the actual number read from the conversation here.
+   PR_NUMBER="<PR_NUMBER_VALUE>"
    if [ -z "$PR_NUMBER" ]; then
      echo "WARNING: Could not capture PR_NUMBER from fix-issue output. Issue may have been skipped."
    else

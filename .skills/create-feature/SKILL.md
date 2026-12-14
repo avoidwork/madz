@@ -361,22 +361,19 @@ The `commit-push` skill will:
 
 Read the `PR_NUMBER` from the structured output printed by `commit-push`. Do not attempt to grep a shell variable — the value is in the conversation history.
 
-**Capture `PR_NUMBER` from the conversation history** (the chained skill prints `PR_NUMBER=<number>` as structured output). Read it from the conversation context, not from a shell variable:
+**Capture `PR_NUMBER` from the conversation context.** The chained skill (`commit-push`) prints `PR_NUMBER=<number>` as structured output in the conversation. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced.
 
 ```bash
-# PR_NUMBER is captured from the conversation history, not a shell variable.
-# The chained skill prints lines like: PR_NUMBER=42 or PR_URL=https://...
-# Use grep to find lines matching the pattern, take the last one
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+# PR_NUMBER is read from the conversation context, not a shell variable.
+# The chained skill prints a line like: PR_NUMBER=42
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: Could not capture PR_NUMBER from commit-push output. Conversation history:"
-  echo "$CONVERSATION_HISTORY" | tail -20
+  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
   exit 1
 fi
 echo "PR_NUMBER=$PR_NUMBER"
 ```
-
-**Note:** `$CONVERSATION_HISTORY` is not a real environment variable. The agent running this skill substitutes the actual conversation text when executing the command. If the conversation history is not available as a shell variable, the agent should read the PR number directly from the conversation context instead of running this grep command.
 
 Write it to a file for later use in Step 12:
 
@@ -493,19 +490,18 @@ This will:
 
 Read the `PR_NUMBER` from the structured output. If `commit-push` fails, report the error and stop. Do not attempt to recover with manual git commands.
 
-**Capture `PR_NUMBER` from the conversation history** (the chained skill prints `PR_NUMBER=<number>` as structured output). Read it from the conversation context, not from a shell variable:
+**Capture `PR_NUMBER` from the conversation context.** The chained skill (`commit-push`) prints `PR_NUMBER=<number>` as structured output. Read that value directly from the conversation text — do not use a shell variable or grep. `$CONVERSATION_HISTORY` is not a real environment variable and must not be referenced.
 
 ```bash
-# PR_NUMBER is captured from the conversation history, not a shell variable.
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+# PR_NUMBER is read from the conversation context, not a shell variable.
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
   echo "ERROR: Could not capture PR_NUMBER from commit-push output."
   exit 1
 fi
 echo "PR_NUMBER=$PR_NUMBER"
 ```
-
-**Note:** `$CONVERSATION_HISTORY` is not a real environment variable. The agent substitutes the actual conversation text when executing the command. If the conversation history is not available as a shell variable, read the PR number directly from the conversation context instead.
 
 **After `/commit-push` completes, continue to Step 8.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
@@ -659,8 +655,9 @@ Example answer: false
     Add a reusable capture pattern to extract `PR_NUMBER` from the conversation history after `commit-push` completes:
 
     ```bash
-    # Capture PR_NUMBER from the conversation history (last occurrence wins)
-    PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+    # PR_NUMBER is read from the conversation context, not a shell variable.
+    # Substitute the actual number read from the conversation here.
+    PR_NUMBER="<PR_NUMBER_VALUE>"
     if [ -z "$PR_NUMBER" ]; then
       echo "ERROR: Could not capture PR_NUMBER from commit-push output."
       exit 1
@@ -690,10 +687,11 @@ Add a reusable capture pattern to confirm `PR_NUMBER` is still available from th
 
 ```bash
 # PR_NUMBER was already captured from earlier commit-push steps.
-# Re-capture to confirm it's still available after update-pr.
-PR_NUMBER=$(echo "$CONVERSATION_HISTORY" | grep -oE '^PR_NUMBER=[0-9]+' | tail -1 | cut -d= -f2)
+# Re-read it from the conversation context to confirm it's still available.
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
 if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: PR_NUMBER not found in conversation history after update-pr."
+  echo "ERROR: PR_NUMBER not found in conversation context after update-pr."
   exit 1
 fi
 echo "PR_NUMBER=$PR_NUMBER (verified after update-pr)"
