@@ -200,18 +200,20 @@ PERF_COUNT=$(echo "$COMMITS" | grep -cE "^perf(\(|:)" || true)
 BREAKING_COUNT=$(echo "$COMMITS" | grep -cE "(BREAKING CHANGE|!:)" || true)
 REVERT_FEAT_COUNT=$(echo "$COMMITS" | grep -cE '^Revert "feat' || true)
 REVERT_FIX_COUNT=$(echo "$COMMITS" | grep -cE '^Revert "fix' || true)
+REVERT_PERF_COUNT=$(echo "$COMMITS" | grep -cE '^Revert "perf' || true)
 
 # Net counts after reverts
 NET_FEAT=$((FEAT_COUNT - REVERT_FEAT_COUNT))
 NET_FIX=$((FIX_COUNT - REVERT_FIX_COUNT))
+NET_PERF=$((PERF_COUNT - REVERT_PERF_COUNT))
 
 # Determine bump
 if [ "$BREAKING_COUNT" -gt 0 ]; then
   BUMP="major"
   REASON="$BREAKING_COUNT breaking change(s)"
-elif [ "$NET_FEAT" -gt 0 ] || [ "$PERF_COUNT" -gt 0 ]; then
+elif [ "$NET_FEAT" -gt 0 ] || [ "$NET_PERF" -gt 0 ]; then
   BUMP="minor"
-  REASON="$NET_FEAT unreverted feat(s)"
+  REASON="$NET_FEAT unreverted feat(s), $NET_PERF unreverted perf(s)"
 elif [ "$NET_FIX" -gt 0 ]; then
   BUMP="patch"
   REASON="$NET_FIX unreverted fix(es)"
