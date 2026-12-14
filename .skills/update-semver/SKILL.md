@@ -282,16 +282,23 @@ cd "$WORKTREE_PATH" && jq -r '.version' package.json
 ## Step 7: Install, Build, and Generate Changelog
 
 ```bash
-cd "$WORKTREE_PATH" && npm i --ignore-scripts
+# Detect the package manager from lockfiles/manifests so the install, build,
+# and changelog commands are correct for the ecosystem — do not hardcode npm.
+PKG_MANAGER="npm"
+if [ -f "pnpm-lock.yaml" ]; then PKG_MANAGER="pnpm"; fi
+if [ -f "yarn.lock" ]; then PKG_MANAGER="yarn"; fi
+if [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then PKG_MANAGER="bun"; fi
+
+cd "$WORKTREE_PATH" && "$PKG_MANAGER" install --ignore-scripts
 if [ $? -ne 0 ]; then
-  echo "ERROR: npm install failed. Aborting."
+  echo "ERROR: $PKG_MANAGER install failed. Aborting."
   exit 1
 fi
 
 # Run build if the script exists — MUST succeed if present
 if cd "$WORKTREE_PATH" && jq -e '.scripts.build' package.json > /dev/null 2>&1; then
   echo "Build script detected. Running build..."
-  cd "$WORKTREE_PATH" && npm run build
+  cd "$WORKTREE_PATH" && "$PKG_MANAGER" run build
   if [ $? -ne 0 ]; then
     echo "ERROR: Build script failed. Aborting — cannot release a broken build."
     exit 1
@@ -299,13 +306,14 @@ if cd "$WORKTREE_PATH" && jq -e '.scripts.build' package.json > /dev/null 2>&1; 
   echo "Build succeeded."
 fi
 
-cd "$WORKTREE_PATH" && npm run changelog
+# Generate the changelog using the package manager's changelog script.
+cd "$WORKTREE_PATH" && "$PKG_MANAGER" run changelog
 if [ $? -ne 0 ]; then
-  echo "WARNING: npm run changelog failed. Continuing without changelog update."
+  echo "WARNING: changelog generation failed. Continuing without changelog update."
 fi
 ```
 
-This installs dependencies (ensuring lockfile is current), runs `build` if the project has one (**must succeed** if present — a broken build is a broken release), and generates an updated `CHANGELOG.md` using `auto-changelog`. The `--ignore-scripts` flag prevents postinstall scripts from running during the version bump. If `npm i` fails, abort immediately — do not proceed to commit a broken state.
+This installs dependencies (ensuring lockfile is current), runs `build` if the project has one (**must succeed** if present — a broken build is a broken release), and generates an updated `CHANGELOG.md`. The `--ignore-scripts` flag prevents postinstall scripts from running during the version bump. If the install fails, abort immediately — do not proceed to commit a broken state. The package manager is detected from lockfiles, so the skill works for npm, pnpm, yarn, and bun projects rather than assuming npm.
 
 ## Step 8: Trigger commit-push
 
