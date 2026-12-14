@@ -47,10 +47,10 @@ Before doing anything else, verify git is not in a detached HEAD state:
 git branch --show-current
 ```
 
-If the output is empty (detached HEAD), create a branch from the current commit:
+If the output is empty (detached HEAD), create a branch from the current commit. Use a name that Step 3 will recognize as an existing feature branch, so it does not create a second branch:
 
 ```bash
-git checkout -b "detached-fix-$(date -u +%s)"
+git checkout -b "fix/detached-$(date -u +%s)"
 ```
 
 ## 3. Create & Checkout a Branch
@@ -80,7 +80,9 @@ Check if already on a feature branch. If the current branch matches `feat/*`, `f
 
 ```bash
 CURRENT_BRANCH=$(git branch --show-current)
-if echo "$CURRENT_BRANCH" | grep -qE '^(feat|fix|docs|chore)/'; then
+# Also recognize a detached-fix branch created in Step 2, so it is not
+# treated as needing a second branch.
+if echo "$CURRENT_BRANCH" | grep -qE '^(feat|fix|docs|chore)/|^detached-fix-'; then
   echo "Already on feature branch: $CURRENT_BRANCH. Skipping branch creation."
 else
   SYNTHESIZE_BRANCH=true
