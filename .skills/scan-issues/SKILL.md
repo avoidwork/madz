@@ -137,7 +137,25 @@ A `fix-issue` run is incomplete if any of the following is true:
 
 #### 5.2 Audit Where the Work Left Off
 
-The orchestrator inspects the actual state on disk and on GitHub to determine the furthest completed step. Check, in order:
+The orchestrator inspects the actual state on disk and on GitHub to determine the furthest completed step. First, derive the worktree and change variables from the actual state — they are not defined elsewhere in this skill:
+
+```bash
+# Derive the worktrees directory and the session worktree path from the repo root.
+PROJECT_ROOT=$(git rev-parse --show-toplevel)
+WORKTREES_DIR="$(dirname "$PROJECT_ROOT")/$(basename "$PROJECT_ROOT").worktrees"
+
+# Find the most recent session worktree (if any).
+WORKTREE_PATH=$(ls -dt "${WORKTREES_DIR}"/*/ 2>/dev/null | head -1 | sed 's:/$::')
+WORKTREE_PATH="${WORKTREE_PATH:-}"
+
+# Derive the change name from the worktree's openspec changes directory, if present.
+CHANGE_NAME=""
+if [ -n "$WORKTREE_PATH" ] && [ -d "$WORKTREE_PATH/openspec/changes" ]; then
+  CHANGE_NAME=$(ls -1 "$WORKTREE_PATH/openspec/changes" 2>/dev/null | grep -v '^archive$' | head -1)
+fi
+```
+
+Then check, in order:
 
 1. **Issue state.** Is the issue still labeled `in progress`? Does an open PR reference it?
    ```bash
