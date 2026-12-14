@@ -134,8 +134,13 @@ echo "BRANCH_NAME=${COMMIT_TYPE}/${SLUG}"
 
 ## 4. Stage Everything
 
+Stage the intended changes. Do **not** use `git add -A` unconditionally — AGENTS.md §6.2 warns that `git add -A` stages the entire working tree and sweeps untracked files into the commit. Stage the changed files explicitly (or the paths relevant to this change), then verify with `git status`:
+
 ```bash
-git add -A
+# Stage the intended changes explicitly, not the whole tree.
+# git add -A would sweep untracked files into the commit (AGENTS.md §6.2).
+git add -u
+git add <changed-file-paths>
 ```
 
 Check the status to ensure nothing unexpected is included:
