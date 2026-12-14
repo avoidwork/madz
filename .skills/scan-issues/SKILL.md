@@ -59,10 +59,13 @@ fi
 ### 2. Scan for Issues
 
 ```bash
-gh issue list --state open --label approved --search '-label:"in progress" sort:created-asc' --limit 5 --json number,title,url,labels --repo "$REPO"
+# MAX_ISSUES is the number of oldest approved issues to process per run.
+# Default to 5; override via env or chain input (e.g., MAX_ISSUES=10).
+MAX_ISSUES="${MAX_ISSUES:-5}"
+gh issue list --state open --label approved --search '-label:"in progress" sort:created-asc' --limit "$MAX_ISSUES" --json number,title,url,labels --repo "$REPO"
 ```
 
-This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. The `sort:created-asc` search qualifier returns the **oldest** issues first, and `--limit 5` caps the queue at the **5 oldest** so a run never exhausts resources.
+This pushes the filtering to the GitHub API — only issues with `approved` but **not** `in progress` are returned. No client-side `jq` filtering needed. The `sort:created-asc` search qualifier returns the **oldest** issues first, and `--limit "$MAX_ISSUES"` caps the queue at the **oldest `MAX_ISSUES`** so a run never exhausts resources.
 
 If no issues match, report `No approved, unassigned issues found.` and exit cleanly.
 
@@ -72,7 +75,7 @@ Extract each issue's `number`, `title`, `url`, and `labels` from the JSON array.
 
 ### 4. Process Issues
 
-**Process issues sequentially, oldest first.** Only the **5 oldest** approved, unassigned issues are processed per run (the scan in step 2 already sorts by creation date ascending and caps at 5). Process them one at a time — do **not** run `fix-issue` in parallel. Worktree isolation is handled internally by `create-feature`.
+**Process issues sequentially, oldest first.** Only the **oldest `MAX_ISSUES`** approved, unassigned issues are processed per run (the scan in step 2 already sorts by creation date ascending and caps at `MAX_ISSUES`). Process them one at a time — do **not** run `fix-issue` in parallel. Worktree isolation is handled internally by `create-feature`.
 
 For each issue (in order):
 
@@ -351,7 +354,7 @@ Label each fixed PR with its actual outcome: `auto-merged` when the audit passed
 ## Gotchas
 
 - **The audit comment must contain `## Verdict`.** Section 6 selects the audit comment by filtering for `## Verdict`, which `create-feature` Step 9 guarantees. If you change the audit-comment format in `create-feature`, update this filter to match.
-- **The 5-issue cap is hardcoded.** `--limit 5` in the scan command and the "5 oldest" wording in section 4 are the same value. If you change one, change the other.
+- **The issue cap is parameterized.** `--limit "$MAX_ISSUES"` in the scan command and the "oldest `MAX_ISSUES`" wording in section 4 are the same value, both driven by the `MAX_ISSUES` parameter (default 5). If you change the default, change it in one place.
 - **`$CONVERSATION_HISTORY` is not a real environment variable.** The PR_NUMBER capture patterns reference it as a placeholder. The agent running the skill substitutes the actual conversation text when executing the command — do not treat it as a shell variable you can echo.
 - **Auto-merge is gated on the audit, not on PR creation.** A PR is only auto-merged when the audit passes. Do not enable auto-merge unconditionally after `fix-issue` creates a PR.
 - **Recovery is the orchestrator's job, not a re-dispatch.** When a fix-issue subagent fails to complete, the orchestrator audits where it left off and executes all remaining pipeline steps in-line (section 5). Do not re-invoke fix-issue as a subagent — it already failed once and will likely fail again.
