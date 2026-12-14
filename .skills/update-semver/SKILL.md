@@ -349,7 +349,8 @@ echo "PR_NUMBER=$PR_NUMBER"
 After the PR is created, enable auto-merge on it with **squash** merge. Extract the PR number from the `commit-push` output (look for `PR_NUMBER=<number>` printed as structured output), then enable auto-merge:
 
 ```bash
-gh pr merge "$PR_NUMBER" --auto --squash
+# Include --repo so the command works from a worktree or any directory.
+gh pr merge "$PR_NUMBER" --auto --squash --repo "$GH_REPO"
 echo "Auto-merge: ENABLED (squash)"
 
 # Verify auto-merge was enabled successfully
