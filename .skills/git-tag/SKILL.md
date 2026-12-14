@@ -182,11 +182,13 @@ fi
 Find the closest prior tag to use as the delta baseline:
 
 ```bash
-# Try to find previous tag in same minor version series
-# Note: sort -V requires GNU sort; fall back to sort -t. -k1,1n -k2,2n -k3,3n if unavailable
-PREV_TAG=$(git tag -l "${TAG_VERSION%.*}.*" 2>/dev/null | sort -V 2>/dev/null | grep -v "^${TAG_VERSION}$" | tail -1)
-if [ -z "$PREV_TAG" ]; then
-  PREV_TAG=$(git tag -l "${TAG_VERSION%.*}.*" 2>/dev/null | sort -t. -k1,1n -k2,2n -k3,3n 2>/dev/null | grep -v "^${TAG_VERSION}$" | tail -1)
+# Try to find previous tag in same minor version series.
+# Use a portable version-sort that works on both GNU and BSD sort and
+# handles mixed-length version components (e.g. 1.2.10 vs 1.2.9).
+# sort -V is GNU-only and unreliable on BSD/macOS, so do not rely on it.
+TAGS=$(git tag -l "${TAG_VERSION%.*}.*" 2>/dev/null | grep -v "^${TAG_VERSION}$")
+if [ -n "$TAGS" ]; then
+  PREV_TAG=$(echo "$TAGS" | awk -F. '{ printf "%03d.%03d.%03d %s\n", $1, $2, $3, $0 }' | sort | tail -1 | awk '{print $2}')
 fi
 if [ -z "$PREV_TAG" ]; then
   PREV_TAG=$(git describe --tags --abbrev=0 HEAD 2>/dev/null || echo "")
