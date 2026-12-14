@@ -2,7 +2,7 @@
 name: Feature Request
 about: Suggest a new feature or enhancement
 title: "feat: "
-labels: "enhancement"
+labels: "feature"
 ---
 
 ## Summary
