@@ -143,7 +143,7 @@ Inspect the labels for a categorization tag. Priority order:
 4. `docs` — documentation changes
 5. `test` — test coverage improvements
 
-If no categorization label is found, **default to `bug`**.
+If no categorization label is found, **default to `feature`** — this matches create-issue's default-to-feature rule (Step 2), so the two skills categorize consistently. Only use `bug` when the issue clearly describes a defect.
 
 **Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to categorize instead of reasoning it out manually. Pass the issue details as state.
 
