@@ -363,7 +363,7 @@ rm -f "$BODY_FILE"
 
 #### For **fix** issues — quick root-ause hunt:
 
-1. **Search for relevant code** — Use `searchFiles` to find files, functions, or patterns related to the bug.
+1. **Search for relevant code** — Use the harness code-search tool (`code` with `action: "search"`, or `discovery` with `grep`/`glob` for literal matches) to find files, functions, or patterns related to the bug. Do not use `searchFiles` — that tool does not exist in this harness.
 2. **Read the most relevant file** — Open one or two key files. Look for the code that handles the reported scenario.
 3. **Note what you find** — File paths, line numbers, function names, the likely culprit. Keep it brief. Explicitly reference `#<ISSUE_NUMBER>` when documenting findings.
 
