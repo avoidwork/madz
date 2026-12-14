@@ -278,7 +278,13 @@ describe("tools - git actions (real repo)", () => {
 
 	it("worktree list is porcelain and handles spaces", async () => {
 		const wtPath = path.join(os.tmpdir(), `madz wt ${Date.now()}`);
-		const add = await g({ action: "worktree", sub: "add", path: wtPath, branch: "wt-branch", ref: "main" });
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "wt-branch",
+			ref: "main",
+		});
 		assert.equal(add.ok, true, add.error);
 		const list = await g({ action: "worktree", sub: "list" });
 		const wt = list.worktrees.find((w) => w.branch === "wt-branch");
@@ -297,7 +303,13 @@ describe("tools - git actions (real repo)", () => {
 	it("worktree add scopes the git tool cwd and remove restores it", async () => {
 		setProjectCwd(dir);
 		const wtPath = path.join(os.tmpdir(), `madz wtcwd ${Date.now()}`);
-		const add = await g({ action: "worktree", sub: "add", path: wtPath, branch: "wtcwd-branch", ref: "main" });
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "wtcwd-branch",
+			ref: "main",
+		});
 		assert.equal(add.ok, true, add.error);
 		assert.equal(getWorktreeCwd(), path.resolve(dir, wtPath));
 		const rm = await g({ action: "worktree", sub: "remove", path: wtPath });
@@ -328,7 +340,13 @@ describe("tools - git actions (real repo)", () => {
 
 	it("checkout and branch delete recover from a stale worktree", async () => {
 		const wtPath = path.join(os.tmpdir(), `madz stale ${Date.now()}`);
-		const add = await g({ action: "worktree", sub: "add", path: wtPath, branch: "stale-branch", ref: "main" });
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "stale-branch",
+			ref: "main",
+		});
 		assert.equal(add.ok, true, add.error);
 		// Simulate a stale worktree: the directory is removed but git metadata remains.
 		fs.rmSync(wtPath, { recursive: true, force: true });
