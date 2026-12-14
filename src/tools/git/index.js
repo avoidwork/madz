@@ -996,6 +996,7 @@ const handlers = {
 		switch (sub) {
 			case "add": {
 				if (!input.path) return { ok: false, error: "worktree add requires a path" };
+				if (!input.branch) return { ok: false, error: "worktree add requires a branch" };
 				if (!input.ref) return { ok: false, error: "worktree add requires a ref" };
 				// Reject paths that would create a nested worktree inside the repo.
 				const rootRes = await runGit(["rev-parse", "--show-toplevel"], cwd);
@@ -1652,5 +1653,18 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 		checkOnly: bool("apply --check (verify without applying)"),
 		reverse: bool("apply -R"),
 		depth: z.number().int().positive().optional().describe("clone --depth"),
+	}).superRefine((val, ctx) => {
+		// worktree add requires path, branch, and ref.
+		if (val.action === "worktree" && val.sub === "add") {
+			for (const field of ["path", "branch", "ref"]) {
+				if (!val[field]) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: [field],
+						message: `worktree add requires a ${field}`,
+					});
+				}
+			}
+		}
 	}),
 });
