@@ -362,6 +362,29 @@ fi
 
 ### 8.3 Create the PR
 
+**Parameterize the PR target.** Do not hardcode the base branch, assignee, or label. Derive the base branch from the repo default, allow the assignee to be overridden, and map the commit type to the full label set:
+
+```bash
+# Base branch: derive from the repo default, not a hardcoded 'main'.
+BASE_BRANCH="${BASE_BRANCH:-$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')}"
+if [ -z "$BASE_BRANCH" ]; then
+  BASE_BRANCH="main"
+fi
+
+# Assignee: allow override; default to the repo owner.
+PR_ASSIGNEE="${PR_ASSIGNEE:-$GH_OWNER}"
+
+# Label: map the commit type to the full valid label set.
+case "$COMMIT_TYPE" in
+  fix)   PR_LABEL="bug" ;;
+  feat)  PR_LABEL="feature" ;;
+  docs)  PR_LABEL="docs" ;;
+  chore) PR_LABEL="chore" ;;
+  test)  PR_LABEL="test" ;;
+  *)     PR_LABEL="feature" ;;
+esac
+```
+
 **If `TEMPLATE_FILE` was found in Step 8.2:** Use the filled-in body from the temp file (Rule 5.4 compliance). Fill in every section from the template — do not leave any blank. If a section is not applicable, write `N/A`.
 
 ```bash
@@ -370,8 +393,9 @@ fi
 gh pr create \
   --title "<synthesized-title>" \
   --body-file "$BODY_FILE" \
-  --base main \
-  --assignee "$GH_OWNER" \
+  --base "$BASE_BRANCH" \
+  --assignee "$PR_ASSIGNEE" \
+  --label "$PR_LABEL" \
   --repo "$GH_REPO"
 ```
 
@@ -381,8 +405,9 @@ If `gh pr create` does not support `--body-file` in your version, use stdin:
 gh pr create \
   --title "<synthesized-title>" \
   --body "@-" \
-  --base main \
-  --assignee "$GH_OWNER" \
+  --base "$BASE_BRANCH" \
+  --assignee "$PR_ASSIGNEE" \
+  --label "$PR_LABEL" \
   --repo "$GH_REPO" < "$BODY_FILE"
 ```
 
@@ -392,15 +417,13 @@ gh pr create \
 gh pr create \
   --title "<synthesized-title>" \
   --body-file "$BODY_FILE" \
-  --base main \
-  --assignee "$GH_OWNER" \
+  --base "$BASE_BRANCH" \
+  --assignee "$PR_ASSIGNEE" \
+  --label "$PR_LABEL" \
   --repo "$GH_REPO"
 ```
 
-**Label selection:** Infer from the commit type determined in Step 5.1:
-- If the subject starts with or implies a bug fix → add `--label "bug"`
-- Otherwise → add `--label "feature"`
-- If multiple types are present, use `"bug"` only if any commit is a fix; otherwise `"feature"`
+**Label selection:** The `PR_LABEL` above maps the commit type (from Step 5.1) to the full valid label set (`bug`, `feature`, `docs`, `chore`, `test`). If multiple types are present, use the highest-priority one: `bug` > `feature` > `docs` > `chore` > `test`.
 
 **After creating the PR, print the structured output:**
 
