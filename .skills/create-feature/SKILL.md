@@ -45,7 +45,7 @@ echo "USE_OPENSPEC=$USE_OPENSPEC"
 ```
 
 - **`USE_OPENSPEC=true`:** run every step as written.
-- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not.
+- **`USE_OPENSPEC=false`:** skip Step 4, Step 5, Step 6, the `openspec-apply-change` portion of Step 7, and the archive portion of Step 10. Implement the detailed goals from Step 1 directly, and run the other steps as written. Step 6.5 takes its source files from the Step 1 goals instead of `tasks.md`. Step 9 audits against the Step 1 goals only. Step 7.5 and the `commit-push` in Step 10 create the PR when none exists yet, since Step 6 did not. Because Step 6 is skipped, `${SESSION_ID}-pr-number.txt` is never written in this path — read `PR_NUMBER` from the conversation context (the commit-push output) instead of the file (see Step 12).
 
 ## Input Parsing
 
@@ -716,7 +716,15 @@ echo "PR_NUMBER=$PR_NUMBER (verified after update-pr)"
 Post the final audit results from Step 9 as a comment on the PR:
 
 ```bash
-PR_NUMBER=$(cat "${WORKTREE_PATH}/${SESSION_ID}-pr-number.txt")
+# PR_NUMBER is read from the conversation context (the commit-push output),
+# not from a file. In the non-OpenSpec path Step 6 is skipped, so
+# ${SESSION_ID}-pr-number.txt is never written — do not rely on it.
+# Substitute the actual number read from the conversation here.
+PR_NUMBER="<PR_NUMBER_VALUE>"
+if [ -z "$PR_NUMBER" ]; then
+  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
+  exit 1
+fi
 gh pr comment "$PR_NUMBER" --body "$(cat "${WORKTREE_PATH}/${SESSION_ID}-audit-results.md")" --repo "$GH_REPO"
 ```
 
