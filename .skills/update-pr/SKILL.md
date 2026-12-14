@@ -60,10 +60,10 @@ Update an existing pull request's title and description following project conven
 
 2. **Scan Project Rules**
 
-   Scan the project root and any specified paths for a `.agent` rules file and read its contents:
+   Scan the project root and any specified paths for an `AGENTS.md` rules file (or `README.md`) and read its contents. Do not scan for a `.agent` file — this project uses `AGENTS.md`:
 
    ```
-   # Scan the project root for AGENTS.md or similar rules file
+   # Scan the project root for AGENTS.md (or README.md) rules file
    ```
 
    Extract:
