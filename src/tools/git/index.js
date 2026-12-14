@@ -1050,11 +1050,11 @@ const handlers = {
 							hint: `Worktree at '${input.path}' contains modified or untracked files. Pass force: true to remove it with --force.`,
 						};
 					}
+					setWorktreeCwd("");
+					return fail(res, cwd);
+				}
 				setWorktreeCwd("");
-				return fail(res, cwd);
-			}
-			setWorktreeCwd("");
-			return { ok: true, path: input.path, removed: true };
+				return { ok: true, path: input.path, removed: true };
 			}
 			case "list":
 				return run(["worktree", "list", "--porcelain"], cwd, (res) => ({
