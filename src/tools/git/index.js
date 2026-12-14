@@ -1523,7 +1523,7 @@ export async function gitImpl(input = {}, options = {}) {
 	const invalid = validateInput(input);
 	if (invalid) return { ok: false, error: invalid, kind: "invalid-input" };
 
-	const cwd = options.cwd || getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
+	const cwd = input.cwd || options.cwd || getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 	return handlers[action](input, cwd);
 }
 
@@ -1557,6 +1557,7 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 		"Values beginning with '-' or '+' are rejected. Uses execFile('git', [args]) — never sh -c.",
 	schema: z.object({
 		action: z.enum(VALID_ACTIONS).describe(`Action to perform (${VALID_ACTIONS.join(", ")})`),
+		cwd: str("Working directory to run git commands in (overrides worktree/project cwd resolution)"),
 		path: str("Single path (status/diff/log/add/rm/mv/restore/blame/show/ls-files/worktree)"),
 		paths: z.array(z.string()).optional().describe("Multiple paths for path-aware actions"),
 		to: str("Destination for mv or worktree move"),

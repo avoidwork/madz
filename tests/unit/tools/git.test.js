@@ -148,6 +148,17 @@ describe("tools - git cwd resolution", () => {
 		}
 	});
 
+	it("explicit input.cwd overrides the project cwd", async () => {
+		setProjectCwd(path.join(process.cwd(), "tmp", "nonexistent-project"));
+		try {
+			const result = await gitImpl({ action: "status", cwd: process.cwd() });
+			assert.strictEqual(result.ok, true);
+			assert.ok(result.branch);
+		} finally {
+			setProjectCwd("");
+		}
+	});
+
 	it("falls back to config.cwd when no project is active", async () => {
 		setProjectCwd("");
 		const result = await gitImpl({ action: "status" }, {});
