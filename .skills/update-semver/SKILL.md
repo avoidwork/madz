@@ -81,17 +81,24 @@ SESSION_ID=$(head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n' || e
 echo "SESSION_ID=$SESSION_ID"
 ```
 
-**Create the isolated worktree from `main`:**
+**Create the isolated worktree with the release branch in one call:**
 
-**Create the worktree through the `git` tool's `worktree` action** — `git` tool with `action: "worktree"`, `sub: "add"`, `path: "$WORKTREE_PATH"`, `branch: "main"`, `detach: true`. Do **NOT** run `git worktree add` through the `process` tool: the `git` tool is what sets the worktree-scoped cwd, and bypassing it via `process` leaves the cwd pointing at the main repo, so every subsequent path resolves wrong.
+**Create the worktree through the `git` tool's `worktree` action** — `git` tool with `action: "worktree"`, `sub: "add"`, `path: "$WORKTREE_PATH"`, `branch: "$BRANCH"`, `ref: "main"`. Do **NOT** run `git worktree add` through the `process` tool: the `git` tool is what sets the worktree-scoped cwd, and bypassing it via `process` leaves the cwd pointing at the main repo, so every subsequent path resolves wrong.
 
 ```bash
 WORKTREE_PATH="${WORKTREES_DIR}/${SESSION_ID}"
+
+# Deterministic release branch for this release. This gives the PR a clear home.
+TIMESTAMP=$(date -u +"%Y-%m-%dT%H-%M-%SZ")
+BRANCH="chore/update-semver-${TIMESTAMP}"
+echo "Branch: $BRANCH"
 
 # Record the original directory so we can return for cleanup
 ORIGINAL_DIR=$(pwd)
 echo "WORKTREE_PATH=$WORKTREE_PATH"
 ```
+
+The timestamp uses ISO 8601 format in UTC. Colons are replaced with dashes (`%H-%M-%S` instead of `%H:%M:%S`) to ensure filesystem compatibility.
 
 Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
 
@@ -105,6 +112,9 @@ if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
   exit 1
 fi
 echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
+
+# Verify the release branch was created in the worktree.
+git -C "$WORKTREE_PATH" branch --show-current
 ```
 
 **All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Scope every command explicitly:
@@ -113,19 +123,6 @@ echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
 - openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
 **Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. **Remove the worktree through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd. Return to `$ORIGINAL_DIR`.
-
-## Step 1.5: Create a Release Branch
-
-Create a deterministic branch for this release inside the worktree. This gives the PR a clear home.
-
-```bash
-TIMESTAMP=$(date -u +"%Y-%m-%dT%H-%M-%SZ")
-BRANCH="chore/update-semver-${TIMESTAMP}"
-git -C "$WORKTREE_PATH" checkout -b "$BRANCH"
-echo "Branch: $BRANCH"
-```
-
-The timestamp uses ISO 8601 format in UTC. Colons are replaced with dashes (`%H-%M-%S` instead of `%H:%M:%S`) to ensure filesystem compatibility.
 
 ## Step 2: Read the Current Version
 
@@ -419,6 +416,6 @@ The world gets a new version.
 - **Cleanup is the agent's responsibility.** When the task completes, or when cleaning up after a failure or interruption, remove the worktree as described in Step 1. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `force: true`), never via `rm -rf` through the `process` tool.
 - **Session IDs prevent collisions.** When running multiple instances (e.g., subagents), always use a unique `SESSION_ID` to avoid worktree path collisions.
 - **`commit-push` is delegated, not inline.** Step 8 invokes `commit-push` as a chain instruction — do not perform git operations inline at that step.
-- **Never commit directly to `main`.** The release branch is created inside the worktree in Step 1.5; `main` is never modified directly.
+- **Never commit directly to `main`.** The release branch is created with the worktree in Step 1; `main` is never modified directly.
 
 ---
