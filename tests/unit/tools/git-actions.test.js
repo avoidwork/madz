@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { git, gitImpl } from "../../../src/tools/git/index.js";
-import { getWorktreeCwd, setProjectCwd } from "../../../src/workspace/project.js";
+import { getWorktreeCwd, setProjectCwd, setWorktreeCwd } from "../../../src/workspace/project.js";
 
 let dir;
 let remoteDir;
@@ -461,6 +461,103 @@ describe("tools - git actions (real repo)", () => {
 			{ action: "reset", mode: "hard", force: true },
 		]) {
 			assert.ok(git.schema.safeParse(input).success, JSON.stringify(input));
+		}
+	});
+
+	// --- Worktree invariant guard tests ---
+
+	it("worktree guard refuses write when cwd points at main repo", async () => {
+		setProjectCwd(dir);
+		const wtPath = path.join(os.tmpdir(), `madz guard-${Date.now()}`);
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "guard-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		try {
+			// Attempt a write with explicit cwd pointing at the main repo.
+			const r = await gitImpl({ action: "add", paths: ["x.txt"] }, { cwd: dir });
+			assert.equal(r.ok, false);
+			assert.equal(r.kind, "worktree-guard");
+			assert.ok(r.error.includes("Worktree guard"));
+		} finally {
+			await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+		}
+	});
+
+	it("worktree guard clears stale worktree cwd and re-resolves", async () => {
+		setProjectCwd(dir);
+		const wtPath = path.join(os.tmpdir(), `madz stale-guard-${Date.now()}`);
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "stale-guard-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// Remove the worktree directory externally to simulate staleness.
+		fs.rmSync(wtPath, { recursive: true, force: true });
+		try {
+			// The guard should clear the stale cwd and re-resolve to the project cwd.
+			// The write should succeed from the main repo (since the worktree is gone).
+			write("y.txt", "y\n");
+			const r = await gitImpl({ action: "add", paths: ["y.txt"] }, {});
+			assert.equal(r.ok, true, r.error);
+			// Verify the worktree cwd was cleared.
+			assert.equal(getWorktreeCwd(), "");
+		} finally {
+			setWorktreeCwd("");
+			// Prune the stale worktree metadata.
+			await g({ action: "worktree", sub: "prune" });
+		}
+	});
+
+	it("worktree guard does not block read-only actions", async () => {
+		setProjectCwd(dir);
+		const wtPath = path.join(os.tmpdir(), `madz readonly-${Date.now()}`);
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "readonly-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		try {
+			// Read-only actions should succeed even with worktree cwd active.
+			const r = await gitImpl({ action: "status" }, {});
+			assert.equal(r.ok, true, r.error);
+		} finally {
+			await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+		}
+	});
+
+	it("worktree remove detects core.bare corruption", async () => {
+		setProjectCwd(dir);
+		const wtPath = path.join(os.tmpdir(), `madz bare-check-${Date.now()}`);
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "bare-check-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// Simulate corruption: set core.bare = true in the main repo.
+		sh("config", "core.bare", "true");
+		try {
+			const rm = await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+			assert.equal(rm.ok, false);
+			assert.equal(rm.kind, "integrity-check");
+			assert.ok(rm.error.includes("core.bare"));
+			assert.ok(rm.hint.includes("core.bare false"));
+		} finally {
+			// Restore config.
+			sh("config", "--unset", "core.bare");
 		}
 	});
 });

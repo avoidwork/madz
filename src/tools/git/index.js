@@ -66,6 +66,34 @@ const REV_PARSE_FLAGS = [
 	"--verify",
 ];
 
+/** Actions that mutate repository state. The worktree invariant guard applies only to these.
+ *  Note: "worktree" is excluded because worktree add/remove legitimately operate
+ *  from the main repo to manage worktree lifecycle. */
+const WRITE_ACTIONS = new Set([
+	"add",
+	"commit",
+	"push",
+	"pull",
+	"checkout",
+	"switch",
+	"merge",
+	"rebase",
+	"stash",
+	"restore",
+	"reset",
+	"rm",
+	"mv",
+	"clean",
+	"apply",
+	"cherry-pick",
+	"revert",
+	"branch",
+	"tag",
+	"clone",
+	"init",
+	"submodule",
+]);
+
 /** Branch names that need `allowProtected: true` for destructive operations. */
 const PROTECTED_BRANCHES = /^(main|master|trunk|develop|production)$/;
 
@@ -1043,6 +1071,16 @@ const handlers = {
 					return fail(res, cwd);
 				}
 				setWorktreeCwd("");
+				// Post-removal integrity check: detect core.bare corruption.
+				const bareCheck = await runGit(["config", "--local", "core.bare"], cwd);
+				if (bareCheck.code === 0 && bareCheck.stdout.trim() === "true") {
+					return {
+						ok: false,
+						error: `Worktree removed, but the main repo's core.bare is set to 'true'. This corrupts the main checkout.`,
+						hint: `Run: git config --local core.bare false`,
+						kind: "integrity-check",
+					};
+				}
 				return { ok: true, path: input.path, removed: true };
 			}
 			case "list":
@@ -1516,8 +1554,41 @@ export async function gitImpl(input = {}, options = {}) {
 	const invalid = validateInput(input);
 	if (invalid) return { ok: false, error: invalid, kind: "invalid-input" };
 
-	const cwd =
+	let cwd =
 		input.cwd || options.cwd || getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
+
+	// --- Worktree invariant guard ---
+	// When a worktree-scoped cwd is active, write actions must resolve to the
+	// worktree root. If they resolve elsewhere (e.g. the main repo), refuse.
+	if (WRITE_ACTIONS.has(action)) {
+		const wtCwd = getWorktreeCwd();
+		if (wtCwd) {
+			// 1. Validate the worktree directory still exists.
+			if (!fs.existsSync(wtCwd)) {
+				// Stale worktree: clear it and re-resolve cwd without it.
+				setWorktreeCwd("");
+				// Re-resolve cwd now that the stale worktree cwd is cleared.
+				const newCwd = input.cwd || options.cwd || getProjectCwd() || config.cwd || process.cwd();
+				// Update the local cwd variable for the handler dispatch.
+				cwd = newCwd;
+			} else {
+				// 2. Compare the resolved cwd's repo root against the worktree root.
+				const resolved = await runGit(["rev-parse", "--show-toplevel"], cwd);
+				if (resolved.code === 0) {
+					const resolvedRoot = resolved.stdout.trim();
+					const expectedRoot = path.resolve(wtCwd);
+					if (resolvedRoot !== expectedRoot) {
+						return {
+							ok: false,
+							error: `Worktree guard: write action '${action}' resolved to '${resolvedRoot}' but the active worktree is at '${expectedRoot}'. Refusing to write to the wrong repository.`,
+							kind: "worktree-guard",
+						};
+					}
+				}
+			}
+		}
+	}
+
 	return handlers[action](input, cwd);
 }
 
