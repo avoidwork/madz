@@ -13,10 +13,10 @@ metadata:
 
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches a worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
 > - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
-> - For all other git commands, use `git -C "$WORKTREE_PATH" <command>` (this does NOT apply to `worktree add`/`remove`, which are handled by the `git` tool as above).
+> - **All git operations in the worktree MUST go through the `git` tool** (e.g. `git` tool with `action: "add"`, `action: "commit"`, `action: "push"`, `action: "status"`, `action: "rev-parse"`, `action: "branch"`, `action: "log"`). The git tool resolves the worktree-scoped cwd automatically via `getWorktreeCwd()`. Do NOT use raw shell `git -C "$WORKTREE_PATH"` commands — they bypass the tool's invariant guard and the worktree-scoped cwd resolution.
 > - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
-> - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
-> - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after a worktree is created. All worktree work happens in the worktree only.
+> - Before any git/openspec/npm command, confirm the target via the git tool: `rev-parse` with `flag: "--show-toplevel"` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
+> - **Never** run git write operations against the main repo (`$PROJECT_ROOT`) after a worktree is created. All worktree work happens in the worktree only. The git tool's invariant guard enforces this: writes that resolve outside the active worktree are refused.
 
 An autonomous issue scanner and fixer. Finds approved, unassigned issues and processes them through the `fix-issue` pipeline. Worktree isolation is handled internally by `create-feature`.
 
@@ -24,11 +24,10 @@ An autonomous issue scanner and fixer. Finds approved, unassigned issues and pro
 
 ### 1. Determine Repository
 
-Capture the project root and extract the repo from the git remote — never hardcode paths:
+Capture the project root and extract the repo from the git remote — never hardcode paths. Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"` to capture `PROJECT_ROOT`, and `action: "remote"`, `sub: "get-url"`, `remote: "origin"` to capture `GIT_REMOTE` (the result's `url` field):
 
 ```bash
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# PROJECT_ROOT and GIT_REMOTE are captured from the git tool results.
 if [ -z "$GIT_REMOTE" ]; then
   echo "ERROR: No git remote 'origin' found. Can't determine repository."
   exit 1
@@ -110,11 +109,10 @@ For each issue (in order):
 
    **This must run in the main repository checkout, not in a worktree.** The `fix-issue` → `create-feature` pipeline creates and cleans up isolated worktrees internally; those are throwaway checkouts for a single feature and must never be the target of this step. Run the commands from the primary project root (the main repo checkout, e.g. the directory `git rev-parse --show-toplevel` returns when no worktree is active), not from inside any worktree. Switching branches or pulling inside a worktree would corrupt the worktree's own branch state and does nothing to refresh the main checkout that the next run builds on.
 
-   ```bash
-   # Run from the main repository checkout, NOT from a worktree
-   git checkout main
-   git pull origin main
-   ```
+   Invoke the `git` tool from the main repository checkout (NOT from a worktree):
+   - `action: "checkout"`, `branch: "main"` to switch to main.
+   - `action: "pull"`, `remote: "origin"`, `branch: "main"` to pull the merged PR.
+   The git tool resolves the working directory automatically; do not use raw shell `git checkout`/`git pull`.
 
    If the PR was not merged (audit did not pass, auto-merge not enabled, or the PR is still open), skip this step — the next issue can still proceed, but note the stale base in the report.
 
@@ -141,7 +139,7 @@ The orchestrator inspects the actual state on disk and on GitHub to determine th
 
 ```bash
 # Derive the worktrees directory and the session worktree path from the repo root.
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
+# PROJECT_ROOT is captured from the git tool's rev-parse --show-toplevel result.
 WORKTREES_DIR="$(dirname "$PROJECT_ROOT")/$(basename "$PROJECT_ROOT").worktrees"
 
 # Find the most recent session worktree (if any).

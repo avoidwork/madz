@@ -634,6 +634,7 @@ const handlers = {
 		else if (input.full) args.push("--pretty=format:%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1e");
 		else args.push("--oneline");
 		if (input.limit) args.push("-n", String(input.limit));
+		if (input.reverse) args.push("--reverse");
 		if (input.author) args.push(`--author=${input.author}`);
 		if (input.since) args.push(`--since=${input.since}`);
 		if (input.until) args.push(`--until=${input.until}`);
@@ -858,6 +859,7 @@ const handlers = {
 		else {
 			args.push(input.remote || "origin");
 			if (input.branch) args.push(input.branch);
+			else if (input.refs) args.push(...input.refs);
 		}
 		return run(
 			args,
@@ -866,6 +868,7 @@ const handlers = {
 				ok: true,
 				remote: input.remote || "origin",
 				branch: input.branch || null,
+				refs: input.refs || null,
 				output: `${res.stdout}${res.stderr}`.trim(),
 			}),
 			{ timeout: NETWORK_TIMEOUT_MS },
@@ -1179,10 +1182,22 @@ const handlers = {
 					},
 				);
 			}
+			case "show": {
+				const remote = input.remote || "origin";
+				return run(
+					["remote", "show", remote],
+					cwd,
+					(res) => {
+						const head = res.stdout.match(/HEAD branch:\s*(\S+)/)?.[1] || null;
+						return { ok: true, remote, head, output: res.stdout.trim() };
+					},
+					{ timeout: NETWORK_TIMEOUT_MS },
+				);
+			}
 			default:
 				return {
 					ok: false,
-					error: `Unknown remote subcommand: '${sub}'. Valid: get-url, list, add, set-url, remove, rename, prune`,
+					error: `Unknown remote subcommand: '${sub}'. Valid: get-url, list, add, set-url, remove, rename, prune, show`,
 				};
 		}
 	},
@@ -1609,7 +1624,7 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 		"Git tool. Actions: status, diff, log, branch, add, commit, push, pull, checkout, switch, merge, rebase, stash, show, tag, worktree, remote, rev-parse, ls-remote, fetch, describe, restore, reset, blame, cherry-pick, revert, rm, mv, clean, merge-base, ls-files, check-ignore, config, apply, clone, init, submodule. " +
 		"status returns per-file index/worktree codes plus staged/unstaged/untracked/conflicted flags. " +
 		"diff supports cached/nameOnly/stat/patch/numstat, unified context, ignoreWhitespace, ref ranges ('a..b' or 'a b') and path filters; untracked files appear in status, not diff. " +
-		"log supports limit with ref/range, author/since/until/grep, path history, subject and full formats. " +
+		"log supports limit with ref/range, author/since/until/grep, path history, subject and full formats, and reverse ordering. " +
 		"commit supports all/amend/allowEmpty/noVerify/signoff. add supports paths/all/update. " +
 		"push supports setUpstream/forceWithLease/tags/delete; force, forceWithLease and delete on main/master/trunk/develop/production require allowProtected. " +
 		"pull supports rebase/ffOnly/prune/all; fetch supports prune/tags/all. " +
@@ -1618,7 +1633,7 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 		"restore unstages (staged) or discards (worktree) paths, optionally from ref; reset mode soft/mixed/hard (hard requires force) or unstages paths; clean is a dry run unless force. " +
 		"branch supports list (all/remotes/merged/current), create, delete (-d, or -D with force), and rename (name = new name). " +
 		"show supports stat/nameOnly and file (show path at ref). tag supports lightweight/force/delete/sortVersion. " +
-		"worktree sub: add/remove/list/prune/lock/unlock/move. remote sub: get-url/list/add/set-url/remove/rename/prune. config sub: get/list/set/unset (execution-capable keys refused). submodule sub: status/update/init/sync. " +
+		"worktree sub: add/remove/list/prune/lock/unlock/move. remote sub: get-url/list/add/set-url/remove/rename/prune/show (show returns the HEAD branch). config sub: get/list/set/unset (execution-capable keys refused). submodule sub: status/update/init/sync. " +
 		"Values beginning with '-' or '+' are rejected. Uses execFile('git', [args]) — never sh -c.",
 	schema: z
 		.object({
@@ -1628,6 +1643,7 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 			),
 			path: str("Single path (status/diff/log/add/rm/mv/restore/blame/show/ls-files/worktree)"),
 			paths: z.array(z.string()).optional().describe("Multiple paths for path-aware actions"),
+			refs: z.array(z.string()).optional().describe("Multiple refs for fetch"),
 			to: str("Destination for mv or worktree move"),
 			message: str("Commit/tag/merge/stash message, or worktree lock reason"),
 			branch: str(
@@ -1655,6 +1671,7 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 			numstat: bool("Show numstat (default for diff)"),
 			subject: bool("List commit subjects only (log --pretty=format:%s)"),
 			full: bool("log: include author, email, date as structured fields"),
+			reverse: bool("log: reverse commit order (--reverse)"),
 			pattern: str("Pattern for tag list (-l)"),
 			tags: bool("ls-remote --tags, push --tags, fetch --tags"),
 			heads: bool("ls-remote --heads"),

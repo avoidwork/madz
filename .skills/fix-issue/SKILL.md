@@ -40,11 +40,11 @@ echo "ISSUE_NUM=$ISSUE_NUM"
 
 ### Step 2: Fetch Issue Details
 
-Determine the target repository dynamically from the git remote. Never hardcode a repo name:
+Determine the target repository dynamically from the git remote. Never hardcode a repo name. Invoke the `git` tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"`. The result's `url` field is `GIT_REMOTE`; if `ok` is false, no git remote 'origin' was found — report the error and stop.
 
 ```bash
-# Extract owner/repo from git remote URL — handles both HTTPS and SSH
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# GIT_REMOTE is captured from the git tool's remote get-url result (the `url` field).
+# Extract owner/repo from the remote URL — handles both HTTPS and SSH.
 if [ -z "$GIT_REMOTE" ]; then
   echo "ERROR: No git remote 'origin' found. Can't determine repository."
   exit 1

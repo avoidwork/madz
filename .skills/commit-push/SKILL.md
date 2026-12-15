@@ -1,6 +1,6 @@
 ---
 name: commit-push
-description: Automates the complete git workflow: scans project rules for conventions, stages all changes, commits, pushes to the remote, and opens a Pull Request. Ensures strict compliance with documentation rules, including rule 5.4.
+description: "Automates the complete git workflow: scans project rules for conventions, stages all changes, commits, pushes to the remote, and opens a Pull Request. Ensures strict compliance with documentation rules, including rule 5.4."
 license: BSD 3-Clause
 compatibility: Requires git CLI configured with remote access and PR creation tools (e.g., gh).
 metadata:
@@ -13,7 +13,7 @@ metadata:
 
 You are the final step in the craft. Precision matters. Follow these steps in order.
 
-> **⚠️ NOT WORKTREE-AWARE:** This skill runs bare, unscoped git commands (`git branch --show-current`, `git checkout -b`, `git add`, `git commit`, `git push`) that resolve against the current repository. It is **only safe when run against the main repo**. Never chain it from a worktree context — doing so corrupts the main repo (orphan branch with an "initial" root commit at HEAD, bare state in `.git/config`). Worktree-aware skills (e.g., `create-feature`) must perform git operations inline, scoped to the worktree path with `git -C "$WORKTREE_PATH"`.
+> **⚠️ NOT WORKTREE-AWARE:** This skill runs bare, unscoped git commands that resolve against the current repository. It is **only safe when run against the main repo**. Never chain it from a worktree context — doing so corrupts the main repo (orphan branch with an "initial" root commit at HEAD, bare state in `.git/config`). Worktree-aware skills (e.g., `create-feature`) must perform all git operations through the `git` tool, which resolves the worktree-scoped cwd automatically via `getWorktreeCwd()` and enforces the invariant guard (writes that resolve outside the active worktree are refused).
 
 ## 0.5: Capture Issue ID
 
@@ -45,26 +45,27 @@ Before touching a single file, scan the project root and any specified paths for
 
 Before doing anything else, verify git is not in a detached HEAD state:
 
-```bash
-git branch --show-current
-```
+**Check current branch** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true`.
 
-If the output is empty (detached HEAD), create a branch from the current commit. Use a name that Step 3 will recognize as an existing feature branch, so it does not create a second branch:
+If the result is empty (detached HEAD), create a branch from the current commit. Use a name that Step 3 will recognize as an existing feature branch, so it does not create a second branch:
 
-```bash
-git checkout -b "fix/detached-$(date -u +%s)"
-```
+**Create detached-fix branch** — Invoke the `git` tool with `action: "checkout"`, `create: true`, `branch: "fix/detached-<timestamp>"`.
 
 ## 3. Create & Checkout a Branch
 
 First, determine the repo dynamically (needed for later PR creation):
 
+**Get remote URL** — Invoke the `git` tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"`. Parse the result to extract owner/repo:
+
 ```bash
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# Parse the remote URL from the git tool result to extract owner/repo.
+# SSH format: git@github.com:owner/repo.git
+# HTTPS format: https://github.com/owner/repo.git
+GIT_REMOTE="<result from git tool>"
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
-  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\).git$/\1/')
+  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
 elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
-  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*github\.com[/:]\(.*\).git$/\1/')
+  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*github\.com[/:]\(.*\)\.git$/\1/')
 fi
 
 if [ -z "$GH_REPO" ]; then
@@ -80,28 +81,11 @@ echo "GH_OWNER=$GH_OWNER"
 
 Check if already on a feature branch. If the current branch matches `feat/*`, `fix/*`, `docs/*`, or `chore/*`, skip branch creation and proceed to Step 4:
 
-```bash
-CURRENT_BRANCH=$(git branch --show-current)
-# Also recognize a detached-fix branch created in Step 2, so it is not
-# treated as needing a second branch.
-if echo "$CURRENT_BRANCH" | grep -qE '^(feat|fix|docs|chore)/|^detached-fix-'; then
-  echo "Already on feature branch: $CURRENT_BRANCH. Skipping branch creation."
-else
-  SYNTHESIZE_BRANCH=true
-fi
-```
+**Check current branch** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true`. If the result matches `feat/*`, `fix/*`, `docs/*`, `chore/*`, or `detached-fix-*`, skip branch creation.
 
-If branch creation is needed (`SYNTHESIZE_BRANCH=true`), synthesize the branch name from the **currently staged files** (or unstaged if none are staged yet):
+If branch creation is needed, synthesize the branch name from the **currently staged files** (or unstaged if none are staged yet):
 
-```bash
-# Show staged files
-CHANGED_FILES=$(git diff --cached --name-only 2>/dev/null || true)
-
-# If nothing is staged, show all changes (staged + unstaged)
-if [ -z "$CHANGED_FILES" ]; then
-  CHANGED_FILES=$(git diff --name-only 2>/dev/null || true)
-fi
-```
+**Get changed files** — Invoke the `git` tool with `action: "diff"`, `cached: true`, `nameOnly: true`. If nothing is staged, invoke with `action: "diff"`, `nameOnly: true` instead.
 
 **Branch name strategy** (in priority order):
 
@@ -131,31 +115,19 @@ if [ -n "$CHANGED_FILES" ]; then
     SLUG="changes"
   fi
 fi
-
-git checkout -b "${COMMIT_TYPE}/${SLUG}"
-echo "BRANCH_NAME=${COMMIT_TYPE}/${SLUG}"
 ```
+
+**Create branch** — Invoke the `git` tool with `action: "checkout"`, `create: true`, `branch: "${COMMIT_TYPE}/${SLUG}"`.
 
 ## 4. Stage Everything
 
-Stage the intended changes. Do **not** use `git add -A` unconditionally — AGENTS.md §6.2 warns that `git add -A` stages the entire working tree and sweeps untracked files into the commit. Stage the changed files explicitly (or the paths relevant to this change), then verify with `git status`:
+Stage the intended changes. Do **not** use `all: true` unconditionally — AGENTS.md §6.2 warns that staging the entire working tree sweeps untracked files into the commit. Stage the changed files explicitly (or the paths relevant to this change), then verify:
 
-```bash
-# Stage the intended changes explicitly, not the whole tree.
-# git add -A would sweep untracked files into the commit (AGENTS.md §6.2).
-git add -u
-git add <changed-file-paths>
-```
+**Stage changes** — Invoke the `git` tool with `action: "add"`, `paths: ["<changed-file-paths>"]`. For tracked files that were modified, also invoke with `action: "add"`, `update: true`.
 
-Check the status to ensure nothing unexpected is included:
+**Verify status** — Invoke the `git` tool with `action: "status"`. If there are untracked files that shouldn't be committed, exclude them via `.gitignore` and log a warning before proceeding.
 
-```bash
-git status
-```
-
-If there are untracked files that shouldn't be committed, exclude them via `.gitignore` and log a warning before proceeding.
-
-**Check for no changes:** If `git status --porcelain` returns nothing after staging, there are no changes to commit. Report this and stop — do not create an empty commit.
+**Check for no changes:** If the status result shows no changes after staging, there are no changes to commit. Report this and stop — do not create an empty commit.
 
 ## 5. Commit
 
@@ -195,46 +167,17 @@ Interpret the returned label directly. Fall back to the rules above if no decisi
 
 Keep the subject line under 72 characters. Summarize the change in imperative mood.
 
-```bash
-# Determine whether to skip the pre-commit hook:
-# - NO_VERIFY=true was passed by the invoking skill, OR
-# - the change is docs-only (commit type is docs: or all changed files are docs)
-# Use the $COMMIT_TYPE variable and a synthesized $COMMIT_SUBJECT — do not
-# substitute literal "<type>: <subject>" tokens.
-COMMIT_SUBJECT="<synthesized subject>"
-if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
-  git commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
-else
-  git commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
-fi
-```
+**Commit** — Invoke the `git` tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
 
-Example:
-```bash
-git commit -m "docs: correct branch naming in AGENTS.md"
-```
+Example: Invoke the `git` tool with `action: "commit"`, `message: "docs: correct branch naming in AGENTS.md"`.
 
-If the changes span multiple categories, choose the most impactful one and add a body line for additional clarity:
-
-```bash
-if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
-  git commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}
-
-Additional context if needed."
-else
-  git commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}
-
-Additional context if needed."
-fi
-```
+If the changes span multiple categories, choose the most impactful one and add a body line for additional clarity in the message.
 
 ## 6. Push
 
 Push the branch to the remote — this is the point of the skill.
 
-```bash
-git push origin HEAD
-```
+**Push** — Invoke the `git` tool with `action: "push"`, `remote: "origin"`.
 
 **Handle push failures:**
 
@@ -249,8 +192,11 @@ git push origin HEAD
 
 Before creating a new PR, check whether one already exists:
 
+Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true` to get the current branch, then use it as the `--head` value:
+
 ```bash
-EXISTING_PR_URL=$(gh pr list --head "$(git branch --show-current)" --base main --state open --json url --jq '.[0].url' 2>/dev/null || true)
+# CURRENT_BRANCH is captured from the git tool's branch --show-current result.
+EXISTING_PR_URL=$(gh pr list --head "$CURRENT_BRANCH" --base main --state open --json url --jq '.[0].url' 2>/dev/null || true)
 ```
 
 - **If a URL is returned:** Do **not** create a new PR. Extract the PR number and print it as structured output:
@@ -311,14 +257,12 @@ done
 ```bash
 BODY_FILE=$(mktemp)
 
-# Capture the commit subject and changed files for substitution
-COMMIT_SUBJECT=$(git log -1 --oneline | sed 's/^[a-f0-9]* //')
-# Handle root commit (no parent) gracefully
-if git rev-parse HEAD~1 >/dev/null 2>&1; then
-  CHANGED_FILES=$(git diff --name-only HEAD~1 | head -5 | tr '\n' ', ' | sed 's/,$//')
-else
-  CHANGED_FILES=$(git diff --name-only --cached | head -5 | tr '\n' ', ' | sed 's/,$//')
-fi
+# Capture the commit subject and changed files for substitution.
+# COMMIT_SUBJECT is captured from the git tool's log action (action: "log", limit: 1).
+# CHANGED_FILES is captured from the git tool's diff action (action: "diff", nameOnly: true,
+# ref: "HEAD~1") when a parent exists, else (action: "diff", cached: true, nameOnly: true).
+COMMIT_SUBJECT="<captured from git tool log>"
+CHANGED_FILES="<captured from git tool diff>"
 
 # Read the template and populate its real sections. The template does NOT
 # contain literal placeholders like <commit subject> — it has real sections
@@ -349,15 +293,14 @@ sed -e "s|Describe the changes in 1-3 sentences. Use \"N/A\" if not applicable.|
 ```bash
 BODY_FILE=$(mktemp)
 
-# Handle root commit (no parent) gracefully
-if git rev-parse HEAD~1 >/dev/null 2>&1; then
-  CHANGED_FILES=$(git diff --name-only HEAD~1 | head -5 | tr '\n' ', ' | sed 's/,$//')
-else
-  CHANGED_FILES=$(git diff --name-only --cached | head -5 | tr '\n' ', ' | sed 's/,$//')
-fi
+# CHANGED_FILES is captured from the git tool's diff action (action: "diff", nameOnly: true,
+# ref: "HEAD~1") when a parent exists, else (action: "diff", cached: true, nameOnly: true).
+# COMMIT_SUBJECT is captured from the git tool's log action (action: "log", limit: 1).
+CHANGED_FILES="<captured from git tool diff>"
+COMMIT_SUBJECT="<captured from git tool log>"
 
 cat > "$BODY_FILE" << BODYEOF
-**Commit:** \`$(git log -1 --oneline)\`
+**Commit:** \`$COMMIT_SUBJECT\`
 
 **Changed files:** \`$CHANGED_FILES\`
 BODYEOF
@@ -378,7 +321,9 @@ fi
 
 ```bash
 # Base branch: derive from the repo default, not a hardcoded 'main'.
-BASE_BRANCH="${BASE_BRANCH:-$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')}"
+# Invoke the git tool with action: "remote", sub: "show", remote: "origin"; the
+# result's `head` field is the default branch. Fall back to 'main' if unavailable.
+BASE_BRANCH="${BASE_BRANCH:-$DEFAULT_BRANCH}"
 if [ -z "$BASE_BRANCH" ]; then
   BASE_BRANCH="main"
 fi

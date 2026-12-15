@@ -206,7 +206,7 @@ STATE_FILE="${STATE_FILE_PATH:-review-state-${SESSION_ID}.md}"
        ;;
      *)
        # Path mode: the target must resolve to an existing path within the repo root.
-       REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+       # REPO_ROOT is captured from the git tool's rev-parse --show-toplevel result.
        if [ ! -e "$TARGET" ]; then
          echo "WARNING: Target path '$TARGET' does not exist. Nothing to audit."
          exit 0
@@ -234,15 +234,15 @@ STATE_FILE="${STATE_FILE_PATH:-review-state-${SESSION_ID}.md}"
    **File-set derivation per mode** — the derived file set becomes the phase queue; the audit engine (classification → catalog → rules → score → grade → issue) is identical across all modes.
 
    - **PR mode:** derive the changed-file list via `gh pr view "$PR_NUMBER" --json files` and use `gh pr diff "$PR_NUMBER"` for context. Build the phase queue from that file set. **One issue per PR.** If the PR has no changed source files, report "nothing to audit" and produce no issue.
-   - **Pending-changes mode:** derive changed files via `git diff --staged --name-only` and/or `git diff --name-only` (scope set by `PENDING_SCOPE`: `--staged` → staged only, `--unstaged` → unstaged only, `pending` → both). Build the phase queue from that file set. **One issue for the pending changes.** If the working tree is clean, report "nothing to audit" and produce no issue.
+   - **Pending-changes mode:** derive changed files via the `git` tool's `diff` action — `action: "diff"`, `cached: true`, `nameOnly: true` for staged, and `action: "diff"`, `nameOnly: true` for unstaged (scope set by `PENDING_SCOPE`: `--staged` → staged only, `--unstaged` → unstaged only, `pending` → both). Build the phase queue from that file set. **One issue for the pending changes.** If the working tree is clean, report "nothing to audit" and produce no issue.
    - **Path mode:** accept a single directory OR a single file as the target; build the phase queue from just that path. **One issue for the path.** If the path does not exist, skip with a warning and produce no issue.
    - **Default mode:** unchanged — the existing `find . -maxdepth 2` directory-tree discovery below (steps 3–6) applies.
 
    For PR, pending-changes, and path modes, the derived file set replaces the directory enumeration in steps 3–6; the phase queue holds one entry per derived target (one issue per target). For default mode, steps 3–6 run unchanged.
 
-1. **Derive repository info** once at the start (used for all issue operations):
+1. **Derive repository info** once at the start (used for all issue operations). Invoke the `git` tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"`; the result's `url` field is `GIT_REMOTE`. If `ok` is false, no remote 'origin' was found — report the error and stop.
    ```bash
-   GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+   # GIT_REMOTE is captured from the git tool's remote get-url result (the `url` field).
    if echo "$GIT_REMOTE" | grep -q '^git@'; then
      REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
    elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then

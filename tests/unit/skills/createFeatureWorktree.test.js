@@ -40,20 +40,26 @@ describe("create-feature worktree decoupling (issue 2522)", () => {
 	});
 
 	it("scopes git operations to the worktree path", () => {
-		// Every git operation in the commit steps must be scoped with
-		// `git -C "$WORKTREE_PATH"`. A bare `git commit`/`git add`/`git push`
-		// would resolve against the wrong repository.
+		// Every git operation in the commit steps must go through the `git`
+		// tool, which resolves the worktree-scoped cwd via `getWorktreeCwd()`
+		// and enforces the invariant guard. A bare `git commit`/`git add`/
+		// `git push` (or a raw `git -C "$WORKTREE_PATH"`) would bypass that
+		// resolution and could resolve against the wrong repository.
 		assert.ok(
-			createFeature.includes('git -C "$WORKTREE_PATH" add'),
-			"create-feature must scope git add to the worktree",
+			createFeature.includes('action: "add"'),
+			"create-feature must use the git tool to stage in the worktree",
 		);
 		assert.ok(
-			createFeature.includes('git -C "$WORKTREE_PATH" commit'),
-			"create-feature must scope git commit to the worktree",
+			createFeature.includes('action: "commit"'),
+			"create-feature must use the git tool to commit in the worktree",
 		);
 		assert.ok(
-			createFeature.includes('git -C "$WORKTREE_PATH" push'),
-			"create-feature must scope git push to the worktree",
+			createFeature.includes('action: "push"'),
+			"create-feature must use the git tool to push from the worktree",
+		);
+		assert.ok(
+			!/git -C "\$WORKTREE_PATH" (add|commit|push)/.test(createFeature),
+			"create-feature must not use raw git -C scoping for add/commit/push",
 		);
 	});
 
