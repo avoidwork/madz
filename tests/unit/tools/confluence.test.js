@@ -143,6 +143,42 @@ describe("confluence actions", () => {
 		}
 	});
 
+	it("history fetches the cloud v2 versions endpoint", async () => {
+		const { fetch, calls } = stub([
+			res({
+				body: JSON.stringify({
+					results: [{ number: 2, by: { displayName: "alice" }, when: "2026-12-01T10:00:00Z" }],
+				}),
+			}),
+		]);
+		const r = await confluenceImpl({ action: "history", id: "123" }, withUrl({ fetch }));
+		assert.strictEqual(r.ok, true);
+		assert.match(calls[0].url, /\/wiki\/api\/v2\/pages\/123\/versions$/);
+		assert.strictEqual(calls[0].options.method, "GET");
+		assert.strictEqual(r.data.results[0].number, 2);
+	});
+
+	it("history passes limit and start as query params", async () => {
+		const { fetch, calls } = stub([res({ body: JSON.stringify({ results: [] }) })]);
+		const r = await confluenceImpl(
+			{ action: "history", id: "123", limit: 50, start: 100 },
+			withUrl({ fetch }),
+		);
+		assert.strictEqual(r.ok, true);
+		assert.match(calls[0].url, /limit=50/);
+		assert.match(calls[0].url, /start=100/);
+	});
+
+	it("search passes expand through as a query param", async () => {
+		const { fetch, calls } = stub([res({ body: JSON.stringify({ results: [] }) })]);
+		const r = await confluenceImpl(
+			{ action: "search", cql: "space = SPACE", expand: "history.lastUpdated,version" },
+			withUrl({ fetch }),
+		);
+		assert.strictEqual(r.ok, true);
+		assert.match(calls[0].url, /expand=history\.lastUpdated%2Cversion/);
+	});
+
 	it("labels and attachments hit page sub-resources", async () => {
 		for (const [action, path] of [
 			["labels", "/labels"],
@@ -169,6 +205,27 @@ describe("confluence dc mode", () => {
 		assert.strictEqual(r.ok, true);
 		assert.match(calls[0].url, /\/rest\/api\/content\/123\?/);
 		assert.match(calls[0].url, /expand=body\.storage/);
+	});
+
+	it("history uses the experimental v1 version endpoint", async () => {
+		const { fetch, calls } = stub([
+			res({ body: JSON.stringify({ results: [{ number: 1, by: { displayName: "bob" } }] }) }),
+		]);
+		const r = await confluenceImpl({ action: "history", id: "123" }, dcUrl({ fetch }));
+		assert.strictEqual(r.ok, true);
+		assert.match(calls[0].url, /\/rest\/experimental\/content\/123\/version$/);
+		assert.strictEqual(calls[0].options.method, "GET");
+	});
+
+	it("get expand overrides the body.storage default in dc mode", async () => {
+		const { fetch, calls } = stub([res({ body: JSON.stringify({ id: "123" }) })]);
+		const r = await confluenceImpl(
+			{ action: "get", id: "123", expand: "history.lastUpdated" },
+			dcUrl({ fetch }),
+		);
+		assert.strictEqual(r.ok, true);
+		assert.match(calls[0].url, /expand=history\.lastUpdated/);
+		assert.doesNotMatch(calls[0].url, /body\.storage/);
 	});
 
 	it("update sends id and type in the v1 content PUT body", async () => {
