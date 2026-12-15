@@ -313,36 +313,32 @@ fi
 
 This installs dependencies (ensuring lockfile is current), runs `build` if the project has one (**must succeed** if present — a broken build is a broken release), and generates an updated `CHANGELOG.md`. The `--ignore-scripts` flag prevents postinstall scripts from running during the version bump. If the install fails, abort immediately — do not proceed to commit a broken state. The package manager is detected from lockfiles, so the skill works for npm, pnpm, yarn, and bun projects rather than assuming npm.
 
-## Step 8: Trigger commit-push
+## Step 8: Commit, Push, and Open PR
 
-Delegating version release to `commit-push`, which will:
-1. Scan for AGENTS.md to read project rules
-2. Stage **all** files (via the git tool: `action: "add"`, `all: true` — nothing left behind)
-3. Commit with a conventional commit message (e.g., `chore: release v1.3.8`)
-4. Push to the remote
-5. Open a PR targeting `main`
+**Do not chain `commit-push`.** It is not worktree-aware and corrupts the main repo when invoked from a worktree context. All git operations here go through the `git` tool, which resolves the worktree-scoped cwd automatically.
 
-Invoke the `commit-push` skill.
+1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-**After `commit-push` completes, continue to Step 9.** Do not stop or wait for further input — the pipeline proceeds automatically.
+2. **Stage all files** — Call the git tool with `action: "add"`, `all: true`. Nothing left behind.
 
-Add a reusable capture pattern to extract `PR_NUMBER` from the conversation history after `commit-push` completes:
+3. **Commit** — Call the git tool with `action: "commit"`, `message: "chore: release v$NEW_VERSION"`, `noVerify: true`. The release commit skips the pre-commit hook because the changelog and version bump are the release artifacts; CI validates the result.
+
+4. **Push** — Call the git tool with `action: "push"`, `setUpstream: true`, `branch: "$BRANCH"`, `remote: "origin"`.
+
+5. **Open a PR** — Determine the repo dynamically (call the git tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"` and parse owner/repo), then create the PR:
 
 ```bash
-# PR_NUMBER is read from the conversation context, not a shell variable.
-# The chained skill prints a line like: PR_NUMBER=42
-# Substitute the actual number read from the conversation here.
-PR_NUMBER="<PR_NUMBER_VALUE>"
-if [ -z "$PR_NUMBER" ]; then
-  echo "ERROR: Could not capture PR_NUMBER from commit-push output."
-  exit 1
-fi
+PR_URL=$(gh pr create --title "chore: release v$NEW_VERSION" --body "Release v$NEW_VERSION.\n\nBump: $BUMP ($REASON)\nFrom: ${TARGET_TAG:-initial}\nChangelog: updated" --base main --head "$BRANCH" --repo "$GH_REPO")
+PR_NUMBER=$(echo "$PR_URL" | sed 's/.*\/pull\///')
 echo "PR_NUMBER=$PR_NUMBER"
+echo "PR_URL=$PR_URL"
 ```
+
+**After the PR is created, continue to Step 9.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
 ## Step 9: Enable Auto-Merge
 
-After the PR is created, enable auto-merge on it with **squash** merge. Extract the PR number from the `commit-push` output (look for `PR_NUMBER=<number>` printed as structured output), then enable auto-merge:
+After the PR is created, enable auto-merge on it with **squash** merge. Extract the PR number from the Step 8 output (look for `PR_NUMBER=<number>` printed as structured output), then enable auto-merge:
 
 ```bash
 # Include --repo so the command works from a worktree or any directory.
@@ -413,7 +409,7 @@ The world gets a new version.
 - **Worktree isolation.** All release work happens in an isolated worktree created in Step 1. The worktree is a sibling of the repo root (e.g., `madz.worktrees/<SESSION_ID>/`), not nested inside it — this avoids the nested-repo footgun and keeps `main` pristine.
 - **Cleanup is the agent's responsibility.** When the task completes, or when cleaning up after a failure or interruption, remove the worktree as described in Step 1. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. Remove the worktree through the `git` tool's `worktree` action (`sub: "remove"`, `force: true`), never via `rm -rf` through the `process` tool.
 - **Session IDs prevent collisions.** When running multiple instances (e.g., subagents), always use a unique `SESSION_ID` to avoid worktree path collisions.
-- **`commit-push` is delegated, not inline.** Step 8 invokes `commit-push` as a chain instruction — do not perform git operations inline at that step.
+- **Never chain `commit-push`.** It is not worktree-aware and corrupts the main repo when invoked from a worktree context. Step 8 performs all git operations inline through the `git` tool, which resolves the worktree-scoped cwd automatically and enforces the invariant guard.
 - **Never commit directly to `main`.** The release branch is created with the worktree in Step 1; `main` is never modified directly.
 
 ---
