@@ -9,7 +9,7 @@
 
 - [x] 2.1 Extend `createSkillsMiddleware` in `src/agent/skillsMiddleware.js` to track skill loads and disclose declared tools to the next model call, gating them at call time via `wrapToolCall`; verify with a unit test that a skill load triggers disclosure
 - [x] 2.2 Add `pinnedSkills` support and a `beforeModel` reload path; verify with a unit test that pinned skills are disclosed and `beforeModel` reloads skill tools
-- [ ] 2.3 Verify the middleware is correctly wired in `src/agent/deepAgents.js` and the application starts without crashing
+- [x] 2.3 Verify the middleware is correctly wired in `src/agent/deepAgents.js` and the application starts without crashing
 
 ## Workflow follow-up
 
