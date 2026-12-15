@@ -13,68 +13,33 @@ metadata:
 
 Delete all local branches except `main`. Pure git — no npm, no package.json required.
 
+> **⚠️ GIT TOOL:** All git operations in this skill MUST go through the `git` tool (e.g. `action: "branch"`, `action: "status"`, `action: "checkout"`). The git tool resolves the working directory automatically and enforces safety guards. Do NOT use raw shell `git` commands.
+
 ## Pre-flight Check
 
 Check current state and confirm we're not on a branch that will be deleted:
 
-```bash
-# Check current branch
-CURRENT_BRANCH=$(git branch --show-current)
+1. **Check current branch** — Call the git tool with `action: "branch"`, `sub: "list"`, `current: true`.
 
-# Handle detached HEAD
-if [ -z "$CURRENT_BRANCH" ]; then
-  echo "ERROR: You are in detached HEAD state. Switch to a branch before purging."
-  echo "  git checkout main"
-  exit 1
-fi
+2. **Handle detached HEAD** — If the current branch is empty, you are in detached HEAD state. Call the git tool with `action: "checkout"`, `branch: "main"` to switch to main before purging.
 
-echo "Current branch: $CURRENT_BRANCH"
+3. **Warn if not on main** — If the current branch is not `main`, log a warning: the current branch will be skipped.
 
-# Warn if not on main — current branch cannot be deleted
-if [ "$CURRENT_BRANCH" != "main" ]; then
-  echo "WARNING: You are on '$CURRENT_BRANCH', not 'main'. The current branch will be skipped."
-fi
+4. **Show branches that will be deleted** — Call the git tool with `action: "branch"`, `sub: "list"`, `all: false`. Filter out `main` and the current branch. Report the count.
 
-# Show branches that will be deleted
-echo ""
-echo "Branches that will be deleted:"
-git branch --format='%(refname:short)' | grep -v '^main$' | grep -v "^${CURRENT_BRANCH}$"
-BRANCH_COUNT=$(git branch --format='%(refname:short)' | grep -v '^main$' | grep -vc "^${CURRENT_BRANCH}$")
-echo ""
-echo "Total: $BRANCH_COUNT branches to delete"
-
-if [ "$BRANCH_COUNT" -eq 0 ]; then
-  echo "No branches to purge."
-  exit 0
-fi
-```
+If no branches to purge, report and stop.
 
 ## Execute
 
-Delete all branches except `main`:
+Delete all branches except `main` and the current branch:
 
-```bash
-# Delete all branches except main and current (safely, one at a time)
-git branch --format='%(refname:short)' | grep -v '^main$' | grep -v "^${CURRENT_BRANCH}$" | while read -r branch; do
-  if git branch -D "$branch" 2>&1; then
-    echo "Deleted: $branch"
-  else
-    echo "Skipped: $branch (delete failed)"
-  fi
-done
-```
+For each branch to delete, call the git tool with `action: "branch"`, `delete: true`, `branch: "<name>"`, `force: true`.
 
 **Handle failure:** If any branch fails to delete (e.g., it's checked out), the loop continues — only successfully deleted branches are counted. Report any failures at the end.
 
 ## Report
 
-```bash
-# Count remaining branches (excluding main and current)
-REMAINING=$(git branch --format='%(refname:short)' | grep -v '^main$' | grep -vc "^${CURRENT_BRANCH}$")
-echo ""
-echo "Purge complete."
-echo "Remaining branches: $REMAINING"
-```
+Call the git tool with `action: "branch"`, `sub: "list"`, `all: false` to count remaining branches (excluding `main` and the current branch). Report the count.
 
 ## Examples
 

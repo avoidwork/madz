@@ -13,10 +13,10 @@ metadata:
 
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
 > - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
-> - For all other git commands, use `git -C "$WORKTREE_PATH" <command>` (this does NOT apply to `worktree add`/`remove`, which are handled by the `git` tool as above).
+> - **All git operations in the worktree MUST go through the `git` tool** (e.g. `git` tool with `action: "add"`, `action: "commit"`, `action: "push"`, `action: "status"`, `action: "rev-parse"`, `action: "branch"`, `action: "log"`, `action: "describe"`, `action: "tag"`). The git tool resolves the worktree-scoped cwd automatically via `getWorktreeCwd()`. Do NOT use raw shell `git -C "$WORKTREE_PATH"` commands — they bypass the tool's invariant guard and the worktree-scoped cwd resolution.
 > - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
-> - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
-> - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after the worktree is created. All release work happens in the worktree only.
+> - Before any git/openspec/npm command, confirm the target via the git tool: `rev-parse` with `flag: "--show-toplevel"` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
+> - **Never** run git write operations against the main repo (`$PROJECT_ROOT`) after the worktree is created. All release work happens in the worktree only. The git tool's invariant guard enforces this: writes that resolve outside the active worktree are refused.
 
 You are the release conductor. The version number is the promise you make to the world. Treat it with precision. Follow these steps in order.
 
@@ -52,22 +52,25 @@ mkdir -p "$WORKTREES_DIR"
 ```bash
 # Only checkout main if not already on it. Scope to the MAIN repo ($PROJECT_ROOT).
 # This runs BEFORE the worktree exists, so it targets the main checkout.
-if [ "$(git -C "$PROJECT_ROOT" branch --show-current)" != "main" ]; then
+# Use the git tool for all git operations (no worktree is active yet, so the
+# tool resolves to the project cwd).
+CURRENT_BRANCH=$(git branch --show-current)
+if [ "$CURRENT_BRANCH" != "main" ]; then
   # Verify main exists on remote before pulling
   REMOTE_MAIN=$(git ls-remote --heads origin main 2>/dev/null)
   if [ -n "$REMOTE_MAIN" ]; then
-    git -C "$PROJECT_ROOT" fetch origin main
-    git -C "$PROJECT_ROOT" checkout main
-    git -C "$PROJECT_ROOT" pull origin main
+    git fetch origin main
+    git checkout main
+    git pull origin main
   else
-    echo "WARNING: No remote branch 'main' found. Current branch '$(git -C "$PROJECT_ROOT" branch --show-current)' will be used as-is."
+    echo "WARNING: No remote branch 'main' found. Current branch '$CURRENT_BRANCH' will be used as-is."
   fi
 fi
 ```
 
-Verify the working tree is clean:
+Verify the working tree is clean via the git tool:
 ```bash
-git -C "$PROJECT_ROOT" status --porcelain
+git status --porcelain
 ```
 
 If there are uncommitted changes, report them and stop. Do not proceed with a dirty tree.
@@ -102,24 +105,14 @@ The timestamp uses ISO 8601 format in UTC. Colons are replaced with dashes (`%H-
 
 Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
 
-```bash
-# VERIFY the worktree is the intended target before any further work.
-# This is the single most important guard: every subsequent command must
-# operate on the worktree, never on the main repo.
-WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
-if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
-  echo "ERROR: Worktree top-level '$WORKTREE_TOPLEVEL' does not match '$WORKTREE_PATH'. Aborting."
-  exit 1
-fi
-echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
+Use the git tool for verification (the tool resolves the worktree-scoped cwd automatically):
 
-# Verify the release branch was created in the worktree.
-git -C "$WORKTREE_PATH" branch --show-current
-```
+Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"` — the result must equal `$WORKTREE_PATH`. If it does not, abort.
+Call the git tool with `action: "branch"`, `sub: "list"`, `current: true` — the result must be `$BRANCH`. If it is not, abort.
 
-**All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Scope every command explicitly:
+**All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Use the git tool for all git operations (it resolves the worktree-scoped cwd automatically):
 
-- Git: `git -C "$WORKTREE_PATH" <command>`
+- Git: use the `git` tool (e.g. `action: "log"`, `action: "describe"`, `action: "tag"`, etc.)
 - openspec/npm/other: `cd "$WORKTREE_PATH" && <command>`
 
 **Cleanup:** When the task completes, or when cleaning up after a failure or interruption, the agent must remove the worktree. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. **Remove the worktree through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "remove"`, `path: "$WORKTREE_PATH"`, `force: true`) — never via `rm -rf` through the `process` tool, since the `git` tool is what clears the worktree-scoped cwd. Return to `$ORIGINAL_DIR`.
@@ -145,7 +138,9 @@ echo "CURRENT_VERSION=$CURRENT_VERSION"
 The tag to compare against is the most recent tag on the current branch — the actual last release.
 
 ```bash
-TARGET_TAG=$(git -C "$WORKTREE_PATH" describe --tags --abbrev=0 2>/dev/null || echo "")
+# Use the git tool: action: "describe", ref: "HEAD", flags: ["--tags", "--abbrev=0"]
+# The tool resolves the worktree-scoped cwd automatically.
+TARGET_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
 echo "TARGET_TAG=$TARGET_TAG"
 ```
 
@@ -156,10 +151,13 @@ If no tag exists, set `TARGET_TAG=""` and use the entire history as the delta.
 Collect commit messages between the target tag and HEAD:
 
 ```bash
+# Use the git tool: action: "log", ref: "${TARGET_TAG}..HEAD", subject: true
+# Or if no tag: action: "log", limit: 50, subject: true
+# The tool resolves the worktree-scoped cwd automatically.
 if [ -n "$TARGET_TAG" ]; then
-  COMMITS=$(git -C "$WORKTREE_PATH" log --pretty=format:"%s" "${TARGET_TAG}..HEAD")
+  COMMITS=$(git log --pretty=format:"%s" "${TARGET_TAG}..HEAD")
 else
-  COMMITS=$(git -C "$WORKTREE_PATH" log --pretty=format:"%s" --max-count=50)
+  COMMITS=$(git log --pretty=format:"%s" --max-count=50)
 fi
 echo "COMMITS=$COMMITS"
 ```
@@ -319,7 +317,7 @@ This installs dependencies (ensuring lockfile is current), runs `build` if the p
 
 Delegating version release to `commit-push`, which will:
 1. Scan for AGENTS.md to read project rules
-2. Stage **all** files (`git add -A` — nothing left behind)
+2. Stage **all** files (via the git tool: `action: "add"`, `all: true` — nothing left behind)
 3. Commit with a conventional commit message (e.g., `chore: release v1.3.8`)
 4. Push to the remote
 5. Open a PR targeting `main`

@@ -13,6 +13,8 @@ metadata:
 
 You must execute ALL steps in order. Do not stop until the tag is pushed and verified on the remote. If any step fails, report the error and stop — do not continue with incomplete work.
 
+> **⚠️ GIT TOOL:** All git operations in this skill MUST go through the `git` tool (e.g. `action: "status"`, `action: "branch"`, `action: "tag"`, `action: "push"`, `action: "log"`, `action: "describe"`, `action: "ls-remote"`, `action: "checkout"`). The git tool resolves the working directory automatically and enforces safety guards. Do NOT use raw shell `git` commands.
+
 ## Step 1: Read the Version
 
 Detect the package manager and extract the version string. Try each file in order until one is found:
@@ -160,41 +162,17 @@ If no version was found from any file, report an error and stop. Do not proceed 
 
 Before proceeding, verify:
 
-```bash
-# Ensure we're on a clean working tree
-git status --porcelain
-```
+1. **Check working tree** — Call the git tool with `action: "status"`. If there are uncommitted changes, report them to the user and stop. Do not tag a dirty tree.
 
-If there are uncommitted changes, report them to the user and stop. Do not tag a dirty tree.
-
-**Check for detached HEAD:** If `git branch --show-current` returns empty, you're in detached HEAD state. Create a temporary branch first, and clean it up after the tag is pushed:
-```bash
-WAS_DETACHED=false
-if [ -z "$(git branch --show-current)" ]; then
-  echo "WARNING: Detached HEAD state. Creating temporary branch for tagging."
-  git checkout -b "tag-temp-$(date -u +%Y%m%d%H%M%S)"
-  WAS_DETACHED=true
-fi
-```
+2. **Check for detached HEAD** — Call the git tool with `action: "branch"`, `sub: "list"`, `current: true`. If the result is empty, you are in detached HEAD state. Create a temporary branch first via the git tool (`action: "checkout"`, `create: true`, `branch: "tag-temp-<timestamp>"`), and clean it up after the tag is pushed.
 
 ## Step 3: Find the Previous Tag
 
 Find the closest prior tag to use as the delta baseline:
 
-```bash
-# Try to find previous tag in same minor version series.
-# Use a portable version-sort that works on both GNU and BSD sort and
-# handles mixed-length version components (e.g. 1.2.10 vs 1.2.9).
-# sort -V is GNU-only and unreliable on BSD/macOS, so do not rely on it.
-TAGS=$(git tag -l "${TAG_VERSION%.*}.*" 2>/dev/null | grep -v "^${TAG_VERSION}$")
-if [ -n "$TAGS" ]; then
-  PREV_TAG=$(echo "$TAGS" | awk -F. '{ printf "%03d.%03d.%03d %s\n", $1, $2, $3, $0 }' | sort | tail -1 | awk '{print $2}')
-fi
-if [ -z "$PREV_TAG" ]; then
-  PREV_TAG=$(git describe --tags --abbrev=0 HEAD 2>/dev/null || echo "")
-fi
-echo "PREV_TAG=$PREV_TAG"
-```
+1. **Try to find previous tag in same minor version series** — Call the git tool with `action: "tag"`, `pattern: "${TAG_VERSION%.*}.*"`. Filter out the current version. Use a portable version-sort to find the closest prior tag.
+
+2. **Fallback** — If no tag found in the series, call the git tool with `action: "describe"`, `ref: "HEAD"`, `flags: ["--tags", "--abbrev=0"]`.
 
 If no previous tag exists, set `PREV_TAG=""` (empty).
 
@@ -202,25 +180,16 @@ If no previous tag exists, set `PREV_TAG=""` (empty).
 
 Ensure the tag does not already exist locally or on the remote:
 
-```bash
-LOCAL_EXISTS=$(git tag -l "${TAG_VERSION}")
-REMOTE_EXISTS=$(git ls-remote --tags origin "${TAG_VERSION}" 2>/dev/null)
-```
+1. **Check local** — Call the git tool with `action: "tag"`, `pattern: "${TAG_VERSION}"`.
+2. **Check remote** — Call the git tool with `action: "ls-remote"`, `tags: true`, `remote: "origin"`. Filter for the tag.
 
-If either `LOCAL_EXISTS` or `REMOTE_EXISTS` is non-empty, the tag already exists. Report this to the user and stop. Do not overwrite.
+If either result is non-empty, the tag already exists. Report this to the user and stop. Do not overwrite.
 
 ## Step 5: Gather Commits for Description
 
-Collect the commit messages between the previous tag and HEAD. **Filter out merge commits** (messages starting with "Merge ") as they add noise. Capture into `COMMITS` for use by Step 6:
+Collect the commit messages between the previous tag and HEAD. **Filter out merge commits** (messages starting with "Merge ") as they add noise.
 
-```bash
-if [ -n "$PREV_TAG" ]; then
-  COMMITS=$(git log --pretty=format:"%s" "${PREV_TAG}..HEAD" | grep -v "^Merge ")
-else
-  COMMITS=$(git log --pretty=format:"%s" --max-count=20 | grep -v "^Merge ")
-fi
-echo "COMMITS=$COMMITS" | cut -c1-2000
-```
+Call the git tool with `action: "log"`, `ref: "${PREV_TAG}..HEAD"` (or `limit: 20` if no previous tag), `subject: true`. Filter out merge commits from the result.
 
 ## Step 6: Synthesize the Description
 
@@ -239,71 +208,32 @@ Version 1.3.5 release.
 Includes a Dockerfile fix for the HOME environment variable, expanded scheduler documentation with atomicity directives, and a TUI audit fix proposal. Documentation updates cover config.yaml tracking, TUI command expansion, and scheduler documentation improvements.
 ```
 
-Then synthesize and set `DESCRIPTION`:
-
-```bash
-if [ -z "$DESCRIPTION" ]; then
-  DESCRIPTION="Version ${TAG_VERSION} release."
-fi
-```
-
-If no commits can be analyzed, set DESCRIPTION to:
-
-```bash
-DESCRIPTION="Version ${TAG_VERSION} release."
-```
+Set `DESCRIPTION` to the synthesized summary. If no commits can be analyzed, set `DESCRIPTION` to `"Version ${TAG_VERSION} release."`.
 
 ## Step 7: Create the Tag
 
 Create an annotated tag. **No "v" prefix.** Use the exact `TAG_VERSION` from Step 1:
 
-```bash
-git tag -a "$TAG_VERSION" -m "$DESCRIPTION"
-```
+Call the git tool with `action: "tag"`, `name: "$TAG_VERSION"`, `message: "$DESCRIPTION"` (annotated by default).
 
-Verify the tag exists:
-
-```bash
-git tag -l "$TAG_VERSION"
-```
-
-If the output is empty, the tag creation failed. Report the error and stop.
+Verify the tag exists by calling the git tool with `action: "tag"`, `pattern: "$TAG_VERSION"`. If the result is empty, the tag creation failed. Report the error and stop.
 
 ## Step 8: Push the Tag
 
-**Check that remote exists before pushing:**
-```bash
-git remote get-url origin
-```
-If this fails, the remote is not configured. Report the error and stop.
+**Check that remote exists before pushing:** Call the git tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"`. If this fails, the remote is not configured. Report the error and stop.
 
-Push to the remote:
-
-```bash
-git push origin "$TAG_VERSION"
-```
+Push to the remote: Call the git tool with `action: "push"`, `tags: true`, `remote: "origin"`.
 
 **Check exit code:** If the push returns a non-zero exit code, report the error and stop. Common failures:
 - **Remote not configured:** Suggest adding a remote (`git remote add origin <url>`)
 - **Permission denied:** Check SSH keys or token permissions
 - **Network error:** Retry once, then report
 
-**Clean up temporary branch if we were in detached HEAD:**
-```bash
-if [ "$WAS_DETACHED" = true ]; then
-  TEMP_BRANCH=$(git branch --show-current)
-  git checkout --detach 2>/dev/null
-  git branch -D "$TEMP_BRANCH" 2>/dev/null || true
-fi
-```
+**Clean up temporary branch if we were in detached HEAD:** If a temporary branch was created in Step 2, call the git tool with `action: "checkout"`, `detach: true` to detach, then `action: "branch"`, `delete: true`, `branch: "<temp-branch>"`, `force: true` to remove it.
 
 ## Step 9: Verify the Push
 
-Confirm the tag is on the remote:
-
-```bash
-git ls-remote --tags origin | grep "$TAG_VERSION"
-```
+Confirm the tag is on the remote: Call the git tool with `action: "ls-remote"`, `tags: true`, `remote: "origin"`. Filter for `$TAG_VERSION`.
 
 If this returns nothing, the push failed. Report the error and stop.
 
@@ -314,7 +244,7 @@ Print a final summary using actual variable values:
 ```
 Tagged: $TAG_VERSION
 From: ${PREV_TAG:-initial}
-Commits: $(if [ -n "$PREV_TAG" ]; then git log --oneline "${PREV_TAG}..HEAD" | wc -l; else git log --oneline | wc -l; fi)
+Commits: <count from Step 5>
 Pushed: origin/$TAG_VERSION
 
 $DESCRIPTION

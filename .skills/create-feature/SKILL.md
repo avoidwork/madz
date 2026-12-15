@@ -13,10 +13,10 @@ metadata:
 
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
 > - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
-> - For all other git commands, use `git -C "$WORKTREE_PATH" <command>` (this does NOT apply to `worktree add`/`remove`, which are handled by the `git` tool as above).
+> - **All git operations in the worktree MUST go through the `git` tool** (e.g. `git` tool with `action: "add"`, `action: "commit"`, `action: "push"`, `action: "status"`, `action: "rev-parse"`, `action: "branch"`, `action: "log"`). The git tool resolves the worktree-scoped cwd automatically via `getWorktreeCwd()`. Do NOT use raw shell `git -C "$WORKTREE_PATH"` commands — they bypass the tool's invariant guard and the worktree-scoped cwd resolution.
 > - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
-> - Before any git/openspec/npm command, confirm the target: `git -C "$WORKTREE_PATH" rev-parse --show-toplevel` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
-> - **Never** run `git checkout`, `git add`, `git commit`, `git push`, `git reset`, or `git config` against the main repo (`$PROJECT_ROOT`) after the worktree is created. All feature work happens in the worktree only.
+> - Before any git/openspec/npm command, confirm the target via the git tool: `rev-parse` with `flag: "--show-toplevel"` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
+> - **Never** run git write operations against the main repo (`$PROJECT_ROOT`) after the worktree is created. All feature work happens in the worktree only. The git tool's invariant guard enforces this: writes that resolve outside the active worktree are refused.
 
 Orchestrate a complete feature lifecycle from raw goals to shipped code. This is the full pipeline — synthesis, specification, implementation, verification, delivery, and archive.
 
@@ -100,22 +100,25 @@ mkdir -p "$WORKTREES_DIR"
 ```bash
 # Only checkout main if not already on it. Scope to the MAIN repo ($PROJECT_ROOT).
 # This runs BEFORE the worktree exists, so it targets the main checkout.
-if [ "$(git -C "$PROJECT_ROOT" branch --show-current)" != "main" ]; then
+# Use the git tool for all git operations (no worktree is active yet, so the
+# tool resolves to the project cwd).
+CURRENT_BRANCH=$(git branch --show-current)
+if [ "$CURRENT_BRANCH" != "main" ]; then
   # Verify main exists on remote before pulling
   REMOTE_MAIN=$(git ls-remote --heads origin main 2>/dev/null)
   if [ -n "$REMOTE_MAIN" ]; then
-    git -C "$PROJECT_ROOT" fetch origin main
-    git -C "$PROJECT_ROOT" checkout main
-    git -C "$PROJECT_ROOT" pull origin main
+    git fetch origin main
+    git checkout main
+    git pull origin main
   else
-    echo "WARNING: No remote branch 'main' found. Current branch '$(git -C "$PROJECT_ROOT" branch --show-current)' will be used as-is."
+    echo "WARNING: No remote branch 'main' found. Current branch '$CURRENT_BRANCH' will be used as-is."
   fi
 fi
 ```
 
-Verify the main working tree is clean:
+Verify the main working tree is clean via the git tool:
 ```bash
-git -C "$PROJECT_ROOT" status --porcelain
+git status --porcelain
 ```
 
 If there are uncommitted changes, report them and stop. Do not proceed with a dirty tree.
@@ -219,20 +222,17 @@ Create the worktree with the feature branch in one call, through the `git` tool'
 
 Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
 
+Use the git tool for verification (the tool resolves the worktree-scoped cwd automatically):
+
 ```bash
 # VERIFY the worktree is the intended target before any further work.
-# This is the single most important guard: every subsequent command must
-# operate on the worktree, never on the main repo.
-WORKTREE_TOPLEVEL=$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel)
-if [ "$WORKTREE_TOPLEVEL" != "$WORKTREE_PATH" ]; then
-  echo "ERROR: Worktree top-level '$WORKTREE_TOPLEVEL' does not match '$WORKTREE_PATH'. Aborting."
-  exit 1
-fi
-echo "WORKTREE_VERIFIED=$WORKTREE_PATH"
-
-# Verify the feature branch was created in the worktree.
-git -C "$WORKTREE_PATH" branch --show-current
+# Use the git tool — it resolves the worktree-scoped cwd via getWorktreeCwd().
+# rev-parse --show-toplevel must print $WORKTREE_PATH.
+# branch --show-current must print ${BRANCH_TYPE}/${BRANCH_NAME}.
 ```
+
+Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"` — the result must equal `$WORKTREE_PATH`. If it does not, abort.
+Call the git tool with `action: "branch"`, `sub: "list"`, `current: true` — the result must be `${BRANCH_TYPE}/${BRANCH_NAME}`. If it is not, abort.
 
 ---
 
@@ -390,26 +390,23 @@ Example answer: false
 
 **Purpose:** Lock the spec documents into a pull request before implementation begins.
 
-**Do not chain `commit-push`.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands (`git branch --show-current`, `git checkout -b`, `git add`, `git commit`, `git push`) that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. All git operations in this skill are scoped to `$WORKTREE_PATH` with `git -C "$WORKTREE_PATH"`.
+**Do not chain `commit-push`.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. All git operations in this skill go through the `git` tool, which resolves the worktree-scoped cwd automatically.
 
-The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAME}`). Stage, commit, and push the OpenSpec files from within the worktree:
+The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAME}`). Stage, commit, and push the OpenSpec files using the git tool:
 
-```bash
-# Confirm the target before any git command (the single most important guard).
-git -C "$WORKTREE_PATH" rev-parse --show-toplevel
+1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-# Stage and commit the OpenSpec files in the worktree.
-git -C "$WORKTREE_PATH" commit -a --no-verify -m "docs: add $CHANGE_NAME proposal"
+2. **Stage and commit** — Call the git tool with `action: "commit"`, `all: true`, `noVerify: true`, `message: "docs: add $CHANGE_NAME proposal"`. The tool stages all changes and commits in the worktree.
 
-# Push the feature branch to the remote.
-git -C "$WORKTREE_PATH" push -u origin "${BRANCH_TYPE}/${BRANCH_NAME}"
-```
+3. **Push** — Call the git tool with `action: "push"`, `setUpstream: true`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes the feature branch from the worktree.
 
 Create the PR (or reuse an existing one) with `gh`, scoped to the repo and the feature branch:
 
 ```bash
-# Determine the repo dynamically.
-GIT_REMOTE=$(git -C "$WORKTREE_PATH" remote get-url origin 2>/dev/null)
+# Determine the repo dynamically via the git tool.
+# Call the git tool with action: "remote", sub: "get-url", remote: "origin".
+# Parse the result to extract owner/repo.
+GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
   GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
 elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
@@ -533,29 +530,17 @@ If any verification fails, fix the issues and re-verify.
 
 **Purpose:** Push the code produced by `openspec-apply-change` to the open PR.
 
-**Do not chain `commit-push`.** `commit-push` is not worktree-aware and corrupts the main repo when invoked from a worktree context. All git operations here are scoped to `$WORKTREE_PATH`.
+**Do not chain `commit-push`.** `commit-push` is not worktree-aware and corrupts the main repo when invoked from a worktree context. All git operations here go through the `git` tool, which resolves the worktree-scoped cwd automatically.
 
-Stage, commit, and push the implementation files from within the worktree:
+Stage, commit, and push the implementation files using the git tool:
 
-```bash
-# Confirm the target before any git command.
-git -C "$WORKTREE_PATH" rev-parse --show-toplevel
+1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-# Stage the implementation files (not openspec files — they are already committed).
-git -C "$WORKTREE_PATH" add -u
-git -C "$WORKTREE_PATH" add <implementation-file-paths>
+2. **Stage** — Call the git tool with `action: "add"`, `all: true` (or `paths: [...]` for specific files). The tool stages changes in the worktree.
 
-# Commit using the conventional commit format from the scanned project rules §5.1.
-# Use --no-verify when the NO_VERIFY flag is set, or when the change is docs-only.
-if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
-  git -C "$WORKTREE_PATH" commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
-else
-  git -C "$WORKTREE_PATH" commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
-fi
+3. **Commit** — Call the git tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
 
-# Push the feature branch to the remote.
-git -C "$WORKTREE_PATH" push origin "${BRANCH_TYPE}/${BRANCH_NAME}"
-```
+4. **Push** — Call the git tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
 
 The PR was created in Step 6 (or already exists). The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
 
@@ -696,28 +681,15 @@ Example answer: false
 
     The change directory should now be under `openspec/changes/archive/YYYY-MM-DD-<name>/`.
 
-2. **Push the archive (and all remaining changes) to the open PR** with worktree-aware git commands. Do **not** chain `commit-push` — it is not worktree-aware and corrupts the main repo.
+2. **Push the archive (and all remaining changes) to the open PR** using the git tool. Do **not** chain `commit-push` — it is not worktree-aware and corrupts the main repo.
 
-    ```bash
-    # Confirm the target before any git command.
-    git -C "$WORKTREE_PATH" rev-parse --show-toplevel
+    1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-    # Stage the archived change directory, any delta specs synced from the
-    # archive, and any remaining implementation fixes from Step 9.
-    git -C "$WORKTREE_PATH" add -u
-    git -C "$WORKTREE_PATH" add openspec/changes/archive/
+    2. **Stage** — Call the git tool with `action: "add"`, `all: true`. The tool stages the archived change directory, any delta specs synced from the archive, and any remaining implementation fixes from Step 9.
 
-    # Commit using the conventional commit format from the scanned project rules §5.1.
-    # Use --no-verify when the NO_VERIFY flag is set, or when the change is docs-only.
-    if [ "$NO_VERIFY" = "true" ] || [ "$COMMIT_TYPE" = "docs" ]; then
-      git -C "$WORKTREE_PATH" commit --no-verify -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
-    else
-      git -C "$WORKTREE_PATH" commit -m "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"
-    fi
+    3. **Commit** — Call the git tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
 
-    # Push the feature branch to the remote.
-    git -C "$WORKTREE_PATH" push origin "${BRANCH_TYPE}/${BRANCH_NAME}"
-    ```
+    4. **Push** — Call the git tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
 
     The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
 
@@ -832,7 +804,7 @@ ls "$WORKTREE_PATH" 2>&1 || echo "Worktree cleaned up successfully."
 ## Gotchas
 
 - **Session IDs prevent collisions.** When running multiple instances (e.g., subagents), always use a unique `SESSION_ID` to avoid temp file collisions.
-- **Never chain `commit-push` from a worktree.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. Steps 6, 7.5, and 10 perform git operations inline, scoped to `$WORKTREE_PATH` with `git -C "$WORKTREE_PATH"`. `commit-push` is only safe when run against the main repo.
+- **Never chain `commit-push` from a worktree.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. Steps 6, 7.5, and 10 perform all git operations through the `git` tool, which resolves the worktree-scoped cwd automatically via `getWorktreeCwd()` and enforces the invariant guard (writes that resolve outside the active worktree are refused). `commit-push` is only safe when run against the main repo.
 - **The pipeline is non-blocking.** After each step completes, the pipeline proceeds automatically. Do not wait for user confirmation between steps.
 - **`openspec-apply-change` is resumable.** If interrupted by timeout or context limit, re-invoke with the same `CHANGE_NAME` to resume from where it left off.
 left off.
