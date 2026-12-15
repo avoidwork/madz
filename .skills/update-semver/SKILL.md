@@ -49,31 +49,9 @@ WORKTREES_DIR="$(dirname "$PROJECT_ROOT")/$(basename "$PROJECT_ROOT").worktrees"
 mkdir -p "$WORKTREES_DIR"
 ```
 
-```bash
-# Only checkout main if not already on it. Scope to the MAIN repo ($PROJECT_ROOT).
-# This runs BEFORE the worktree exists, so it targets the main checkout.
-# Use the git tool for all git operations (no worktree is active yet, so the
-# tool resolves to the project cwd).
-CURRENT_BRANCH=$(git branch --show-current)
-if [ "$CURRENT_BRANCH" != "main" ]; then
-  # Verify main exists on remote before pulling
-  REMOTE_MAIN=$(git ls-remote --heads origin main 2>/dev/null)
-  if [ -n "$REMOTE_MAIN" ]; then
-    git fetch origin main
-    git checkout main
-    git pull origin main
-  else
-    echo "WARNING: No remote branch 'main' found. Current branch '$CURRENT_BRANCH' will be used as-is."
-  fi
-fi
-```
+**Ensure we are on main** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true`. If the result is not `main`, invoke the `git` tool with `action: "checkout"`, `branch: "main"`, then `action: "pull"`, `remote: "origin"`.
 
-Verify the working tree is clean via the git tool:
-```bash
-git status --porcelain
-```
-
-If there are uncommitted changes, report them and stop. Do not proceed with a dirty tree.
+**Verify the working tree is clean** — Invoke the `git` tool with `action: "status"`. If there are uncommitted changes, report them and stop. Do not proceed with a dirty tree.
 
 **Capture a unique session identifier** so that multiple instances (e.g., subagents) can run in parallel without file collisions:
 
