@@ -57,6 +57,34 @@ function createConfluenceMock() {
 			return json(201, page);
 		}
 
+		// Cloud v2: GET /wiki/api/v2/pages/:id/versions
+		const vm = path.match(/\/wiki\/api\/v2\/pages\/([^/]+)\/versions$/);
+		if (vm && method === "GET") {
+			const id = decodeURIComponent(vm[1]);
+			if (!pages.has(id)) return json(404, { message: "Page does not exist" });
+			const start = Number(u.searchParams.get("start") ?? 0);
+			const limit = Number(u.searchParams.get("limit") ?? 50);
+			const results = Array.from({ length: 3 }, (_, i) => ({
+				number: 3 - i,
+				by: { displayName: i === 0 ? "alice" : "bob" },
+				when: `2026-12-0${3 - i}T10:00:00Z`,
+			}));
+			return json(200, { results: results.slice(start, start + limit) });
+		}
+
+		// DC v1: GET /rest/experimental/content/:id/version
+		const evm = path.match(/\/rest\/experimental\/content\/([^/]+)\/version$/);
+		if (evm && method === "GET") {
+			const id = decodeURIComponent(evm[1]);
+			if (!pages.has(id)) return json(404, { message: "Page does not exist" });
+			return json(200, {
+				results: [
+					{ number: 2, by: { displayName: "alice" }, when: "2026-12-02T10:00:00Z" },
+					{ number: 1, by: { displayName: "bob" }, when: "2026-12-01T10:00:00Z" },
+				],
+			});
+		}
+
 		// DC v1: GET /rest/api/search
 		if (path.endsWith("/rest/api/search") && method === "GET") {
 			const all = [...pages.values()];
@@ -250,6 +278,59 @@ describe("confluence integration", () => {
 		// delete
 		const deleted = await confluenceImpl({ action: "delete", id }, opts);
 		assert.strictEqual(deleted.ok, true);
+	});
+
+	it("fetches version history for a page in cloud mode", async () => {
+		const mock = createConfluenceMock();
+		const opts = withUrl({ fetch: mock.fetch });
+		const created = await confluenceImpl(
+			{ action: "create", spaceId: "1001", title: "Home", body: "hello" },
+			opts,
+		);
+		const id = created.data.id;
+
+		const history = await confluenceImpl({ action: "history", id }, opts);
+		assert.strictEqual(history.ok, true);
+		assert.strictEqual(history.data.results.length, 3);
+		assert.strictEqual(history.data.results[0].number, 3);
+		assert.strictEqual(history.data.results[0].by.displayName, "alice");
+		assert.ok(history.data.results[0].when);
+
+		const paged = await confluenceImpl({ action: "history", id, limit: 1, start: 1 }, opts);
+		assert.strictEqual(paged.ok, true);
+		assert.strictEqual(paged.data.results.length, 1);
+	});
+
+	it("maps 404 for version history of an unknown page", async () => {
+		const mock = createConfluenceMock();
+		const opts = withUrl({ fetch: mock.fetch });
+		const r = await confluenceImpl({ action: "history", id: "99999" }, opts);
+		assert.strictEqual(r.ok, false);
+		assert.strictEqual(r.status, 404);
+	});
+
+	it("fetches version history in dc mode against the experimental endpoint", async () => {
+		const mock = createConfluenceMock();
+		const opts = {
+			sleep: noSleep,
+			policy: {
+				rateLimit: 0,
+				timeout: 30000,
+				baseUrl: "https://wiki.example.com",
+				api: "dc",
+			},
+			fetch: mock.fetch,
+		};
+		const created = await confluenceImpl(
+			{ action: "create", spaceKey: "SPACE", title: "Home", body: "hello" },
+			opts,
+		);
+		const id = created.data.id;
+
+		const history = await confluenceImpl({ action: "history", id }, opts);
+		assert.strictEqual(history.ok, true);
+		assert.strictEqual(history.data.results.length, 2);
+		assert.strictEqual(history.data.results[0].by.displayName, "alice");
 	});
 
 	it("rejects a create missing required fields", async () => {
