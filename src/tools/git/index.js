@@ -69,6 +69,37 @@ const REV_PARSE_FLAGS = [
 /** Branch names that need `allowProtected: true` for destructive operations. */
 const PROTECTED_BRANCHES = /^(main|master|trunk|develop|production)$/;
 
+/**
+ * Actions that mutate repository state. When a worktree-scoped cwd is active,
+ * these are refused unless the resolved working directory is inside that
+ * worktree — a write landing in the main repo (or any other checkout) while a
+ * worktree is active is the corruption the guard exists to prevent.
+ * @type {Set<string>}
+ */
+const WRITE_ACTIONS = new Set([
+	"add",
+	"commit",
+	"push",
+	"pull",
+	"checkout",
+	"switch",
+	"merge",
+	"rebase",
+	"stash",
+	"restore",
+	"reset",
+	"rm",
+	"mv",
+	"clean",
+	"apply",
+	"cherry-pick",
+	"revert",
+	"branch",
+	"tag",
+	"config",
+	"submodule",
+]);
+
 /** Config keys that can lead to command execution or corrupt repository state; refused for set/unset. */
 const DANGEROUS_CONFIG_KEYS =
 	/^(core\.(sshcommand|editor|pager|hookspath|fsmonitor|askpass|gitproxy|bare)|alias\.|credential\.|filter\.|diff\..*\.(command|textconv)|diff\.external|merge\..*\.driver|sequence\.editor|gpg\.|url\.|include|protocol\.|uploadpack\.|receive\.)/i;
@@ -1043,6 +1074,21 @@ const handlers = {
 					return fail(res, cwd);
 				}
 				setWorktreeCwd("");
+				// Post-removal integrity check: a removal must never leave the
+				// main repo's config corrupted. `core.bare = true` on the main
+				// checkout makes every git command there fail with "this operation
+				// must be run in a work tree"; detect and report it immediately.
+				const bareRes = await runGit(["config", "--local", "core.bare"], cwd);
+				if (bareRes.code === 0 && bareRes.stdout.trim() === "true") {
+					return {
+						ok: false,
+						error: `Worktree removed, but the main repo's config has core.bare = true. Git commands in the main checkout will fail until it is reset.`,
+						kind: "corrupted-config",
+						hint: "Run `git config --local core.bare false` in the main repo to repair it.",
+						path: input.path,
+						removed: true,
+					};
+				}
 				return { ok: true, path: input.path, removed: true };
 			}
 			case "list":
@@ -1494,6 +1540,63 @@ const handlers = {
 };
 
 /**
+ * Invariant guard for write actions when a worktree-scoped cwd is active.
+ *
+ * When `getWorktreeCwd()` is set, every write must resolve inside that
+ * worktree. A write landing in the main repo (or any other checkout) while a
+ * worktree is active is the corruption this guard exists to prevent: the
+ * worktree-scoped cwd is the single source of truth for where feature work
+ * happens, and a silent mismatch corrupts whichever repo receives the write.
+ *
+ * A stale worktree cwd (directory removed externally) is cleared and reported
+ * rather than silently falling through to the main repo.
+ *
+ * @param {string} action - The requested git action
+ * @param {string} cwd - The resolved working directory for this call
+ * @returns {Promise<{ ok: boolean, error?: string, kind?: string, hint?: string, worktree?: string }>}
+ */
+async function guardWorktreeWrite(action, cwd) {
+	const worktree = getWorktreeCwd();
+	if (!worktree || !WRITE_ACTIONS.has(action)) return { ok: true };
+
+	// A stale worktree cwd (removed externally) must not silently fall through
+	// to the main repo. Clear it and report.
+	if (!fs.existsSync(worktree)) {
+		setWorktreeCwd("");
+		return {
+			ok: false,
+			error: `Worktree cwd '${worktree}' no longer exists. Cleared the worktree scope; re-create the worktree or pass an explicit cwd.`,
+			kind: "stale-worktree",
+			worktree,
+		};
+	}
+
+	// Resolve the repo root of the target directory and require it to be the
+	// worktree itself. `--path-format=absolute` normalizes for comparison.
+	const res = await runGit(["rev-parse", "--show-toplevel"], cwd);
+	if (res.code !== 0) {
+		return {
+			ok: false,
+			error: `Cannot verify worktree scope: '${cwd}' is not inside a git repository (worktree: ${worktree}).`,
+			kind: "worktree-scope",
+			worktree,
+		};
+	}
+	const root = res.stdout.trim();
+	const wtRoot = path.resolve(worktree);
+	if (root !== wtRoot) {
+		return {
+			ok: false,
+			error: `Refusing '${action}': resolved repo root '${root}' is not the active worktree '${wtRoot}'. A write would land in the wrong repository.`,
+			kind: "worktree-scope",
+			worktree,
+			hint: `Pass cwd: '${wtRoot}' to target the worktree, or clear the worktree scope first.`,
+		};
+	}
+	return { ok: true };
+}
+
+/**
  * Core git tool logic implementing all actions.
  * @param {object} input - The tool input
  * @param {object} [options] - Runtime options
@@ -1518,6 +1621,11 @@ export async function gitImpl(input = {}, options = {}) {
 
 	const cwd =
 		input.cwd || options.cwd || getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
+
+	// Invariant guard: when a worktree is active, writes must resolve inside it.
+	const guard = await guardWorktreeWrite(action, cwd);
+	if (!guard.ok) return guard;
+
 	return handlers[action](input, cwd);
 }
 

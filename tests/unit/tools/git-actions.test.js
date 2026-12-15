@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { git, gitImpl } from "../../../src/tools/git/index.js";
-import { getWorktreeCwd, setProjectCwd } from "../../../src/workspace/project.js";
+import { getWorktreeCwd, setProjectCwd, setWorktreeCwd } from "../../../src/workspace/project.js";
 
 let dir;
 let remoteDir;
@@ -352,9 +352,14 @@ describe("tools - git actions (real repo)", () => {
 		assert.equal(add.ok, true, add.error);
 		// Simulate a stale worktree: the directory is removed but git metadata remains.
 		fs.rmSync(wtPath, { recursive: true, force: true });
-		// Checkout of the branch should now succeed after pruning the stale worktree.
+		// The guard clears the stale worktree cwd and refuses the write.
 		const co = await g({ action: "checkout", branch: "stale-branch" });
-		assert.equal(co.ok, true, co.error);
+		assert.equal(co.ok, false);
+		assert.equal(co.kind, "stale-worktree");
+		assert.equal(getWorktreeCwd(), "", "stale cwd must be cleared");
+		// Now that the worktree scope is cleared, checkout succeeds.
+		const co2 = await g({ action: "checkout", branch: "stale-branch" });
+		assert.equal(co2.ok, true, co2.error);
 		// Return to main, then verify branch delete also recovers from a stale worktree.
 		await g({ action: "checkout", branch: "main" });
 		const wtPath2 = path.join(os.tmpdir(), `madz stale2 ${Date.now()}`);
@@ -367,8 +372,13 @@ describe("tools - git actions (real repo)", () => {
 		});
 		assert.equal(add2.ok, true, add2.error);
 		fs.rmSync(wtPath2, { recursive: true, force: true });
+		// Guard clears stale cwd and refuses the delete.
 		const del = await g({ action: "branch", delete: true, branch: "stale-branch2" });
-		assert.equal(del.ok, true, del.error);
+		assert.equal(del.ok, false);
+		assert.equal(del.kind, "stale-worktree");
+		// Retry now that scope is cleared.
+		const del2 = await g({ action: "branch", delete: true, branch: "stale-branch2" });
+		assert.equal(del2.ok, true, del2.error);
 	});
 
 	it("apply a patch via stdin", async () => {
@@ -462,5 +472,138 @@ describe("tools - git actions (real repo)", () => {
 		]) {
 			assert.ok(git.schema.safeParse(input).success, JSON.stringify(input));
 		}
+	});
+});
+
+describe("tools - git worktree invariant guard", () => {
+	let dir;
+	let wtPath;
+	const g = (input) => gitImpl(input, { cwd: dir });
+	const cleanEnv = () => {
+		const env = { ...process.env };
+		for (const name of Object.keys(env)) if (name.startsWith("GIT_")) delete env[name];
+		return env;
+	};
+	const sh = (...args) =>
+		execFileSync("git", args, { cwd: dir, encoding: "utf-8", env: cleanEnv() });
+
+	before(() => {
+		dir = fs.mkdtempSync(path.join(os.tmpdir(), "madz-guard-"));
+		sh("init", "-b", "main");
+		sh("config", "user.name", "Test");
+		sh("config", "user.email", "t@example.com");
+		sh("config", "commit.gpgsign", "false");
+		fs.writeFileSync(path.join(dir, "a.txt"), "a\n");
+		sh("add", "a.txt");
+		sh("commit", "-m", "initial");
+		wtPath = path.join(os.tmpdir(), `madz-guard-wt-${Date.now()}`);
+	});
+
+	after(() => {
+		setWorktreeCwd("");
+		fs.rmSync(dir, { recursive: true, force: true });
+		fs.rmSync(wtPath, { recursive: true, force: true });
+	});
+
+	it("refuses a write targeting the main repo while a worktree is active", async () => {
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "guard-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// Attempt a write with an explicit cwd pointing at the main repo.
+		const commit = await gitImpl(
+			{ action: "commit", message: "should be refused", all: true },
+			{ cwd: dir },
+		);
+		assert.equal(commit.ok, false);
+		assert.equal(commit.kind, "worktree-scope");
+		assert.match(commit.error, /not the active worktree/);
+		// Clean up.
+		setWorktreeCwd("");
+		await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+	});
+
+	it("allows a write targeting the worktree while a worktree is active", async () => {
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "guard-ok-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// Write inside the worktree should succeed.
+		fs.writeFileSync(path.join(wtPath, "b.txt"), "b\n");
+		const addInWt = await gitImpl({ action: "add", paths: ["b.txt"] }, { cwd: wtPath });
+		assert.equal(addInWt.ok, true, addInWt.error);
+		// Clean up.
+		setWorktreeCwd("");
+		await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+	});
+
+	it("clears a stale worktree cwd and refuses the write", async () => {
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "guard-stale-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// Remove the worktree directory externally to simulate staleness.
+		fs.rmSync(wtPath, { recursive: true, force: true });
+		// The guard should detect the stale cwd, clear it, and refuse.
+		const commit = await g({ action: "commit", message: "stale", all: true });
+		assert.equal(commit.ok, false);
+		assert.equal(commit.kind, "stale-worktree");
+		assert.equal(getWorktreeCwd(), "", "stale cwd must be cleared");
+		// Clean up git metadata.
+		await g({ action: "worktree", sub: "prune" });
+		await g({ action: "branch", delete: true, branch: "guard-stale-branch", force: true });
+	});
+
+	it("read actions are not guarded when a worktree is active", async () => {
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "guard-read-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// A read action (log) targeting the main repo should succeed.
+		const log = await gitImpl({ action: "log" }, { cwd: dir });
+		assert.equal(log.ok, true, log.error);
+		// Clean up.
+		setWorktreeCwd("");
+		await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+	});
+
+	it("worktree remove reports corrupted core.bare in the main repo", async () => {
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch: "guard-bare-branch",
+			ref: "main",
+		});
+		assert.equal(add.ok, true, add.error);
+		// Simulate the corruption: set core.bare = true in the main repo.
+		sh("config", "core.bare", "true");
+		// Remove the worktree — the integrity check should detect the corruption.
+		const rm = await g({ action: "worktree", sub: "remove", path: wtPath, force: true });
+		assert.equal(rm.ok, false);
+		assert.equal(rm.kind, "corrupted-config");
+		assert.match(rm.error, /core\.bare/);
+		// Repair and verify.
+		sh("config", "core.bare", "false");
+		const status = await g({ action: "status" });
+		assert.equal(status.ok, true, status.error);
+		// Clean up branch.
+		await g({ action: "branch", delete: true, branch: "guard-bare-branch", force: true });
 	});
 });
