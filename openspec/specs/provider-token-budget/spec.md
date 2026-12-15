@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change configurable-tokens-per-minute-rate-limiting. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Rolling token window tracks consumed tokens
 The `src/provider/tokenBudget.js` module SHALL maintain a rolling 60-second window of consumed tokens. The `consume(tokens)` function SHALL record a token consumption entry with a timestamp, and `current()` SHALL return the sum of tokens consumed within the last 60 seconds, evicting entries older than 60 seconds.
 
@@ -118,12 +120,21 @@ middleware SHALL log the error as an exceeded token budget rather than an opaque
 - **THEN** the error is not attributed to an exceeded token budget
 
 ### Requirement: Middleware is a no-op when the budget is disabled
+
 When `maxTokensMinute` is `0`, the middleware SHALL pass through to `handler(request)` without reserving,
-reconciling, releasing, or delaying.
+reconciling, releasing, or delaying — but SHALL still handle context-window errors and 429 retries.
 
 #### Scenario: disabled middleware does not touch the budget
 - **WHEN** `maxTokensMinute` is `0` and a dispatch occurs
 - **THEN** `reserve` is not called and `current()` remains `0`
+
+#### Scenario: disabled middleware still compacts on context-window error
+- **WHEN** `maxTokensMinute` is `0` and a 400 context-window error occurs
+- **THEN** `onContextWindowExceeded` is invoked and the request is re-sent once
+
+#### Scenario: disabled middleware still retries 429
+- **WHEN** `maxTokensMinute` is `0` and a 429 error occurs
+- **THEN** the request is retried once after the delay
 
 ### Requirement: Atomic reserve prevents concurrent overshoot
 The token budget SHALL expose a `reserve(estimatedTokens)` function that atomically waits for capacity and
@@ -197,4 +208,3 @@ The `TokenBudget` middleware SHALL estimate the cost of a model request by calli
 #### Scenario: Middleware normalizes -1 maxTokens to zero
 - **WHEN** the `TokenBudget` middleware estimates a request cost with `maxTokens: -1`
 - **THEN** it treats `-1` as `0` (no output budget)
-

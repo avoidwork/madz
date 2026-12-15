@@ -59,12 +59,18 @@ function makeRequest(text = "hello") {
 }
 
 describe("createTokenBudgetMiddleware factory", () => {
-	it("returns null when maxTokensMinute is 0", () => {
-		assert.strictEqual(createTokenBudgetMiddleware({ maxTokensMinute: 0, model: "gpt-4o" }), null);
+	it("returns a middleware when maxTokensMinute is 0 (budget disabled, context-window handling active)", () => {
+		const mw = createTokenBudgetMiddleware({ maxTokensMinute: 0, model: "gpt-4o" });
+		assert.ok(mw, "middleware must be non-null even when budget is disabled");
+		assert.strictEqual(mw.name, "TokenBudget");
+		assert.strictEqual(typeof mw.wrapModelCall, "function");
 	});
 
-	it("returns null when maxTokensMinute is absent", () => {
-		assert.strictEqual(createTokenBudgetMiddleware({ model: "gpt-4o" }), null);
+	it("returns a middleware when maxTokensMinute is absent (budget disabled, context-window handling active)", () => {
+		const mw = createTokenBudgetMiddleware({ model: "gpt-4o" });
+		assert.ok(mw, "middleware must be non-null even when budget is absent");
+		assert.strictEqual(mw.name, "TokenBudget");
+		assert.strictEqual(typeof mw.wrapModelCall, "function");
 	});
 
 	it("names the middleware TokenBudget and exposes wrapModelCall", () => {
@@ -431,6 +437,71 @@ describe("TokenBudget.wrapModelCall 400 context-window compaction", () => {
 			/context length/,
 		);
 		assert.strictEqual(compactCalls, 1, "should compact once before surfacing");
+	});
+});
+
+describe("TokenBudget context-window compaction with budget disabled (maxTokensMinute: 0)", () => {
+	it("triggers compaction and re-send on a 400 context-window error when maxTokensMinute is 0", async () => {
+		let compactCalls = 0;
+		let handlerCalls = 0;
+		const mw = createTokenBudgetMiddleware({
+			maxTokensMinute: 0,
+			model: makeMockModel(),
+			maxTokens: 0,
+			sleep: noSleep,
+			onContextWindowExceeded: async () => {
+				compactCalls += 1;
+			},
+		});
+		const result = await mw.wrapModelCall(makeRequest(), async () => {
+			handlerCalls += 1;
+			if (handlerCalls === 1) {
+				const e = new Error("prompt exceeds the context window");
+				e.status = 400;
+				throw e;
+			}
+			return { usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } };
+		});
+		assert.strictEqual(compactCalls, 1, "should compact exactly once");
+		assert.strictEqual(handlerCalls, 2, "should re-send the request once");
+		assert.strictEqual(result.usage_metadata.total_tokens, 15);
+	});
+
+	it("does not charge any budget when maxTokensMinute is 0", async () => {
+		const mw = createTokenBudgetMiddleware({
+			maxTokensMinute: 0,
+			model: makeMockModel(),
+			maxTokens: 0,
+			sleep: noSleep,
+			onContextWindowExceeded: async () => {},
+		});
+		const result = await mw.wrapModelCall(makeRequest(), async () => ({
+			usage_metadata: { input_tokens: 100, output_tokens: 50, total_tokens: 150 },
+		}));
+		assert.strictEqual(result.usage_metadata.total_tokens, 150);
+	});
+
+	it("retries a 429 even when budget is disabled", async () => {
+		let calls = 0;
+		const mw = createTokenBudgetMiddleware({
+			maxTokensMinute: 0,
+			model: makeMockModel(),
+			maxTokens: 0,
+			sleep: noSleep,
+			onContextWindowExceeded: async () => {},
+		});
+		const result = await mw.wrapModelCall(makeRequest(), async () => {
+			calls += 1;
+			if (calls === 1) {
+				const e = new Error("rate limited");
+				e.status = 429;
+				e.headers = { "retry-after": "0" };
+				throw e;
+			}
+			return { usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } };
+		});
+		assert.strictEqual(calls, 2, "should retry the 429 once");
+		assert.strictEqual(result.usage_metadata.total_tokens, 15);
 	});
 });
 

@@ -479,9 +479,10 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// Token-budget enforcement middleware. Registered LAST: AgentNode composes
 	// the wrapModelCall chain backwards, so the last entry is innermost and
 	// observes the final post-summarization/post-truncation message set.
-	// Returns null when maxTokensMinute is 0/unset, so it is spread in conditionally.
-	// The `onContextWindowExceeded` callback compacts the context via the agent's
-	// exposed compaction path and lets the middleware re-send the request once.
+	// Always returns a middleware; budget enforcement is conditional on
+	// maxTokensMinute > 0, but context-window compaction and 429 retries are
+	// always active. The `onContextWindowExceeded` callback compacts the context
+	// via the agent's exposed compaction path and lets the middleware re-send.
 	let compactOnContextWindowExceeded;
 	const tokenBudgetMiddleware = createTokenBudgetMiddleware({
 		maxTokensMinute: providerConfig.rateLimit?.maxTokensMinute,
@@ -579,7 +580,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 				: []),
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
-			...(tokenBudgetMiddleware ? [tokenBudgetMiddleware] : []),
+			tokenBudgetMiddleware,
 			// Innermost: measures the request exactly as sent, against the raw response.
 			createContextCalibrationMiddleware({ model }),
 		],
