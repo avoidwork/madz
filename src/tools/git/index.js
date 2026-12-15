@@ -69,9 +69,9 @@ const REV_PARSE_FLAGS = [
 /** Branch names that need `allowProtected: true` for destructive operations. */
 const PROTECTED_BRANCHES = /^(main|master|trunk|develop|production)$/;
 
-/** Config keys that can lead to command execution; refused for set/unset. */
+/** Config keys that can lead to command execution or corrupt repository state; refused for set/unset. */
 const DANGEROUS_CONFIG_KEYS =
-	/^(core\.(sshcommand|editor|pager|hookspath|fsmonitor|askpass|gitproxy)|alias\.|credential\.|filter\.|diff\..*\.(command|textconv)|diff\.external|merge\..*\.driver|sequence\.editor|gpg\.|url\.|include|protocol\.|uploadpack\.|receive\.)/i;
+	/^(core\.(sshcommand|editor|pager|hookspath|fsmonitor|askpass|gitproxy|bare)|alias\.|credential\.|filter\.|diff\..*\.(command|textconv)|diff\.external|merge\..*\.driver|sequence\.editor|gpg\.|url\.|include|protocol\.|uploadpack\.|receive\.)/i;
 
 /** Environment variables that make git target a specific repository or index. */
 const REPO_ENV_VARS = [

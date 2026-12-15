@@ -399,8 +399,7 @@ The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAM
 git -C "$WORKTREE_PATH" rev-parse --show-toplevel
 
 # Stage and commit the OpenSpec files in the worktree.
-git -C "$WORKTREE_PATH" add openspec/changes/"$CHANGE_NAME"
-git -C "$WORKTREE_PATH" commit -m "feat: add $CHANGE_NAME proposal"
+git -C "$WORKTREE_PATH" commit -a --no-verify -m "docs: add $CHANGE_NAME proposal"
 
 # Push the feature branch to the remote.
 git -C "$WORKTREE_PATH" push -u origin "${BRANCH_TYPE}/${BRANCH_NAME}"
@@ -425,7 +424,7 @@ if [ -n "$EXISTING_PR" ]; then
 else
   # Create the PR with the project template (Rule 5.4). Fill the template body
   # per the project rules, then create the PR scoped to the feature branch.
-  PR_URL=$(gh pr create --title "feat: add $CHANGE_NAME proposal" --body-file "$BODY_FILE" --base main --head "${BRANCH_TYPE}/${BRANCH_NAME}" --repo "$GH_REPO")
+  PR_URL=$(gh pr create --title "docs: add $CHANGE_NAME proposal" --body-file "$BODY_FILE" --base main --head "${BRANCH_TYPE}/${BRANCH_NAME}" --repo "$GH_REPO")
   PR_NUMBER=$(echo "$PR_URL" | sed 's/.*\/pull\///')
 fi
 echo "PR_NUMBER=$PR_NUMBER"

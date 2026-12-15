@@ -229,6 +229,8 @@ describe("tools - git actions (real repo)", () => {
 		assert.equal(missing.value, null);
 		const bad = await g({ action: "config", sub: "set", key: "core.sshCommand", value: "evil" });
 		assert.equal(bad.ok, false);
+		const bare = await g({ action: "config", sub: "set", key: "core.bare", value: "true" });
+		assert.equal(bare.ok, false);
 	});
 
 	it("tags: lightweight, annotated, delete, describe", async () => {
