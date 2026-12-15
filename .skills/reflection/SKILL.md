@@ -1,6 +1,7 @@
 ---
 name: "reflection"
 description: "Generate a narrative reflection summary from recent session history to capture mood, energy, and interaction quality."
+license: BSD 3-Clause
 metadata:
   author: "madz"
   version: "1.2"
