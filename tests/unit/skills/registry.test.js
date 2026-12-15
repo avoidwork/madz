@@ -118,3 +118,39 @@ describe("SkillRegistry.discover name drift", () => {
 		assert.strictEqual(catalog[0].name, "catalog-name");
 	});
 });
+
+describe("SkillRegistry include_tools", () => {
+	beforeEach(setup);
+	afterEach(cleanup);
+
+	it("exposes include_tools parsed from frontmatter on the registered skill", async () => {
+		const skillDir = join(testDir, "tool-skill");
+		mkdirSync(skillDir, { recursive: true });
+		writeFileSync(
+			join(skillDir, "SKILL.md"),
+			"---\nname: tool-skill\ndescription: A skill that declares tools\nmetadata:\n  include_tools: create_customer_request list_customer_requests\n---\n\nBody",
+		);
+
+		const registry = new SkillRegistry();
+		await registry.discover([testDir]);
+		const skill = registry.get("tool-skill");
+		assert.deepStrictEqual(skill.includeTools, [
+			"create_customer_request",
+			"list_customer_requests",
+		]);
+	});
+
+	it("exposes an empty includeTools array when no tools are declared", async () => {
+		const skillDir = join(testDir, "plain-skill");
+		mkdirSync(skillDir, { recursive: true });
+		writeFileSync(
+			join(skillDir, "SKILL.md"),
+			"---\nname: plain-skill\ndescription: A plain skill\n---\n\nBody",
+		);
+
+		const registry = new SkillRegistry();
+		await registry.discover([testDir]);
+		const skill = registry.get("plain-skill");
+		assert.deepStrictEqual(skill.includeTools, []);
+	});
+});

@@ -9,6 +9,22 @@ const config = loadConfig();
 const cwd = config.cwd || process.cwd();
 
 /**
+ * Parse the `include_tools` disclosure from a skill's frontmatter metadata.
+ *
+ * The deepagents framework reads `metadata.include_tools` as a space-separated
+ * string of tool names. madz stores the full frontmatter on the skill's
+ * `metadata`, so the value lives at `metadata.metadata.include_tools`. A
+ * non-string or absent value yields an empty list.
+ * @param {object} metadata - The skill's frontmatter metadata
+ * @returns {string[]} The declared tool names
+ */
+export function parseIncludeTools(metadata) {
+	const value = metadata?.metadata?.include_tools;
+	if (typeof value !== "string") return [];
+	return value.split(/\s+/).filter(Boolean);
+}
+
+/**
  * Ensure the skills directory exists by creating it if necessary.
  * @param {string} [skillsDir="skills/"] - Path to the skills directory
  * @param {string} [cwdParam] - Directory the skills directory is resolved against (defaults to the configured cwd)
@@ -75,6 +91,7 @@ export class SkillRegistry {
 				path: skill.path,
 				name: dirName,
 				metadata: skill.metadata,
+				includeTools: parseIncludeTools(skill.metadata),
 				bundled: skill.bundled,
 				validated: true,
 				errors: [],
@@ -210,6 +227,7 @@ export class SkillRegistry {
 			path: metadata._path || "",
 			name,
 			metadata,
+			includeTools: parseIncludeTools(metadata),
 			bundled: false,
 			validated: true,
 			errors: [],

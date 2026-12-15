@@ -576,7 +576,13 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			filesystemMiddleware,
 			createCodeInterpreterMiddleware(),
 			...(skillPaths.length > 0
-				? [createSkillsMiddleware({ registry: skillRegistry, sources: skillPaths })]
+				? [
+						createSkillsMiddleware({
+							registry: skillRegistry,
+							sources: skillPaths,
+							tools: orchestratorTools,
+						}),
+					]
 				: []),
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),

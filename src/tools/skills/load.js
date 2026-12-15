@@ -50,7 +50,7 @@ async function enumerateSkillFiles(skillDir, limit = 10) {
  * @param {object} input - The action input
  * @param {object} [options] - Runtime options
  * @param {object} [options.registry] - SkillRegistry instance
- * @returns {Promise<{ name: string, body: string, directory: string, files: string[] }>}
+ * @returns {Promise<{ name: string, body: string, directory: string, files: string[], includeTools: string[] }>}
  */
 export async function loadSkillImpl(input, options = {}) {
 	const { name } = input;
@@ -62,6 +62,7 @@ export async function loadSkillImpl(input, options = {}) {
 			body: "",
 			directory: "",
 			files: [],
+			includeTools: [],
 			error: "Skill registry is unavailable.",
 		};
 	}
@@ -73,6 +74,7 @@ export async function loadSkillImpl(input, options = {}) {
 			body: "",
 			directory: "",
 			files: [],
+			includeTools: [],
 			error: `Skill "${name}" not found.`,
 		};
 	}
@@ -83,6 +85,7 @@ export async function loadSkillImpl(input, options = {}) {
 			body: "",
 			directory: "",
 			files: [],
+			includeTools: [],
 			error: `Skill "${name}" is disabled.`,
 		};
 	}
@@ -98,12 +101,19 @@ export async function loadSkillImpl(input, options = {}) {
 					body: "",
 					directory: skill.metadata?._directory || "",
 					files: [],
+					includeTools: [],
 					error: `Skill "${name}" body could not be loaded.`,
 				};
 			}
 			const directory = skill.metadata?._directory || "";
 			const files = directory ? await enumerateSkillFiles(directory) : [];
-			return { name, body, directory, files };
+			return {
+				name,
+				body,
+				directory,
+				files,
+				includeTools: skill.includeTools || [],
+			};
 		},
 	});
 	skillDurationHistogram.record(Date.now() - startedAt);
