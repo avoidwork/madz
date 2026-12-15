@@ -11,6 +11,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import { AIMessage } from "@langchain/core/messages";
 import { createSkillsMiddleware } from "../../src/agent/skillsMiddleware.js";
 
 /**
@@ -95,5 +96,107 @@ describe("createSkillsMiddleware", () => {
 			return r;
 		});
 		assert.ok(handled, "handler should be invoked");
+	});
+
+	it("discloses declared tools when a skill is loaded via the skill tool", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: (name) => (name === "tool-skill" ? { includeTools: ["create_customer_request"] } : null),
+		};
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [{ name: "create_customer_request" }],
+		});
+		const messages = [
+			new AIMessage({
+				content: "",
+				tool_calls: [{ name: "skill", args: { action: "load", name: "tool-skill" }, id: "call_1" }],
+			}),
+		];
+		const { request } = makeRequest();
+		request.messages = messages;
+		request.tools = [];
+		request.state = {};
+		let disclosedTools;
+		await mw.wrapModelCall(request, (r) => {
+			disclosedTools = r.tools;
+			return { content: "ok" };
+		});
+		assert.ok(
+			disclosedTools.some((t) => t.name === "create_customer_request"),
+			"declared tool should be disclosed to the model call",
+		);
+	});
+
+	it("does not disclose tools when no skill declares include_tools", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: () => null,
+		};
+		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const { request } = makeRequest();
+		request.messages = [];
+		request.tools = [];
+		request.state = {};
+		let disclosedTools;
+		await mw.wrapModelCall(request, (r) => {
+			disclosedTools = r.tools;
+			return { content: "ok" };
+		});
+		assert.deepStrictEqual(disclosedTools, []);
+	});
+
+	it("gates a disclosed tool at call time via wrapToolCall", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: () => null,
+		};
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [{ name: "create_customer_request" }],
+		});
+		const request = {
+			toolCall: { name: "create_customer_request" },
+			state: { _skillToolsDisclosed: { create_customer_request: "create_customer_request" } },
+			runtime: {},
+		};
+		let gatedTool;
+		await mw.wrapToolCall(request, (r) => {
+			gatedTool = r.tool;
+			return r;
+		});
+		assert.strictEqual(gatedTool.name, "create_customer_request");
+	});
+
+	it("passes through a tool call that was not disclosed", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: () => null,
+		};
+		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const request = {
+			toolCall: { name: "unrelated_tool" },
+			state: { _skillToolsDisclosed: {} },
+			runtime: {},
+		};
+		let handled = false;
+		await mw.wrapToolCall(request, (r) => {
+			handled = true;
+			return r;
+		});
+		assert.ok(handled, "undisclosed tool should pass through");
+	});
+
+	it("supports pinnedSkills via beforeModel", async () => {
+		const registry = {
+			getCatalog: () => [],
+			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
+		};
+		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.ok(Array.isArray(result.messages), "pinned skill should produce messages");
+		assert.strictEqual(result.messages.length, 1);
 	});
 });

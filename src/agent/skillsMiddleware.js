@@ -1,6 +1,9 @@
+import { z } from "zod";
 import { createMiddleware } from "langchain";
-import { StateSchema } from "@langchain/langgraph";
-import { skillsMetadataValue, filesValue } from "deepagents";
+import { StateSchema, Command, Overwrite, ReducedValue } from "@langchain/langgraph";
+import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import { skillsMetadataValue, filesValue, pinnedSkillsValue } from "deepagents";
+import { logger } from "../shared/logger.js";
 
 /**
  * Skills System prompt template injected by the replacement middleware.
@@ -89,6 +92,126 @@ function formatSkillsList(skills) {
 }
 
 /**
+ * Return a tool's name, whether it is a tool instance or a provider object.
+ * @param {object} tool - The tool
+ * @returns {string | undefined} The tool name
+ */
+function toolName(tool) {
+	if (tool && typeof tool.function === "object" && tool.function) return tool.function.name;
+	return typeof tool.name === "string" ? tool.name : undefined;
+}
+
+/**
+ * Build a skill-tool resolver from an array of tools or a resolver function.
+ *
+ * The deepagents framework resolves an `include_tools` name to the tool
+ * instance(s) it names. madz passes its orchestrator tools here so a declared
+ * include name can be resolved to the actual tool to disclose and gate.
+ * @param {Array<object> | Function} [tools] - Tools array or resolver function
+ * @returns {Function} A resolver `(name) => tool[]`
+ */
+function toSkillToolResolver(tools) {
+	if (tools != null && !Array.isArray(tools)) {
+		return tools;
+	}
+	const entries = tools ?? [];
+	const byName = new Map(entries.map((t) => [t.name, t]));
+	return (name) => (byName.has(name) ? [byName.get(name)] : []);
+}
+
+/**
+ * Call a skill-tool resolver for one include name, keeping the first of each
+ * tool name.
+ * @param {Function} resolver - The resolver
+ * @param {string} includeName - The include name
+ * @param {object} [runtime] - Runtime context
+ * @returns {Promise<object[]>} The resolved tools
+ */
+async function callSkillToolResolver(resolver, includeName, runtime) {
+	const result = await resolver(includeName, runtime);
+	if (!Array.isArray(result)) return [];
+	const tools = new Map();
+	for (const item of result) {
+		if (item && typeof item.name === "string" && !tools.has(item.name)) tools.set(item.name, item);
+	}
+	return [...tools.values()];
+}
+
+/**
+ * Return every `skill({ action: "load" })` call that names a skill declaring
+ * `include_tools`, in message order.
+ *
+ * The deepagents framework's disclosure trigger (`findSkillReads`) keys off
+ * `read_file` tool calls. madz loads skills via the `skill` tool's `load`
+ * action instead, so this trigger watches `skill` tool calls with
+ * `action: "load"` rather than `read_file`.
+ * @param {Array<object>} messages - The conversation messages
+ * @param {object} registry - The madz SkillRegistry
+ * @returns {Array<{ index: number, includeNames: string[] }>} The skill loads
+ */
+function findSkillLoads(messages, registry) {
+	const reads = [];
+	if (!Array.isArray(messages)) return reads;
+	messages.forEach((message, index) => {
+		if (!AIMessage.isInstance(message)) return;
+		for (const toolCall of message.tool_calls ?? []) {
+			if (toolCall.name !== "skill") continue;
+			if (toolCall.args?.action !== "load") continue;
+			const skillName = toolCall.args?.name;
+			if (!skillName) continue;
+			const skill = registry?.get?.(skillName);
+			const includeNames = skill?.includeTools ?? [];
+			if (includeNames.length > 0) reads.push({ index, includeNames });
+		}
+	});
+	return reads;
+}
+
+/**
+ * Disclose the tools the loaded skills' include names produce to one model call.
+ *
+ * Returns the request to send, and the record of the skill tools it discloses,
+ * for the tool-time gate.
+ * @param {object} request - The model request
+ * @param {Array<{ index: number, includeNames: string[] }>} reads - The skill loads
+ * @param {Function} resolver - The skill-tool resolver
+ * @returns {Promise<{ request: object, record: object }>} The disclosed request and record
+ */
+async function discloseSkillTools(request, reads, resolver) {
+	const requestTools = new Map();
+	for (const tool of request.tools ?? []) {
+		const name = toolName(tool);
+		if (name !== undefined) requestTools.set(name, tool);
+	}
+	const names = [
+		...new Set(
+			reads.flatMap((read) => read.includeNames.filter((name) => !requestTools.has(name))),
+		),
+	];
+	const resolved = await Promise.all(
+		names.map((name) => callSkillToolResolver(resolver, name, request.runtime)),
+	);
+	const disclosed = new Map();
+	const record = {};
+	for (let i = 0; i < names.length; i++) {
+		const includeName = names[i];
+		for (const tool of resolved[i]) {
+			if (disclosed.has(tool.name) || requestTools.has(tool.name)) continue;
+			disclosed.set(tool.name, tool);
+			record[tool.name] = includeName;
+		}
+	}
+	if (disclosed.size === 0) return { request, record };
+	return {
+		request: {
+			...request,
+			tools: [...(request.tools ?? []), ...disclosed.values()],
+		},
+		record,
+	};
+}
+
+/**
  * Create the replacement `SkillsMiddleware`.
  *
  * Displaces deepagents' auto-created `SkillsMiddleware` via same-name merge in
@@ -97,21 +220,51 @@ function formatSkillsList(skills) {
  * than `read_file`, and it loads skill metadata from madz's already-discovered
  * `SkillRegistry` instead of re-reading the backend.
  *
+ * It also restores the framework's `include_tools` disclosure affordance: when
+ * a skill declaring `include_tools` is loaded via the `skill` tool's `load`
+ * action, the declared tools are disclosed to the next model call and gated at
+ * call time via `wrapToolCall`.
+ *
  * @param {Object} options - Middleware options
  * @param {Object} options.registry - madz `SkillRegistry` instance (already discovered)
  * @param {string[]} options.sources - Skill source paths (for the locations section)
+ * @param {Array<object> | Function} [options.tools] - Tools array or resolver for `include_tools` disclosure
  * @returns {Object} The middleware
  */
 export function createSkillsMiddleware(options = {}) {
-	const { registry, sources = [] } = options;
+	const { registry, sources = [], tools = [] } = options;
+	const skillToolResolver = toSkillToolResolver(tools);
 
 	return createMiddleware({
 		name: "SkillsMiddleware",
 		stateSchema: new StateSchema({
 			skillsMetadata: skillsMetadataValue,
 			files: filesValue,
+			pinnedSkills: pinnedSkillsValue,
+			_skillToolsDisclosed: new ReducedValue(z.record(z.string(), z.string()).optional(), {
+				reducer: (_previous, next) => next,
+			}),
 		}),
-		wrapModelCall(request, handler) {
+		async beforeModel(state) {
+			const pinnedNames = state.pinnedSkills ?? [];
+			if (pinnedNames.length === 0) return;
+			const messages = [];
+			for (const name of pinnedNames) {
+				const body = await registry?.getSkillBody?.(name);
+				if (!body) continue;
+				messages.push(
+					new HumanMessage({
+						content: body,
+						additional_kwargs: { lc_source: "pinned_skill", skill: { path: name } },
+					}),
+				);
+			}
+			return {
+				...(messages.length > 0 && { messages }),
+				pinnedSkills: new Overwrite([]),
+			};
+		},
+		async wrapModelCall(request, handler) {
 			const catalog = registry?.getCatalog?.() ?? [];
 			const skillsLocations = formatSkillsLocations(sources);
 			const skillsList = formatSkillsList(catalog);
@@ -121,9 +274,43 @@ export function createSkillsMiddleware(options = {}) {
 			).replace("{skills_list}", skillsList);
 
 			const newSystemMessage = request.systemMessage.concat(skillsSection);
-			return handler({
+			const prompted = {
 				...request,
 				systemMessage: newSystemMessage,
+			};
+
+			const reads = findSkillLoads(request.messages, registry);
+			const { request: disclosed, record } =
+				reads.length === 0
+					? { request: prompted, record: {} }
+					: await discloseSkillTools(prompted, reads, skillToolResolver);
+
+			const response = await handler(disclosed);
+			const stored = request.state?._skillToolsDisclosed;
+			if (Object.keys(stored ?? {}).length === 0 && Object.keys(record).length === 0)
+				return response;
+			if (typeof response === "object" && response !== null && "structuredResponse" in response)
+				return response;
+			return new Command({ update: { _skillToolsDisclosed: record } });
+		},
+		async wrapToolCall(request, handler) {
+			if (request.tool !== undefined) return handler(request);
+			const name = request.toolCall.name;
+			const record = request.state?._skillToolsDisclosed ?? {};
+			const includeName = Object.hasOwn(record, name) ? record[name] : undefined;
+			if (includeName === undefined) return handler(request);
+			const tool = (
+				await callSkillToolResolver(skillToolResolver, includeName, request.runtime)
+			).find((candidate) => candidate.name === name);
+			if (tool === undefined) {
+				logger.warn(
+					`Skill tool '${name}' was disclosed via '${includeName}', but the resolver no longer returns it`,
+				);
+				return handler(request);
+			}
+			return handler({
+				...request,
+				tool,
 			});
 		},
 	});

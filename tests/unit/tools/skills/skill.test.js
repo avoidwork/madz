@@ -97,4 +97,26 @@ describe("skill tool", () => {
 		const result = await skillImpl({ action: "load", name: "ghost-skill" }, { registry });
 		assert.ok(result.error.includes("could not be loaded"));
 	});
+
+	it("surfaces include_tools declared in frontmatter metadata", async () => {
+		const skillDir = join(testDir, "tool-skill");
+		mkdirSync(skillDir, { recursive: true });
+		writeFileSync(
+			join(skillDir, "SKILL.md"),
+			"---\nname: tool-skill\ndescription: A skill that declares tools\nmetadata:\n  include_tools: create_customer_request list_customer_requests\n---\n\nBody",
+		);
+		const registry = new SkillRegistry();
+		await registry.discover([testDir]);
+		const result = await skillImpl({ action: "load", name: "tool-skill" }, { registry });
+		assert.deepStrictEqual(result.includeTools, [
+			"create_customer_request",
+			"list_customer_requests",
+		]);
+	});
+
+	it("returns an empty includeTools array when a skill declares none", async () => {
+		const registry = await makeRegistry();
+		const result = await skillImpl({ action: "load", name: "my-skill" }, { registry });
+		assert.deepStrictEqual(result.includeTools, []);
+	});
 });
