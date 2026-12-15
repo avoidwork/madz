@@ -19,13 +19,13 @@ Delete all local branches except `main`. Pure git — no npm, no package.json re
 
 Check current state and confirm we're not on a branch that will be deleted:
 
-1. **Check current branch** — Call the git tool with `action: "branch"`, `sub: "list"`, `current: true`.
+1. **Check current branch** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true`.
 
-2. **Handle detached HEAD** — If the current branch is empty, you are in detached HEAD state. Call the git tool with `action: "checkout"`, `branch: "main"` to switch to main before purging.
+2. **Handle detached HEAD** — If the current branch is empty, you are in detached HEAD state. Invoke the `git` tool with `action: "checkout"`, `branch: "main"` to switch to main before purging.
 
 3. **Warn if not on main** — If the current branch is not `main`, log a warning: the current branch will be skipped.
 
-4. **Show branches that will be deleted** — Call the git tool with `action: "branch"`, `sub: "list"`, `all: false`. Filter out `main` and the current branch. Report the count.
+4. **Show branches that will be deleted** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `all: false`. Filter out `main` and the current branch. Report the count.
 
 If no branches to purge, report and stop.
 
@@ -33,13 +33,13 @@ If no branches to purge, report and stop.
 
 Delete all branches except `main` and the current branch:
 
-For each branch to delete, call the git tool with `action: "branch"`, `delete: true`, `branch: "<name>"`, `force: true`.
+For each branch to delete, invoke the `git` tool with `action: "branch"`, `delete: true`, `branch: "<name>"`, `force: true`.
 
 **Handle failure:** If any branch fails to delete (e.g., it's checked out), the loop continues — only successfully deleted branches are counted. Report any failures at the end.
 
 ## Report
 
-Call the git tool with `action: "branch"`, `sub: "list"`, `all: false` to count remaining branches (excluding `main` and the current branch). Report the count.
+Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `all: false` to count remaining branches (excluding `main` and the current branch). Report the count.
 
 ## Examples
 

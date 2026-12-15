@@ -222,17 +222,9 @@ Create the worktree with the feature branch in one call, through the `git` tool'
 
 Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
 
-Use the git tool for verification (the tool resolves the worktree-scoped cwd automatically):
+**Verify the worktree target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-```bash
-# VERIFY the worktree is the intended target before any further work.
-# Use the git tool — it resolves the worktree-scoped cwd via getWorktreeCwd().
-# rev-parse --show-toplevel must print $WORKTREE_PATH.
-# branch --show-current must print ${BRANCH_TYPE}/${BRANCH_NAME}.
-```
-
-Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"` — the result must equal `$WORKTREE_PATH`. If it does not, abort.
-Call the git tool with `action: "branch"`, `sub: "list"`, `current: true` — the result must be `${BRANCH_TYPE}/${BRANCH_NAME}`. If it is not, abort.
+**Verify the feature branch** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true`. The result must be `${BRANCH_TYPE}/${BRANCH_NAME}`. If it is not, abort.
 
 ---
 
@@ -394,18 +386,18 @@ Example answer: false
 
 The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAME}`). Stage, commit, and push the OpenSpec files using the git tool:
 
-1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
+1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-2. **Stage and commit** — Call the git tool with `action: "commit"`, `all: true`, `noVerify: true`, `message: "docs: add $CHANGE_NAME proposal"`. The tool stages all changes and commits in the worktree.
+2. **Stage and commit** — Invoke the `git` tool with `action: "commit"`, `all: true`, `noVerify: true`, `message: "docs: add $CHANGE_NAME proposal"`. The tool stages all changes and commits in the worktree.
 
-3. **Push** — Call the git tool with `action: "push"`, `setUpstream: true`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes the feature branch from the worktree.
+3. **Push** — Invoke the `git` tool with `action: "push"`, `setUpstream: true`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes the feature branch from the worktree.
 
 Create the PR (or reuse an existing one) with `gh`, scoped to the repo and the feature branch:
 
 ```bash
-# Determine the repo dynamically via the git tool.
-# Call the git tool with action: "remote", sub: "get-url", remote: "origin".
-# Parse the result to extract owner/repo.
+# Determine the repo dynamically.
+# Invoke the git tool with action: "remote", sub: "get-url", remote: "origin" to get the remote URL.
+# Then parse it to extract owner/repo:
 GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
   GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
@@ -534,13 +526,13 @@ If any verification fails, fix the issues and re-verify.
 
 Stage, commit, and push the implementation files using the git tool:
 
-1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
+1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-2. **Stage** — Call the git tool with `action: "add"`, `all: true` (or `paths: [...]` for specific files). The tool stages changes in the worktree.
+2. **Stage** — Invoke the `git` tool with `action: "add"`, `all: true` (or `paths: [...]` for specific files). The tool stages changes in the worktree.
 
-3. **Commit** — Call the git tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
+3. **Commit** — Invoke the `git` tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
 
-4. **Push** — Call the git tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
+4. **Push** — Invoke the `git` tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
 
 The PR was created in Step 6 (or already exists). The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
 
@@ -683,13 +675,13 @@ Example answer: false
 
 2. **Push the archive (and all remaining changes) to the open PR** using the git tool. Do **not** chain `commit-push` — it is not worktree-aware and corrupts the main repo.
 
-    1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
+    1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-    2. **Stage** — Call the git tool with `action: "add"`, `all: true`. The tool stages the archived change directory, any delta specs synced from the archive, and any remaining implementation fixes from Step 9.
+    2. **Stage** — Invoke the `git` tool with `action: "add"`, `all: true`. The tool stages the archived change directory, any delta specs synced from the archive, and any remaining implementation fixes from Step 9.
 
-    3. **Commit** — Call the git tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
+    3. **Commit** — Invoke the `git` tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
 
-    4. **Push** — Call the git tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
+    4. **Push** — Invoke the `git` tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
 
     The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
 

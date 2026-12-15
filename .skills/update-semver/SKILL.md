@@ -105,10 +105,9 @@ The timestamp uses ISO 8601 format in UTC. Colons are replaced with dashes (`%H-
 
 Verify the worktree was created and is the intended target before any further work. This is the single most important guard: every subsequent command must operate on the worktree, never on the main repo.
 
-Use the git tool for verification (the tool resolves the worktree-scoped cwd automatically):
+**Verify the worktree target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"` — the result must equal `$WORKTREE_PATH`. If it does not, abort.
-Call the git tool with `action: "branch"`, `sub: "list"`, `current: true` — the result must be `$BRANCH`. If it is not, abort.
+**Verify the release branch** — Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true`. The result must be `$BRANCH`. If it is not, abort.
 
 **All subsequent steps run against the worktree.** Do NOT rely on `cd` persisting — each code block is a fresh shell. Use the git tool for all git operations (it resolves the worktree-scoped cwd automatically):
 
@@ -317,15 +316,15 @@ This installs dependencies (ensuring lockfile is current), runs `build` if the p
 
 **Do not chain `commit-push`.** It is not worktree-aware and corrupts the main repo when invoked from a worktree context. All git operations here go through the `git` tool, which resolves the worktree-scoped cwd automatically.
 
-1. **Verify the target** — Call the git tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
+1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
 
-2. **Stage all files** — Call the git tool with `action: "add"`, `all: true`. Nothing left behind.
+2. **Stage all files** — Invoke the `git` tool with `action: "add"`, `all: true`. Nothing left behind.
 
-3. **Commit** — Call the git tool with `action: "commit"`, `message: "chore: release v$NEW_VERSION"`, `noVerify: true`. The release commit skips the pre-commit hook because the changelog and version bump are the release artifacts; CI validates the result.
+3. **Commit** — Invoke the `git` tool with `action: "commit"`, `message: "chore: release v$NEW_VERSION"`, `noVerify: true`. The release commit skips the pre-commit hook because the changelog and version bump are the release artifacts; CI validates the result.
 
-4. **Push** — Call the git tool with `action: "push"`, `setUpstream: true`, `branch: "$BRANCH"`, `remote: "origin"`.
+4. **Push** — Invoke the `git` tool with `action: "push"`, `setUpstream: true`, `branch: "$BRANCH"`, `remote: "origin"`.
 
-5. **Open a PR** — Determine the repo dynamically (call the git tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"` and parse owner/repo), then create the PR:
+5. **Open a PR** — Determine the repo dynamically (invoke the `git` tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"` and parse owner/repo), then create the PR:
 
 ```bash
 PR_URL=$(gh pr create --title "chore: release v$NEW_VERSION" --body "Release v$NEW_VERSION.\n\nBump: $BUMP ($REASON)\nFrom: ${TARGET_TAG:-initial}\nChangelog: updated" --base main --head "$BRANCH" --repo "$GH_REPO")
