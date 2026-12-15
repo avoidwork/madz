@@ -36,7 +36,7 @@ Whether this run uses OpenSpec is decided by the `SKIP_OPENSPEC` flag if set, ot
 # Otherwise, detect from the openspec/ directory.
 if [ "${SKIP_OPENSPEC:-false}" = "true" ]; then
   USE_OPENSPEC=false
-elif [ -d "$(git rev-parse --show-toplevel)/openspec" ]; then
+elif [ -d "$PROJECT_ROOT/openspec" ]; then
   USE_OPENSPEC=true
 else
   USE_OPENSPEC=false
@@ -74,9 +74,10 @@ The user provides a list of goals/features in any format (natural language, JSON
 
 **Capture the project root and repository info (needed for worktree paths and gh commands):**
 
+Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"` to capture `PROJECT_ROOT`, and `action: "remote"`, `sub: "get-url"`, `remote: "origin"` to capture `GIT_REMOTE` (the result's `url` field). Then parse the repo:
+
 ```bash
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# PROJECT_ROOT and GIT_REMOTE are captured from the git tool results.
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
   GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\).git$/\1/')
 elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
@@ -376,7 +377,7 @@ Create the PR (or reuse an existing one) with `gh`, scoped to the repo and the f
 # Determine the repo dynamically.
 # Invoke the git tool with action: "remote", sub: "get-url", remote: "origin" to get the remote URL.
 # Then parse it to extract owner/repo:
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# GIT_REMOTE is captured from the git tool's remote get-url result (the `url` field).
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
   GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
 elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then

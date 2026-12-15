@@ -24,11 +24,10 @@ An autonomous issue scanner and fixer. Finds approved, unassigned issues and pro
 
 ### 1. Determine Repository
 
-Capture the project root and extract the repo from the git remote — never hardcode paths:
+Capture the project root and extract the repo from the git remote — never hardcode paths. Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"` to capture `PROJECT_ROOT`, and `action: "remote"`, `sub: "get-url"`, `remote: "origin"` to capture `GIT_REMOTE` (the result's `url` field):
 
 ```bash
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# PROJECT_ROOT and GIT_REMOTE are captured from the git tool results.
 if [ -z "$GIT_REMOTE" ]; then
   echo "ERROR: No git remote 'origin' found. Can't determine repository."
   exit 1
@@ -110,11 +109,10 @@ For each issue (in order):
 
    **This must run in the main repository checkout, not in a worktree.** The `fix-issue` → `create-feature` pipeline creates and cleans up isolated worktrees internally; those are throwaway checkouts for a single feature and must never be the target of this step. Run the commands from the primary project root (the main repo checkout, e.g. the directory `git rev-parse --show-toplevel` returns when no worktree is active), not from inside any worktree. Switching branches or pulling inside a worktree would corrupt the worktree's own branch state and does nothing to refresh the main checkout that the next run builds on.
 
-   ```bash
-   # Run from the main repository checkout, NOT from a worktree
-   git checkout main
-   git pull origin main
-   ```
+   Invoke the `git` tool from the main repository checkout (NOT from a worktree):
+   - `action: "checkout"`, `branch: "main"` to switch to main.
+   - `action: "pull"`, `remote: "origin"`, `branch: "main"` to pull the merged PR.
+   The git tool resolves the working directory automatically; do not use raw shell `git checkout`/`git pull`.
 
    If the PR was not merged (audit did not pass, auto-merge not enabled, or the PR is still open), skip this step — the next issue can still proceed, but note the stale base in the report.
 
@@ -141,7 +139,7 @@ The orchestrator inspects the actual state on disk and on GitHub to determine th
 
 ```bash
 # Derive the worktrees directory and the session worktree path from the repo root.
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
+# PROJECT_ROOT is captured from the git tool's rev-parse --show-toplevel result.
 WORKTREES_DIR="$(dirname "$PROJECT_ROOT")/$(basename "$PROJECT_ROOT").worktrees"
 
 # Find the most recent session worktree (if any).

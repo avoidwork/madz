@@ -26,9 +26,10 @@ Before touching any files, create a dedicated git worktree so the release work i
 
 **Capture the project root and repository info (needed for worktree paths and gh commands):**
 
+Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"` to capture `PROJECT_ROOT`, and `action: "remote"`, `sub: "get-url"`, `remote: "origin"` to capture `GIT_REMOTE` (the result's `url` field). Then parse the repo:
+
 ```bash
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
-GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+# PROJECT_ROOT and GIT_REMOTE are captured from the git tool results.
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
   GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\).git$/\1/')
 elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
@@ -114,10 +115,10 @@ echo "CURRENT_VERSION=$CURRENT_VERSION"
 
 The tag to compare against is the most recent tag on the current branch — the actual last release.
 
+Invoke the `git` tool with `action: "describe"`, `ref: "HEAD"`. The tool resolves the worktree-scoped cwd automatically and returns a `tag` field (null when no tag is reachable):
+
 ```bash
-# Use the git tool: action: "describe", ref: "HEAD", flags: ["--tags", "--abbrev=0"]
-# The tool resolves the worktree-scoped cwd automatically.
-TARGET_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+# TARGET_TAG is captured from the git tool's describe result (the `tag` field).
 echo "TARGET_TAG=$TARGET_TAG"
 ```
 
@@ -127,15 +128,10 @@ If no tag exists, set `TARGET_TAG=""` and use the entire history as the delta.
 
 Collect commit messages between the target tag and HEAD:
 
+Invoke the `git` tool with `action: "log"`, `ref: "${TARGET_TAG}..HEAD"`, `subject: true` (or `action: "log"`, `limit: 50`, `subject: true` if no tag). The tool resolves the worktree-scoped cwd automatically and returns a `subjects` array:
+
 ```bash
-# Use the git tool: action: "log", ref: "${TARGET_TAG}..HEAD", subject: true
-# Or if no tag: action: "log", limit: 50, subject: true
-# The tool resolves the worktree-scoped cwd automatically.
-if [ -n "$TARGET_TAG" ]; then
-  COMMITS=$(git log --pretty=format:"%s" "${TARGET_TAG}..HEAD")
-else
-  COMMITS=$(git log --pretty=format:"%s" --max-count=50)
-fi
+# COMMITS is captured from the git tool's log result (the `subjects` array).
 echo "COMMITS=$COMMITS"
 ```
 

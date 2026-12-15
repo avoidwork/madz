@@ -26,11 +26,11 @@ Update an existing pull request's title and description following project conven
 
     The PR number is provided in the chain context (the text after `/update-pr`). If no PR number is provided, report an error and stop — this skill requires a specific PR to update.
 
-    **Determine the target repository dynamically from the git remote.** Never hardcode a repo name:
+    **Determine the target repository dynamically from the git remote.** Never hardcode a repo name. Invoke the `git` tool with `action: "remote"`, `sub: "get-url"`, `remote: "origin"`; the result's `url` field is `GIT_REMOTE`. If `ok` is false, no remote 'origin' was found — report the error and stop.
 
     ```bash
-    # Extract owner/repo from git remote URL — handles both HTTPS and SSH
-    GIT_REMOTE=$(git remote get-url origin 2>/dev/null)
+    # GIT_REMOTE is captured from the git tool's remote get-url result (the `url` field).
+    # Extract owner/repo from the remote URL — handles both HTTPS and SSH.
     if echo "$GIT_REMOTE" | grep -q '^git@'; then
       GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
       if [ -z "$GH_REPO" ]; then
@@ -94,7 +94,7 @@ Update an existing pull request's title and description following project conven
 
    # Fetch the base and head refs first so the diff commands below succeed
    # in a worktree or fresh clone where the branch refs may not exist yet.
-   git fetch origin "$BASE_REF" "$HEAD_REF" 2>/dev/null || true
+   # Invoke the git tool with action: "fetch", remote: "origin", refs: ["$BASE_REF", "$HEAD_REF"].
    ```
 
    From this data, identify:
@@ -102,17 +102,10 @@ Update an existing pull request's title and description following project conven
    - **All commits** and their messages (these are your primary signal for the title)
    - **The nature of changes**: code, docs, tests, config, etc.
 
-   ```bash
-   # Get all commits on the branch (oldest first)
-   git log --reverse "${BASE_REF}..${HEAD_REF}" --oneline --no-decorate
-
-   # Get the full diff stats (files changed, lines added/removed)
-   git diff "${BASE_REF}..${HEAD_REF}" --stat
-
-   # Get the full diff (for detailed change analysis) — NOTE: On large branches, this may produce very large output.
-   # If output exceeds ~50,000 characters, use --stat only and note "Large delta — full diff truncated."
-   git diff "${BASE_REF}..${HEAD_REF}"
-   ```
+   Invoke the `git` tool for the delta:
+   - **Commits:** `action: "log"`, `ref: "${BASE_REF}..${HEAD_REF}"`, `reverse: true` for oldest-first ordering.
+   - **Diff stats:** `action: "diff"`, `ref: "${BASE_REF}..${HEAD_REF}"`, `stat: true`.
+   - **Full diff:** `action: "diff"`, `ref: "${BASE_REF}..${HEAD_REF}"`, `patch: true`. NOTE: On large branches this may produce very large output. If output exceeds ~50,000 characters, use `stat: true` only and note "Large delta — full diff truncated."
 
 5. **Draft the title**
 

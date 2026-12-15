@@ -192,8 +192,11 @@ Push the branch to the remote — this is the point of the skill.
 
 Before creating a new PR, check whether one already exists:
 
+Invoke the `git` tool with `action: "branch"`, `sub: "list"`, `current: true` to get the current branch, then use it as the `--head` value:
+
 ```bash
-EXISTING_PR_URL=$(gh pr list --head "$(git branch --show-current)" --base main --state open --json url --jq '.[0].url' 2>/dev/null || true)
+# CURRENT_BRANCH is captured from the git tool's branch --show-current result.
+EXISTING_PR_URL=$(gh pr list --head "$CURRENT_BRANCH" --base main --state open --json url --jq '.[0].url' 2>/dev/null || true)
 ```
 
 - **If a URL is returned:** Do **not** create a new PR. Extract the PR number and print it as structured output:
@@ -254,14 +257,12 @@ done
 ```bash
 BODY_FILE=$(mktemp)
 
-# Capture the commit subject and changed files for substitution
-COMMIT_SUBJECT=$(git log -1 --oneline | sed 's/^[a-f0-9]* //')
-# Handle root commit (no parent) gracefully
-if git rev-parse HEAD~1 >/dev/null 2>&1; then
-  CHANGED_FILES=$(git diff --name-only HEAD~1 | head -5 | tr '\n' ', ' | sed 's/,$//')
-else
-  CHANGED_FILES=$(git diff --name-only --cached | head -5 | tr '\n' ', ' | sed 's/,$//')
-fi
+# Capture the commit subject and changed files for substitution.
+# COMMIT_SUBJECT is captured from the git tool's log action (action: "log", limit: 1).
+# CHANGED_FILES is captured from the git tool's diff action (action: "diff", nameOnly: true,
+# ref: "HEAD~1") when a parent exists, else (action: "diff", cached: true, nameOnly: true).
+COMMIT_SUBJECT="<captured from git tool log>"
+CHANGED_FILES="<captured from git tool diff>"
 
 # Read the template and populate its real sections. The template does NOT
 # contain literal placeholders like <commit subject> — it has real sections
@@ -292,15 +293,14 @@ sed -e "s|Describe the changes in 1-3 sentences. Use \"N/A\" if not applicable.|
 ```bash
 BODY_FILE=$(mktemp)
 
-# Handle root commit (no parent) gracefully
-if git rev-parse HEAD~1 >/dev/null 2>&1; then
-  CHANGED_FILES=$(git diff --name-only HEAD~1 | head -5 | tr '\n' ', ' | sed 's/,$//')
-else
-  CHANGED_FILES=$(git diff --name-only --cached | head -5 | tr '\n' ', ' | sed 's/,$//')
-fi
+# CHANGED_FILES is captured from the git tool's diff action (action: "diff", nameOnly: true,
+# ref: "HEAD~1") when a parent exists, else (action: "diff", cached: true, nameOnly: true).
+# COMMIT_SUBJECT is captured from the git tool's log action (action: "log", limit: 1).
+CHANGED_FILES="<captured from git tool diff>"
+COMMIT_SUBJECT="<captured from git tool log>"
 
 cat > "$BODY_FILE" << BODYEOF
-**Commit:** \`$(git log -1 --oneline)\`
+**Commit:** \`$COMMIT_SUBJECT\`
 
 **Changed files:** \`$CHANGED_FILES\`
 BODYEOF
@@ -321,7 +321,9 @@ fi
 
 ```bash
 # Base branch: derive from the repo default, not a hardcoded 'main'.
-BASE_BRANCH="${BASE_BRANCH:-$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')}"
+# Invoke the git tool with action: "remote", sub: "show", remote: "origin"; the
+# result's `head` field is the default branch. Fall back to 'main' if unavailable.
+BASE_BRANCH="${BASE_BRANCH:-$DEFAULT_BRANCH}"
 if [ -z "$BASE_BRANCH" ]; then
   BASE_BRANCH="main"
 fi
