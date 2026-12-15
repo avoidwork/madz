@@ -399,8 +399,7 @@ The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAM
 git -C "$WORKTREE_PATH" rev-parse --show-toplevel
 
 # Stage and commit the OpenSpec files in the worktree.
-git -C "$WORKTREE_PATH" add openspec/changes/"$CHANGE_NAME"
-git -C "$WORKTREE_PATH" commit --no-verify -m "docs: add $CHANGE_NAME proposal"
+git -C "$WORKTREE_PATH" commit -a --no-verify -m "docs: add $CHANGE_NAME proposal"
 
 # Push the feature branch to the remote.
 git -C "$WORKTREE_PATH" push -u origin "${BRANCH_TYPE}/${BRANCH_NAME}"
