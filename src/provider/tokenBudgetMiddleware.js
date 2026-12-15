@@ -68,7 +68,8 @@ function readUsage(result) {
  *
  * @param {Object} options - Middleware options
  * @param {number} options.maxTokensMinute - Rolling tokens-per-minute budget.
- *   `0` (or absent) disables enforcement and returns `null`.
+ *   `0` (or absent) disables budget enforcement but the middleware is still
+ *   returned so context-window compaction and 429 retries remain active.
  * @param {Object} options.model - The model instance, used to estimate token
  *   counts via `model.getNumTokensFromMessages(messages)`.
  * @param {number} [options.maxTokens] - Output token budget added to the estimate
@@ -84,13 +85,13 @@ function readUsage(result) {
  *   re-send succeeds it is persisted via a `Command`, so the checkpointer agrees
  *   with the window the model was actually sent. Writing state out-of-band
  *   (`updateState`) from inside a running step is lost when the step commits.
- * @returns {Object|null} The middleware, or `null` when the budget is disabled
+ * @returns {Object} The middleware (always non-null; budget enforcement is conditional)
  */
 export function createTokenBudgetMiddleware(options = {}) {
 	const maxTokensMinute = options.maxTokensMinute || 0;
-	if (!Number.isFinite(maxTokensMinute) || maxTokensMinute <= 0) return null;
+	const budgetEnabled = Number.isFinite(maxTokensMinute) && maxTokensMinute > 0;
 
-	const budget = options.budget ?? getSharedTokenBudget(maxTokensMinute);
+	const budget = budgetEnabled ? (options.budget ?? getSharedTokenBudget(maxTokensMinute)) : null;
 	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 	const onContextWindowExceeded = options.onContextWindowExceeded;
 	const model = options.model;
@@ -134,19 +135,21 @@ export function createTokenBudgetMiddleware(options = {}) {
 	return createMiddleware({
 		name: "TokenBudget",
 		async wrapModelCall(request, handler) {
-			let estimatedCost = await estimateCost(request);
+			let estimatedCost = budgetEnabled ? await estimateCost(request) : 0;
 			let rateRetries = 0;
 			let contextRetries = 0;
 			let stateUpdate;
 
 			for (;;) {
-				// Atomically wait for capacity and record the reservation.
-				const handle = await budget.reserve(estimatedCost);
+				// Atomically wait for capacity and record the reservation (when budget is enabled).
+				const handle = budget ? await budget.reserve(estimatedCost) : null;
 				try {
 					const result = await handler(request);
 					// Reconcile the reserved entry to the actual usage reported by the API.
-					const actual = readUsageTokens(result);
-					if (actual > 0) budget.reconcile(handle, actual);
+					if (budget) {
+						const actual = readUsageTokens(result);
+						if (actual > 0) budget.reconcile(handle, actual);
+					}
 					// Record the same usage on the telemetry counter, split by dimension.
 					const usage = readUsage(result);
 					if (usage) {
@@ -160,7 +163,7 @@ export function createTokenBudgetMiddleware(options = {}) {
 					return result;
 				} catch (err) {
 					// A failed attempt must not consume budget.
-					budget.release(handle);
+					if (budget) budget.release(handle);
 
 					// A 400 context-window error means the conversation exceeds the
 					// model's context length. Compact the context and re-send once.
@@ -192,13 +195,13 @@ export function createTokenBudgetMiddleware(options = {}) {
 							throw err;
 						}
 						// The compacted request is smaller; re-estimate before re-pacing.
-						estimatedCost = await estimateCost(request);
+						if (budget) estimatedCost = await estimateCost(request);
 						continue;
 					}
 
 					if (!isRateLimitError(err)) throw err;
 
-					if (budget.current() > maxTokensMinute) {
+					if (budget && budget.current() > maxTokensMinute) {
 						logger.warn(
 							{ tokens: budget.current(), maxTokensMinute },
 							"[provider] Rate-limit error attributed to exceeded token budget",
