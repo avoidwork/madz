@@ -454,11 +454,15 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 	// being orphans. The span is ended when the turn settles.
 	return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
 		// Capture the message state before this turn so an interrupt can restore
-		// to it, dropping only the aborted turn's messages. Best effort: if the
-		// read fails, fall back to an empty baseline (the previous behavior).
+		// to it, dropping only the aborted turn's partial assistant output. The
+		// incoming HumanMessage is included in the baseline so it is preserved
+		// on the thread after an interrupt — the conversation continues from the
+		// user's message, not from an empty thread. Best effort: if the read
+		// fails, fall back to an empty baseline (the previous behavior).
 		try {
 			const state = await agent.getState(currentSessionConfig());
-			turnBaselineMessages = state?.values?.messages ?? [];
+			const inputMessages = Array.isArray(input?.messages) ? input.messages : [];
+			turnBaselineMessages = [...(state?.values?.messages ?? []), ...inputMessages];
 		} catch (_err) {
 			turnBaselineMessages = [];
 		}
