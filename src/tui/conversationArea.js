@@ -718,6 +718,14 @@ const ConversationArea = forwardRef(function ConversationArea(
 					sessionState.popExchange();
 				}
 			} else {
+				// A hard stream error (network, provider, etc.) can leave a partial
+				// text-only AIMessage checkpointed on the thread. Clear it so the
+				// next dispatch starts fresh rather than resuming the failed turn's
+				// context. Best effort: a failure is logged and the error still
+				// surfaces to the user.
+				if (resetThreadState) {
+					await resetThreadState();
+				}
 				if (onSaveSession) {
 					onSaveSession();
 				}
