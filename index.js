@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage, RemoveMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import React from "react";
 import yargs from "yargs";
@@ -127,6 +127,7 @@ let shutdownFn = null;
 let slackListener = null;
 let compactContext;
 let getContextMessages;
+let resetThreadState;
 
 let bootstrapPromise = null;
 
@@ -373,6 +374,26 @@ async function doBootstrap() {
 		}
 	};
 
+	// Clear the checkpointed `messages` channel so a mid-turn interrupt does not
+	// leave a stale partial AIMessage (or dangling tool_calls) that the next
+	// HumanMessage would be appended after. The TUI calls this from
+	// handleInterrupt before dispatching the user's next message. The
+	// `__remove_all__` sentinel replaces the whole history, mirroring
+	// compactAgentContext; the caller re-seeds the thread with the new message.
+	resetThreadState = async () => {
+		try {
+			await agent.updateState(
+				currentSessionConfig(),
+				{ messages: [new RemoveMessage({ id: "__remove_all__" })] },
+				"model_request",
+			);
+			return true;
+		} catch (err) {
+			logger.warn(`[interrupt] failed to reset thread state: ${err.message}`);
+			return false;
+		}
+	};
+
 	showToolResults = config.tui?.showToolResults;
 
 	// Slack Socket Mode listener — conversation mode only. The listener persists
@@ -517,6 +538,20 @@ export async function switchProvider(name) {
 		// compactContext closes over `agent`, so it has to be re-bound to the new one.
 		compactContext = (options) =>
 			agent.compactContext(currentSessionConfig(), sessionState, options);
+		// resetThreadState also closes over `agent`; re-bind it to the new one.
+		resetThreadState = async () => {
+			try {
+				await agent.updateState(
+					currentSessionConfig(),
+					{ messages: [new RemoveMessage({ id: "__remove_all__" })] },
+					"model_request",
+				);
+				return true;
+			} catch (err) {
+				logger.warn(`[interrupt] failed to reset thread state: ${err.message}`);
+				return false;
+			}
+		};
 	}
 	return { provider: providerName, model: providerConfig?.model || "" };
 }
@@ -717,6 +752,7 @@ async function runInteractive() {
 			checkpointer,
 			compactContext,
 			getContextMessages,
+			resetThreadState,
 			model,
 			systemPrompt,
 			contextLength,
