@@ -2,6 +2,11 @@ import React, { useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { COMMAND_GROUPS } from "./commandHelp.js";
 
+/**
+ * ASCII-art banner rendered at startup, split into lines.
+ * Each element is a single line of the banner artwork.
+ * @type {string[]}
+ */
 export const BANNER_ART = `
    . .    .       . .       . .             
 .+'|=|\`+.=|\`+. .+'|=|\`+. .+'|=|\`+. |~~|=|~~|

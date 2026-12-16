@@ -8,6 +8,16 @@ const PROGRESS_PREFIX = (current, total) => {
 	return " (" + current + "/" + total + ")";
 };
 
+/**
+ * Onboarding panel — drives the interactive onboarding flow.
+ * Renders the current onboarding prompt and advances through phases,
+ * calling `onComplete` when the flow reaches the TRANSCEND phase.
+ * @param {Object} props
+ * @param {Object} props.onboarding - The onboarding controller
+ * @param {() => void} props.onComplete - Called when onboarding completes
+ * @param {() => void} [props._onExit] - Reserved exit callback
+ * @param {number} props.responseId - Increments to trigger a prompt refresh
+ */
 export function OnboardingPanel({ onboarding, onComplete, _onExit, responseId }) {
 	const [messages, setMessages] = useState([]);
 	const [phase, setPhase] = useState(null);
