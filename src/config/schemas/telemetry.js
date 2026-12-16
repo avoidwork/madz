@@ -6,6 +6,10 @@ const TelemetryExporterSchema = z.object({
 	timeoutMs: z.number().int().positive().default(10000),
 });
 
+/**
+ * Telemetry (OpenTelemetry) configuration section.
+ * @type {z.ZodObject}
+ */
 export const TelemetrySchema = z.object({
 	enabled: z.boolean().default(false),
 	exporter: TelemetryExporterSchema.default({
