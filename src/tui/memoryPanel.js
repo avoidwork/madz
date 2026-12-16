@@ -184,8 +184,3 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 			: null,
 	);
 }
-),
-				)
-			: null,
-	);
-}
