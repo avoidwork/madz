@@ -43,6 +43,10 @@ function ensureEntry(store, key) {
 			namespace: key,
 			segments: [],
 			toolCalls: [],
+			subagentType: undefined,
+			description: undefined,
+			status: "running",
+			startedAt: Date.now(),
 		};
 	}
 	return store[key];
@@ -63,6 +67,13 @@ export function updateSubagentStore(store, event) {
 	const entry = ensureEntry(next, key);
 	let segments = [...entry.segments];
 	const toolCalls = [...entry.toolCalls];
+	// Capture the subagent identity (agent type + task description) from the
+	// event when present, so the entry reflects the real agent type.
+	const subagentType = event.subagentType ?? entry.subagentType;
+	const description = event.description ?? entry.description;
+	// Track the live status. A subagent starts `running` and transitions to
+	// `done` or `error` as completion events arrive.
+	let status = entry.status;
 
 	switch (event.type) {
 		case "subagent_message": {
@@ -132,6 +143,14 @@ export function updateSubagentStore(store, event) {
 			}
 			break;
 		}
+		case "subagent_done": {
+			status = "done";
+			break;
+		}
+		case "subagent_error": {
+			status = "error";
+			break;
+		}
 		default:
 			break;
 	}
@@ -139,6 +158,9 @@ export function updateSubagentStore(store, event) {
 	next[key] = {
 		...entry,
 		segments,
+		subagentType,
+		description,
+		status,
 		// Cap history so long-running subagents don't grow without bound.
 		toolCalls: toolCalls.length > MAX_TOOL_CALLS ? toolCalls.slice(-MAX_TOOL_CALLS) : toolCalls,
 	};
