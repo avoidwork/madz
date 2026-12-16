@@ -182,6 +182,46 @@ describe("consumeStream lastEventType", () => {
 		assert.strictEqual(events.length, 2);
 	});
 
+	it("forwards an async_subagent notification as a distinct event", async () => {
+		const events = [];
+		const result = await consumeStream(
+			makeStream([
+				[
+					[],
+					"messages",
+					[
+						{
+							_getType: () => "human",
+							text: "Background task t_42 finished.",
+							additional_kwargs: {
+								lc_source: "async_subagent",
+								lc_data: { task_id: "t_42", status: "success" },
+							},
+						},
+					],
+				],
+			]),
+			(ev) => events.push(ev),
+		);
+		assert.strictEqual(events.length, 1);
+		assert.strictEqual(events[0].type, "async_subagent_notification");
+		assert.strictEqual(events[0].text, "Background task t_42 finished.");
+		assert.deepStrictEqual(events[0].data, { task_id: "t_42", status: "success" });
+		// A notification is not assistant output, so it must not set lastEventType.
+		assert.strictEqual(result.lastEventType, null);
+		assert.strictEqual(result.content, "");
+	});
+
+	it("does not emit a notification event for an ordinary human message", async () => {
+		const events = [];
+		const result = await consumeStream(
+			makeStream([[[], "messages", [{ _getType: () => "human", text: "You're looping" }]]]),
+			(ev) => events.push(ev),
+		);
+		assert.strictEqual(events.length, 0);
+		assert.strictEqual(result.lastEventType, null);
+	});
+
 	it("marks interrupted and stops on a clarify interrupt", async () => {
 		const result = await consumeStream(
 			makeStream([
