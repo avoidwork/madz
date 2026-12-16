@@ -24,7 +24,10 @@ const SqliteConnectionSchema = z.object({
 	file: z.string().optional().default(""),
 });
 
-/** SQL tool config section. */
+/**
+ * SQL tool configuration section.
+ * @type {z.ZodObject}
+ */
 export const SqlConfigSchema = z.object({
 	postgres: PostgresConnectionSchema.default({}),
 	sqlite: SqliteConnectionSchema.default({}),

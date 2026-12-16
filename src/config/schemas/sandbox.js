@@ -3,6 +3,10 @@ import { z } from "zod";
 /** A positive integer byte count. */
 const bytes = (n) => z.number().int().positive().default(n);
 
+/**
+ * Sandbox scope configuration section.
+ * @type {z.ZodObject}
+ */
 export const SandboxScopeSchema = z.object({
 	paths: z.array(z.string()).default(["./", "!node_modules/", "/tmp"]),
 	permissions: z.array(z.string()).default([]),

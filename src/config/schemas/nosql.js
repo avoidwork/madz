@@ -27,7 +27,10 @@ const RedisConnectionSchema = z.object({
 	db: z.number().int().nonnegative().default(0),
 });
 
-/** NoSQL tool config section. */
+/**
+ * NoSQL tool configuration section.
+ * @type {z.ZodObject}
+ */
 export const NosqlConfigSchema = z.object({
 	mongodb: MongodbConnectionSchema.default({}),
 	redis: RedisConnectionSchema.default({}),

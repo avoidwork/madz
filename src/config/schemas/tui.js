@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+/**
+ * TUI configuration section.
+ * @type {z.ZodObject}
+ */
 export const TuiSchema = z.object({
 	name: z.string().default("madz"),
 	overscan: z.number().int().min(0).default(10),

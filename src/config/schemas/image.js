@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+/**
+ * Image tool configuration section.
+ * @type {z.ZodObject}
+ */
 export const ImageSchema = z.object({
 	maxWidth: z.number().int().positive().default(1920),
 	/** Cap on image width/height in pixels for the `image` tool's `read` action. */

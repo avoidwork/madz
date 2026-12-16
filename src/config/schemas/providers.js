@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+/**
+ * Rate-limit configuration shared across providers.
+ * @type {z.ZodObject}
+ */
 export const RateLimitSchema = z.object({
 	requestsPerMinute: z.number().int().positive().default(60),
 	maxRetries: z.number().int().min(0).max(10).default(6),
@@ -66,6 +70,10 @@ const DuckDuckGoSearchSchema = z.object({
 	baseUrl: z.string().url().optional().default("https://html.duckduckgo.com/html/"),
 });
 
+/**
+ * Search provider configuration, one entry per supported backend.
+ * @type {z.ZodObject}
+ */
 export const SearchConfigSchema = z.object({
 	duckduckgo: DuckDuckGoSearchSchema.default({}),
 	searxng: SearXNGSearchSchema.default({}),
@@ -83,6 +91,10 @@ const ReasoningConfigSchema = z
 	})
 	.default({ effort: "medium" });
 
+/**
+ * OpenAI-compatible provider configuration.
+ * @type {z.ZodObject}
+ */
 export const OpenaiProviderConfigSchema = z.object({
 	type: z.literal("openai").default("openai"),
 	enabled: z.boolean().default(true),
@@ -98,6 +110,10 @@ export const OpenaiProviderConfigSchema = z.object({
 	rateLimit: RateLimitSchema.default({ requestsPerMinute: 60 }),
 });
 
+/**
+ * GitHub Copilot provider configuration.
+ * @type {z.ZodObject}
+ */
 export const CopilotProviderConfigSchema = z.object({
 	type: z.literal("github-copilot").default("github-copilot"),
 	enabled: z.boolean().default(true),
@@ -111,6 +127,10 @@ export const CopilotProviderConfigSchema = z.object({
 	rateLimit: RateLimitSchema.default({ requestsPerMinute: 60 }),
 });
 
+/**
+ * Azure OpenAI provider configuration.
+ * @type {z.ZodObject}
+ */
 export const AzureProviderConfigSchema = z.object({
 	type: z.literal("azure-openai").default("azure-openai"),
 	enabled: z.boolean().default(true),
@@ -130,6 +150,10 @@ export const AzureProviderConfigSchema = z.object({
 	rateLimit: RateLimitSchema.default({ requestsPerMinute: 60 }),
 });
 
+/**
+ * AWS Bedrock provider configuration.
+ * @type {z.ZodObject}
+ */
 export const BedrockProviderConfigSchema = z.object({
 	type: z.literal("bedrock").default("bedrock"),
 	enabled: z.boolean().default(true),
@@ -153,6 +177,11 @@ const _FalProviderConfigSchema = z.object({
 	credentials: FalCredentialsSchema,
 });
 
+/**
+ * Root providers map, keyed by provider name. Passthrough allows custom
+ * provider keys to be configured without failing validation.
+ * @type {z.ZodObject}
+ */
 export const ProvidersSchema = z
 	.object({
 		azure: AzureProviderConfigSchema.optional(),
@@ -171,11 +200,19 @@ export const GmailProviderSchema = z.object({
 	fromAddress: z.string().nullable().default(""),
 });
 
+/**
+ * Microsoft Graph email provider configuration.
+ * @type {z.ZodObject}
+ */
 export const GraphProviderSchema = z.object({
 	type: z.literal("graph").default("graph"),
 	userId: z.string().nullable().default("me"),
 });
 
+/**
+ * IMAP/SMTP email provider configuration.
+ * @type {z.ZodObject}
+ */
 export const ImapProviderSchema = z.object({
 	type: z.literal("imap").default("imap"),
 	imapHost: z.string().nullable().default("imap.gmail.com"),
@@ -185,12 +222,20 @@ export const ImapProviderSchema = z.object({
 	smtpPort: z.number().int().positive().default(587),
 });
 
+/**
+ * Discriminated union of email provider configs, keyed by `type`.
+ * @type {z.ZodDiscriminatedUnion}
+ */
 export const EmailProviderSchema = z.discriminatedUnion("type", [
 	GmailProviderSchema,
 	GraphProviderSchema,
 	ImapProviderSchema,
 ]);
 
+/**
+ * Email tool configuration section.
+ * @type {z.ZodObject}
+ */
 export const EmailConfigSchema = z.object({
 	provider: EmailProviderSchema.default({ type: "gmail" }),
 });
@@ -226,6 +271,10 @@ const MsGraphConfigSchema = z.object({
 	rateLimit: RateLimitSchema.default({ requestsPerMinute: 60 }),
 });
 
+/**
+ * Calendar tool configuration section.
+ * @type {z.ZodObject}
+ */
 export const CalendarConfigSchema = z.object({
 	active: z.enum(["google", "msgraph"]).optional(),
 	google: GoogleCalendarConfigSchema.default({}),

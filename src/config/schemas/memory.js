@@ -6,6 +6,10 @@ const MemoryGcSchema = z.object({
 	maxGcPerHour: z.number().int().positive().default(4),
 });
 
+/**
+ * Memory storage configuration section.
+ * @type {z.ZodObject}
+ */
 export const MemorySchema = z.object({
 	directory: z.string().default("memory/"),
 	contextDir: z.string().default("memory/context/"),
