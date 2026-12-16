@@ -115,46 +115,7 @@ Read the appropriate template from disk, then populate every section with synthe
 
 **This is purely a grammatical task.** Do not search the codebase, read source files, or look up implementation details. You are rephrasing and structuring what the user has already told you — not investigating the code. The audit (step 6) is where code investigation happens. If you don't know a detail, write `Unknown — user to confirm`.
 
-**Read the template first** — the skill must load the actual file from `.github/ISSUE_TEMPLATE/` so it stays in sync with whatever is on disk:
-
-- **bug** → first try `.github/ISSUE_TEMPLATE/bug_report.md`, fall back to `.github/ISSUE_TEMPLATE.md`
-- **feature** → first try `.github/ISSUE_TEMPLATE/feature_request.md`, fall back to `.github/ISSUE_TEMPLATE.md`
-- **chore**, **docs**, **test** → first try `.github/ISSUE_TEMPLATE/feature_request.md`, fall back to `.github/ISSUE_TEMPLATE.md`
-
-**Verify template exists before reading**; fall back gracefully:
-
-```bash
-# Determine which template to use
-if [ "$CATEGORY" = "bug" ]; then
-  TEMPLATE_PATH=".github/ISSUE_TEMPLATE/bug_report.md"
-else
-  TEMPLATE_PATH=".github/ISSUE_TEMPLATE/feature_request.md"
-fi
-
-# Try the specific template first, then fall back to the general one
-if [ ! -f "$TEMPLATE_PATH" ]; then
-  TEMPLATE_PATH=".github/ISSUE_TEMPLATE.md"
-fi
-
-# If nothing exists, report error and stop
-if [ ! -f "$TEMPLATE_PATH" ]; then
-  echo "ERROR: No issue template found. Expected one of:"
-  echo "  .github/ISSUE_TEMPLATE/bug_report.md"
-  echo "  .github/ISSUE_TEMPLATE/feature_request.md"
-  echo "  .github/ISSUE_TEMPLATE.md"
-  exit 1
-fi
-```
-
-The template may contain YAML frontmatter — strip it before populating. Use `sed` to remove lines between the first `---` and second `---` portably (with `-e` for multi-command):
-
-```bash
-# Strip YAML frontmatter (lines between first and second ---)
-# Two-pass approach for POSIX sed compatibility:
-#   Pass 1: delete from line 1 through first --- (inclusive)
-#   Pass 2: delete from the next --- through end of file
-sed '1,/^---$/d' "$TEMPLATE_PATH" | sed '1,/^---$/d'
-```
+> **Load this reference when:** you are in Step 4 and need the template-reading/stripping shell helpers, the feat/fix section-append rules, or the `$FULL_TEMPLATE_BODY` capture logic. Load `references/template-population.md` (Step 4 section).
 
 **Rules for synthesis:**
 - Fill **every** section. Never leave a section blank.
@@ -165,115 +126,31 @@ sed '1,/^---$/d' "$TEMPLATE_PATH" | sed '1,/^---$/d'
 - For fixes, the **Reproduction** steps should be concrete and sequential.
 - For fixes, the **Expected** vs **Actual** behavior should be clearly contrasted.
 
-**For feat issues, append these sections after the Proposed Solution (before Alternatives Considered):**
+**For feat issues, append these sections after the Proposed Solution (before Alternatives Considered):** Dependencies, Testing Strategy, Security Considerations.
 
-- **Dependencies** — Name the npm packages (or system dependencies) the implementation will use, with version ranges and a brief justification. If the user didn't specify, research the most common/active package for the capability. Format:
-  ```markdown
-  ## Dependencies
+**For fix issues, append these sections after the Expected/Actual contrast:** Root Cause Analysis, Testing Strategy, Security Considerations.
 
-  - **<Package name>** (v<x.y.z>+ — <brief justification, e.g., "actively maintained, 2M+ weekly downloads">)
-  - **System dependency** — <if applicable, e.g., "Python 3.10+ with pip">
-  ```
-
-- **Testing Strategy** — One paragraph describing how the feature will be tested. Include unit tests, integration tests, and edge cases. Format:
-  ```markdown
-  ## Testing Strategy
-
-  - **Unit tests**: <what to test, e.g., "Verify Zod schema validation for all inputs">
-  - **Integration test**: <how to test end-to-end, e.g., "Generate output and verify structure">
-  - **Edge cases**: <list 2-3 edge cases, e.g., "Empty input, very long text, unsupported formats">
-  ```
-
-- **Security Considerations** — One paragraph referencing AGENTS.md 1.2 requirements. Include credential management, input validation, and any OWASP-relevant concerns. Format:
-  ```markdown
-  ## Security Considerations
-
-  - **Credential storage**: <e.g., "All API keys stored in process.env only — never in config files">
-  - **Input validation**: <e.g., "Validate all user input against Zod schemas before processing">
-  - **OWASP**: <e.g., "Parameterized queries for all database operations, URL allowlist for outbound requests">
-  ```
-
-**For fix issues, append these sections after the Expected/Actual contrast:**
-
-- **Root Cause Analysis** — One paragraph describing the likely root cause based on the user's description. If you cannot determine the root cause from the description alone, write `Unknown — audit required`.
-- **Testing Strategy** — One paragraph describing regression tests to prevent recurrence.
-- **Security Considerations** — If the fix touches sensitive areas (auth, input handling, file I/O), note OWASP-relevant concerns.
-
-**Capture the populated template body** — store it in `$FULL_TEMPLATE_BODY` for use in Step 5:
-
-```bash
-# Read the template, strip frontmatter, and store in variable
-# Two-pass approach for POSIX sed compatibility:
-#   Pass 1: delete from line 1 through first --- (inclusive)
-#   Pass 2: delete from the next --- through end of file
-FULL_TEMPLATE_BODY=$(sed '1,/^---$/d' "$TEMPLATE_PATH" | sed '1,/^---$/d')
-```
+**Capture the populated template body** — store it in `$FULL_TEMPLATE_BODY` for use in Step 5. See `references/template-population.md` for the exact shell commands.
 
 ### 4.5. Populate Environment Section
 
 **If the template contains an "Environment" section, populate it with live machine details before creating the issue.** Do this after step 4 (Synthesize Description) and before step 5 (Create the Issue).
 
+> **Load this reference when:** you are in Step 4.5 and need the machine-detail gathering commands, the placeholder-replacement rules, and the `#` character handling guidance. Load `references/template-population.md` (Step 4.5 section).
+
 1. **Check for an Environment section** — Scan the populated template body for a section titled `## Environment` (or similar, case-insensitive). If none exists, skip this step.
-
-2. **Gather machine details:**
-   - **OS:** Run `uname -s` and `uname -r` to get the OS name and kernel version. Format: `OS_NAME KERNEL_VERSION` (e.g., `Linux 7.0.2-7-pve`).
-   - **Node.js:** Run `node --version` to get the Node version (e.g., `v25.8.1`).
-   - **madz version:** Read `package.json` from the project root and extract the `version` field. Use `node -e "console.log(require('./package.json').version)"`.
-   - **LLM provider:** If the user's description mentions a specific provider (e.g., OpenAI, Anthropic), use that. Otherwise write `Unknown — user to confirm`.
-
-3. **Replace placeholder values** — In the template body, replace the Environment section's placeholder lines with the actual values. Typical placeholders look like:
-   ```
-   - **OS**: (e.g., macOS 14.5, Ubuntu 24.04, Windows 11)
-   - **Node.js**: (e.g., 24.2.0)
-   - **madz version**: (e.g., 1.7.3 — check `npm list @avoidwork/madz` or Docker tag)
-   - **LLM provider**: (e.g., OpenAI gpt-4o, Anthropic claude-3.5-sonnet)
-   ```
-   Replace each line's placeholder with the actual value. Preserve the `**KEY**:` format.
-
-4. **Handle `#` characters carefully** — GitHub interprets `#` as a link trigger in certain contexts. When writing values, **always omit `#` in inline content**:
-
-    - ❌ `issue #290` in prose → ✅ `issue 290` in prose
-    - ❌ `line #42` → ✅ `line 42`
-    - ❌ `v25#8` → ✅ `v25.8`
-
-    **Exception:** Issue references in the form `#<number>` (e.g., `resolves #42`, `see #17`) are **preserved** and SHOULD NOT be stripped — GitHub uses them to create clickable links to those issues. This rule applies only to stray `#` characters in content, not to valid GitHub issue references.
-
+2. **Gather machine details** — OS, Node.js, madz version, LLM provider. See `references/template-population.md` for the exact commands.
+3. **Replace placeholder values** — Replace each placeholder line with the actual value, preserving the `**KEY**:` format.
+4. **Handle `#` characters carefully** — Omit `#` in inline content (e.g., `line 42` not `line #42`), but preserve valid issue references like `resolves #42`.
 5. **Write the updated body** to the temp file before proceeding to step 5.
 
 ### 4.6. Append Split Recommendation (if scope judgment triggered)
 
 **If step 2.5 flagged bundling, append a "Split Recommendation" section to the issue body.** This goes after the Environment section (step 4.5) and before the OpenSpec Note.
 
-```markdown
-## Split Recommendation
-
-This issue bundles multiple distinct capabilities. Consider splitting into separate issues:
-
-- **<Capability 1>** — <brief reason why it should be separate>
-- **<Capability 2>** — <brief reason why it should be separate>
-- **<Capability 3>** — <brief reason why it should be separate>
-
-**MVP recommendation:** Start with <first capability> as it has the least dependencies and highest immediate value.
-```
+> **Load this reference when:** you are in Step 4.6 and need the exact Split Recommendation markdown template and the example transformation. Load `references/template-population.md` (Step 4.6 section).
 
 **Write the updated body** to the temp file before proceeding to step 5.
-
-**Example transformation:**
-```
-Before:
-## Environment
-- **OS**: (e.g., macOS 14.5, Ubuntu 24.04, Windows 11)
-- **Node.js**: (e.g., 24.2.0)
-- **madz version**: (e.g., 1.7.3)
-- **LLM provider**: (e.g., OpenAI gpt-4o)
-
-After:
-## Environment
-- **OS**: Linux 7.0.2-7-pve
-- **Node.js**: v25.8.1
-- **madz version**: 1.7.5
-- **LLM provider**: OpenAI gpt-4o
-```
 
 ### 5. Create the Issue — **EXECUTE THIS BEFORE ANY CODE SEARCH**
 
@@ -500,76 +377,6 @@ Audit: <brief note on what was found — e.g., "root cause identified in callHan
 - **Label discipline is strict.** Only `bug`, `feature`, `chore`, `docs`, and `test` labels are valid. Never use `enhancement`, `improvement`, `refactor`, or any other label.
 - **Environment section must be populated.** If the template has an Environment section, always fill it with live machine details — never leave placeholders.
 
-## Example
+## Examples
 
-```
-User: create-issue the TUI hangs when the user types a very long command and presses enter
-
-Agent: Categorizing... This is a fix — the TUI should handle long input gracefully.
-
-Synthesizing title: fix: TUI hangs on long command input
-
-Filling bug_report template...
-  Summary: The TUI freezes when a user enters a command exceeding a certain length and presses Enter.
-  Reproduction: 1. Start madz TUI 2. Type a very long command (e.g., 500+ characters) 3. Press Enter
-  Expected: The command is processed or truncated gracefully.
-  Actual: The TUI becomes unresponsive and requires a force quit.
-  Root Cause: Unknown — audit required
-  Testing: Add regression test for long input in src/tui/inputPanel.test.js
-  Security: Input validation prevents buffer overflow and DoS
-
-Creating issue...
-Created issue #256: fix: TUI hangs on long command input
-URL: https://github.com/avoidwork/madz/issues/256
-
-Auditing codebase...
-  Found input handler in src/tui/inputPanel.ts:87 — no length validation before dispatch.
-  Related: src/tui/provider.ts handles command dispatch but assumes valid input.
-
-Updating issue with audit findings and fix steps...
-
-Created issue #256: fix: TUI hangs on long command input
-URL: https://github.com/avoidwork/madz/issues/256
-Category: fix
-Audit: Root cause in src/tui/inputPanel.ts:87 — no length validation before dispatch
-Fix: 5 steps provided — locate bug, add validation, handle error, add test, verify
-```
-
-## Example — Broad Scope (Split Recommended)
-
-```
-User: create-issue add Google Docs, Sheets, Drive, Word, Excel, and OneDrive integration
-
-Agent: Categorizing... This is a feat — new capability.
-Scope judgment: Bundles 6 distinct API integrations. Recommend splitting.
-
-Synthesizing title: feat: add Google Workspace / Microsoft 365 API integration
-
-Filling feature_request template...
-  Summary: Add tools for interacting with Google Workspace (Docs, Sheets, Drive) and Microsoft 365 (Word, Excel, OneDrive) via their respective APIs.
-  Motivation: Real office workflows live in cloud productivity suites — users need to create, edit, and manage documents in these platforms directly.
-  Proposed Solution: Create API integration tools for Google Docs, Sheets, Drive, Microsoft Word, Excel, and OneDrive.
-  Dependencies: googleapis (v144.x), @microsoft/microsoft-graph-client (v3.x), google-auth-library (v9.x), @azure/identity (v4.x), better-sqlite3 (v11.x)
-  Testing: Unit tests with mocked OAuth, integration tests with sandbox environments, edge cases for large docs and rate limits
-  Security: Encrypted token storage, least-privilege scopes, rate limiting, PII handling
-
-Creating issue...
-Created issue #783: feat: add Google Workspace / Microsoft 365 API integration
-URL: https://github.com/avoidwork/madz/issues/783
-
-Auditing codebase...
-  No existing cloud API tools found — this is a greenfield feature.
-  Integration point: src/tools/index.js for tool registration.
-  OAuth infrastructure: none exists yet — needs to be built first.
-
-Updating issue with audit findings, dependencies, testing, security, and fix steps...
-
-Created issue #783: feat: add Google Workspace / Microsoft 365 API integration
-URL: https://github.com/avoidwork/madz/issues/783
-Category: feat
-Audit: Greenfield — no existing cloud API tools, OAuth infrastructure needed first
-Split recommended: 6 APIs bundled — start with Google Docs + Sheets as MVP
-Fix: 6 steps provided — create tool files, register, test, document, verify
-```
-
----
+> **Load this reference when:** you want a worked example of the full `create-issue` workflow, or when you need to see how a typical fix or broad-scope feature issue is synthesized end-to-end. Load `references/examples.md`.
