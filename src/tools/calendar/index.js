@@ -7,6 +7,13 @@ import { CalendarProviderBase } from "./providers/base.js";
  * Re-export for testing and external use.
  */
 export { CalendarProviderBase } from "./providers/base.js";
+
+/**
+ * Find free time slots in a calendar for a given date range and duration.
+ * Bound re-export of `CalendarProviderBase.findFreeSlots`.
+ * @param {object} input - Search parameters (startDate, endDate, duration)
+ * @returns {Promise<object>} Result with available slots
+ */
 export const findFreeSlots = CalendarProviderBase.findFreeSlots.bind(CalendarProviderBase);
 
 /**

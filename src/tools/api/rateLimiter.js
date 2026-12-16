@@ -1,3 +1,6 @@
+/**
+ * Default rate limit: requests per second, per host.
+ */
 export const DEFAULT_RATE_LIMIT = 10; // requests per second, per host
 
 const WINDOW_MS = 1000;

@@ -497,6 +497,12 @@ export const imageSchema = z
 		}
 	});
 
+/**
+ * Image tool — read, resize, convert, or generate images.
+ * @param {object} input - Tool input with an action ('read', 'resize', 'metadata', 'convert', or 'generate')
+ * @param {object} [options] - Runtime options
+ * @returns {Promise<object>} Image result
+ */
 export const image = tool(imageImpl, {
 	name: "image",
 	description:

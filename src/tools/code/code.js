@@ -70,6 +70,12 @@ export async function codeImpl(input, options = {}) {
 	return indexCodeImpl(input, options);
 }
 
+/**
+ * Code tool — search and index project source code via a sqlite-vec vector store.
+ * @param {object} input - Tool input with action ('search' or 'index')
+ * @param {object} [options] - Runtime options
+ * @returns {Promise<object>} Search results or index status
+ */
 export const code = tool(codeImpl, {
 	name: "code",
 	description:

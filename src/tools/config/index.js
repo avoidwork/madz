@@ -80,6 +80,12 @@ export function _resetConfigCache() {
 	cachedSource = null;
 }
 
+/**
+ * Config tool — returns the full harness configuration as a parsed JSON object with secrets masked.
+ * @param {object} input - Tool input (empty, validated as strict object)
+ * @param {object} [options] - Runtime options
+ * @returns {Promise<object>} The resolved configuration with secrets masked
+ */
 export const config = tool(configImpl, {
 	name: "config",
 	description:

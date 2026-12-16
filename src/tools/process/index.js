@@ -11,6 +11,10 @@ import { getProjectCwd } from "../../workspace/project.js";
  */
 const config = loadConfig();
 
+/**
+ * Process tracker shared between shell and process tools.
+ * Maps process IDs to process entry objects.
+ */
 export const processTracker = new Map();
 let nextPid = 1000;
 
