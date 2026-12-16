@@ -237,3 +237,88 @@ describe("consumeStream lastEventType", () => {
 		assert.strictEqual(result.lastEventType, null);
 	});
 });
+
+describe("consumeStream subagent identity", () => {
+	it("attaches subagentType and description to subagent events from a task tool start", async () => {
+		const events = [];
+		await consumeStream(
+			makeStream([
+				[
+					[],
+					"tools",
+					{
+						event: "on_tool_start",
+						name: "task",
+						tool_call_id: "abc",
+						input: { description: "Fix the bug", subagent_type: "coding" },
+					},
+				],
+				[
+					["tools:abc"],
+					"messages",
+					[
+						{
+							_getType: () => "ai",
+							text: "subagent output",
+							content: [{ type: "text", text: "subagent output" }],
+						},
+					],
+				],
+			]),
+			(ev) => events.push(ev),
+		);
+		const subagentEvent = events.find((ev) => ev.type === "subagent_message");
+		assert.ok(subagentEvent, "a subagent_message event should be emitted");
+		assert.strictEqual(subagentEvent.subagentType, "coding");
+		assert.strictEqual(subagentEvent.description, "Fix the bug");
+	});
+
+	it("omits identity on subagent events when the namespace id was not seen in a task tool start", async () => {
+		const events = [];
+		await consumeStream(
+			makeStream([
+				[
+					["tools:abc"],
+					"messages",
+					[
+						{
+							_getType: () => "ai",
+							text: "subagent output",
+							content: [{ type: "text", text: "subagent output" }],
+						},
+					],
+				],
+			]),
+			(ev) => events.push(ev),
+		);
+		const subagentEvent = events.find((ev) => ev.type === "subagent_message");
+		assert.ok(subagentEvent, "a subagent_message event should be emitted");
+		assert.strictEqual(subagentEvent.subagentType, undefined);
+		assert.strictEqual(subagentEvent.description, undefined);
+	});
+
+	it("does not record identity for non-task tool starts", async () => {
+		const events = [];
+		await consumeStream(
+			makeStream([
+				[[], "tools", { event: "on_tool_start", name: "readFile", input: { path: "/tmp/x" } }],
+				[
+					["tools:abc"],
+					"messages",
+					[
+						{
+							_getType: () => "ai",
+							text: "subagent output",
+							content: [{ type: "text", text: "subagent output" }],
+						},
+					],
+				],
+			]),
+			(ev) => events.push(ev),
+		);
+		const subagentEvent = events.find((ev) => ev.type === "subagent_message");
+		assert.ok(subagentEvent, "a subagent_message event should be emitted");
+		assert.strictEqual(subagentEvent.subagentType, undefined);
+		assert.strictEqual(subagentEvent.description, undefined);
+	});
+});

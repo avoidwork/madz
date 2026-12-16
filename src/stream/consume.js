@@ -21,6 +21,36 @@ function subagentId(namespace) {
 }
 
 /**
+ * Extract the subagent identity from a `task` tool's `on_tool_start` input. The
+ * input carries `{ description, subagent_type }`, which identifies the agent
+ * type and the task description the orchestrator delegated.
+ * @param {unknown} input - The `on_tool_start` payload input.
+ * @returns {{subagentType: string, description: string} | undefined} The identity, or undefined when absent.
+ */
+function subagentIdentityFromInput(input) {
+	if (!input || typeof input !== "object") return undefined;
+	const subagentType = input.subagent_type;
+	const description = input.description;
+	if (typeof subagentType !== "string" && typeof description !== "string") return undefined;
+	return {
+		...(typeof subagentType === "string" ? { subagentType } : {}),
+		...(typeof description === "string" ? { description } : {}),
+	};
+}
+
+/**
+ * Resolve the subagent identity for a namespace from the identity map.
+ * @param {Map<string, {subagentType?: string, description?: string}>} map - The identity map.
+ * @param {unknown} namespace - The stream namespace.
+ * @returns {{subagentType?: string, description?: string} | undefined} The identity, or undefined when unknown.
+ */
+function resolveSubagentIdentity(map, namespace) {
+	const id = subagentId(namespace);
+	if (id == null) return undefined;
+	return map.get(id);
+}
+
+/**
  * Consume an agent stream, forwarding events to `streamingCallback` and
  * collecting the orchestrator's own text and reasoning.
  *
@@ -90,6 +120,10 @@ async function drainStream(stream, streamingCallback, options) {
 	/** The id of the subagent message currently streaming, tracked separately so it
 	 * never interferes with the orchestrator's own message-end detection. */
 	let currentSubagentMsgId = null;
+	/** Identity map keyed by tool call id, populated from `task` tool `on_tool_start`
+	 * events. Each entry is `{ subagentType, description }`. Used to attach the real
+	 * agent type and task description to emitted `subagent_*` events. */
+	const subagentIdentity = new Map();
 
 	// A message turn is start, stream, end. When it ends, collect the verdict of
 	// any worker check still running and release the detector's lists.
@@ -110,6 +144,9 @@ async function drainStream(stream, streamingCallback, options) {
 		// Subagent runs are nested under a `tools:<id>` namespace segment. Their
 		// events get a `subagent_` prefix so the TUI routes them separately.
 		const isSubagent = isSubagentNamespace(namespace);
+		// Resolve the subagent identity (agent type + task description) for this
+		// namespace, so it can be attached to emitted `subagent_*` events.
+		const identity = isSubagent ? resolveSubagentIdentity(subagentIdentity, namespace) : undefined;
 
 		// A human-in-the-loop interrupt (e.g. `clarify`) pauses the agent; stop
 		// consuming so the caller can ask the question and resume.
@@ -168,6 +205,7 @@ async function drainStream(stream, streamingCallback, options) {
 							text,
 							name: msg?.name,
 							namespace,
+							...identity,
 						});
 					}
 					if (!isSubagent) lastEventType = "tool";
@@ -205,6 +243,7 @@ async function drainStream(stream, streamingCallback, options) {
 						// The content-block index is the stable identifier for a streamed
 						// text block; it is normalized to `id` downstream.
 						...(msg?.content?.[0]?.index != null ? { index: msg.content[0].index } : {}),
+						...identity,
 					});
 				}
 				if (!isSubagent) lastEventType = "message";
@@ -228,6 +267,7 @@ async function drainStream(stream, streamingCallback, options) {
 						type: isSubagent ? "subagent_reasoning" : "reasoning",
 						text: reasoningContent,
 						namespace,
+						...identity,
 					});
 				}
 				if (!isSubagent) lastEventType = "reasoning";
@@ -251,6 +291,7 @@ async function drainStream(stream, streamingCallback, options) {
 								text: block.reasoning,
 								id: block.id,
 								namespace,
+								...identity,
 							});
 						}
 						if (!isSubagent) lastEventType = "reasoning";
@@ -276,10 +317,27 @@ async function drainStream(stream, streamingCallback, options) {
 				if (refusal) {
 					logger.warn({ reason: refusal }, "[stream] subagent model refusal detected");
 				}
+				// Signal the subagent's terminal status so the TUI can update the
+				// live status indicator. A refusal is an error; otherwise done.
+				if (streamingCallback) {
+					streamingCallback({
+						type: refusal ? "subagent_error" : "subagent_done",
+						namespace,
+						...identity,
+					});
+				}
 				endSubagentMessage(namespace);
 			}
 		} else if (mode === "tools") {
 			if (payload?.event === "on_tool_start") {
+				// Record the subagent identity when the orchestrator delegates via the
+				// `task` tool. The input carries `{ description, subagent_type }`, and
+				// the subagent's stream runs under the `tools:<call_id>` namespace, so
+				// the identity is keyed by the task tool's call id.
+				if (payload.name === "task" && typeof payload.tool_call_id === "string") {
+					const identity = subagentIdentityFromInput(payload.input);
+					if (identity) subagentIdentity.set(payload.tool_call_id, identity);
+				}
 				// Feed tool-call metadata (tool name + target) into the loop detector,
 				// a distinct signal from streamed text. The target is the serialized
 				// input, so repeated calls to the same target with no state change are
@@ -303,6 +361,7 @@ async function drainStream(stream, streamingCallback, options) {
 						name: payload.name,
 						data: { input: payload.input },
 						namespace,
+						...identity,
 					});
 				}
 				if (!isSubagent) lastEventType = "on_tool_start";
@@ -314,6 +373,7 @@ async function drainStream(stream, streamingCallback, options) {
 						name: payload.name,
 						data: { output: payload.output },
 						namespace,
+						...identity,
 					});
 				}
 				if (!isSubagent) lastEventType = "on_tool_end";

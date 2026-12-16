@@ -144,12 +144,13 @@ export const SubagentsPanel = forwardRef(function SubagentsPanel(
 					React.createElement(
 						Box,
 						{ flexDirection: "column", marginBottom: 1 },
+						renderSubagentHeader(entry),
 						React.createElement(MessageBubble, {
 							role: "assistant",
 							content: (entry.segments || []).map((s) => s.content).join(""),
 							segments: entry.segments,
 							streaming: false,
-							assistantName: "Subagent",
+							assistantName: entry.subagentType || "Subagent",
 							// Global ctrl+r / ctrl+t state, shared with the conversation.
 							reasoningCollapsed,
 							toolCallCollapsed,
@@ -193,8 +194,10 @@ export function routeSubagentScrollKey(key = {}, viewportHeight = 1) {
  * @returns {number} Estimated height in rows.
  */
 export function estimateSubagentHeight(entry) {
-	// Header row + message content lines + tool-call rows.
+	// Header row (agent type + status) + optional description row + message
+	// content lines + tool-call rows.
 	let height = 1;
+	if (entry.description) height += 1;
 	const text = (entry.segments || []).map((s) => s.content).join("");
 	if (text) height += Math.ceil(text.length / 80) || 1;
 	// Each tool segment renders as at least one row (header) in MessageBubble.
@@ -241,5 +244,47 @@ export function renderToolCalls(entry) {
 				`🔧 ${call.name}${call.status === "running" ? " (running)" : ""}`,
 			),
 		),
+	);
+}
+
+/**
+ * Format an elapsed duration in milliseconds as a human-readable string.
+ * @param {number} ms - The elapsed duration in milliseconds.
+ * @returns {string} A human-readable duration (e.g. `12s`, `3m 5s`, `1h 2m`).
+ */
+export function formatElapsedTime(ms) {
+	if (!Number.isFinite(ms) || ms < 0) return "";
+	const totalSeconds = Math.floor(ms / 1000);
+	const hours = Math.floor(totalSeconds / 3600);
+	const minutes = Math.floor((totalSeconds % 3600) / 60);
+	const seconds = totalSeconds % 60;
+	if (hours > 0) return `${hours}h ${minutes}m`;
+	if (minutes > 0) return `${minutes}m ${seconds}s`;
+	return `${seconds}s`;
+}
+
+/**
+ * Render the subagent block header: the real agent type, the task description,
+ * a live status indicator, and the elapsed time since the subagent started.
+ * @param {{subagentType?: string, description?: string, status?: string, startedAt?: number}} entry
+ * @returns {React.ReactElement|null} The rendered header, or null when no identity is known.
+ */
+export function renderSubagentHeader(entry) {
+	const type = entry.subagentType || "Subagent";
+	const status = entry.status || "running";
+	const statusColor = status === "error" ? "red" : status === "done" ? "green" : "yellow";
+	const elapsed = entry.startedAt ? formatElapsedTime(Date.now() - entry.startedAt) : "";
+
+	return React.createElement(
+		Box,
+		{ flexDirection: "column", marginBottom: 1 },
+		React.createElement(
+			Text,
+			{ bold: true },
+			`${type} `,
+			React.createElement(Text, { color: statusColor }, `[${status}]`),
+			elapsed ? React.createElement(Text, { color: "gray" }, ` ${elapsed}`) : null,
+		),
+		entry.description ? React.createElement(Text, { color: "gray" }, entry.description) : null,
 	);
 }

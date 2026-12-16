@@ -11,6 +11,8 @@ import {
 	SubagentsPanel,
 	estimateSubagentHeight,
 	routeSubagentScrollKey,
+	renderSubagentHeader,
+	formatElapsedTime,
 } from "../../../src/tui/subagentsPanel.js";
 
 describe("namespaceKey", () => {
@@ -575,5 +577,96 @@ describe("updateSubagentStore — id 0 coalescing", () => {
 		const { segments } = store["tools:abc"];
 		assert.strictEqual(segments.length, 1);
 		assert.strictEqual(segments[0].content, "Done.Next");
+	});
+});
+
+describe("formatElapsedTime", () => {
+	it("formats seconds", () => {
+		assert.strictEqual(formatElapsedTime(12000), "12s");
+	});
+
+	it("formats minutes and seconds", () => {
+		assert.strictEqual(formatElapsedTime(185000), "3m 5s");
+	});
+
+	it("formats hours and minutes", () => {
+		assert.strictEqual(formatElapsedTime(3720000), "1h 2m");
+	});
+
+	it("returns empty string for invalid input", () => {
+		assert.strictEqual(formatElapsedTime(-1), "");
+		assert.strictEqual(formatElapsedTime(NaN), "");
+	});
+});
+
+describe("renderSubagentHeader", () => {
+	it("renders the real agent type and status", () => {
+		const result = renderToString(
+			renderSubagentHeader({ subagentType: "coding", status: "running", startedAt: Date.now() }),
+		);
+		assert.ok(result.includes("coding"));
+		assert.ok(result.includes("[running]"));
+	});
+
+	it("renders the task description", () => {
+		const result = renderToString(
+			renderSubagentHeader({ subagentType: "coding", description: "Fix the bug", status: "done" }),
+		);
+		assert.ok(result.includes("Fix the bug"));
+	});
+
+	it("renders an error status in red", () => {
+		const result = renderToString(
+			renderSubagentHeader({ subagentType: "coding", status: "error" }),
+		);
+		assert.ok(result.includes("[error]"));
+	});
+
+	it("falls back to Subagent when no agent type is known", () => {
+		const result = renderToString(renderSubagentHeader({ status: "running" }));
+		assert.ok(result.includes("Subagent"));
+	});
+});
+
+describe("SubagentsPanel identity rendering", () => {
+	it("renders the real agent type as the header", () => {
+		const result = renderToString(
+			React.createElement(SubagentsPanel, {
+				subagentStore: {
+					"tools:abc": {
+						namespace: "tools:abc",
+						segments: [{ type: "message", content: "hi" }],
+						toolCalls: [],
+						subagentType: "coding",
+						description: "Fix the bug",
+						status: "running",
+						startedAt: Date.now(),
+					},
+				},
+				activeView: "subagents",
+			}),
+		);
+		assert.ok(result.includes("coding"));
+		assert.ok(result.includes("Fix the bug"));
+		assert.ok(result.includes("[running]"));
+	});
+
+	it("renders a done status indicator", () => {
+		const result = renderToString(
+			React.createElement(SubagentsPanel, {
+				subagentStore: {
+					"tools:abc": {
+						namespace: "tools:abc",
+						segments: [{ type: "message", content: "hi" }],
+						toolCalls: [],
+						subagentType: "coding",
+						status: "done",
+						startedAt: Date.now(),
+					},
+				},
+				activeView: "subagents",
+			}),
+		);
+		assert.ok(result.includes("[done]"));
 	});
 });
