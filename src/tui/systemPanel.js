@@ -169,7 +169,7 @@ export function SystemPanel({ onViewChange, activeView, refreshMs = DEFAULT_REFR
 	if (!info) {
 		return React.createElement(
 			Box,
-			{ flexDirection: "column", paddingX: 1, flexGrow: 1 },
+			{ flexDirection: "column", flexGrow: 1 },
 			React.createElement(Text, { bold: true, color: "white" }, " System"),
 			React.createElement(Text, { color: "gray" }, " Loading..."),
 		);
@@ -251,7 +251,7 @@ export function SystemPanel({ onViewChange, activeView, refreshMs = DEFAULT_REFR
 
 	return React.createElement(
 		Box,
-		{ flexDirection: "column", paddingX: 1, flexGrow: 1 },
+		{ flexDirection: "column", flexGrow: 1 },
 		React.createElement(
 			Box,
 			{ flexDirection: "row", justifyContent: "space-between", marginBottom: 1 },

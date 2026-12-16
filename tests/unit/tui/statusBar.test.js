@@ -249,7 +249,7 @@ describe("StatusBar", () => {
 		const result = renderToString(
 			React.createElement(
 				Box,
-				{ width: 40 },
+				{ width: 30 },
 				React.createElement(StatusBar, {
 					statusMessage: "Ready",
 					skillCount: 1,

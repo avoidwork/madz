@@ -1468,7 +1468,7 @@ const handlers = {
 		const args = ["apply"];
 		if (input.checkOnly) args.push("--check");
 		if (input.cached) args.push("--cached");
-		if (input.reverse) args.push("-R");
+		if (input.applyReverse) args.push("-R");
 		args.push("-");
 		return run(
 			args,
@@ -1739,7 +1739,7 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 			scope: z.enum(["local", "global"]).optional().describe("config scope"),
 			patchText: str("Unified diff text for apply (passed via stdin)"),
 			checkOnly: bool("apply --check (verify without applying)"),
-			reverse: bool("apply -R"),
+			applyReverse: bool("apply -R"),
 			depth: z.number().int().positive().optional().describe("clone --depth"),
 		})
 		.superRefine((val, ctx) => {
