@@ -23,6 +23,13 @@ const createFeature = readFileSync(
 	join(REPO_ROOT, ".skills", "create-feature", "SKILL.md"),
 	"utf8",
 );
+// The git-operation directives (action: "add"/"commit"/"push") live in the
+// commit-push reference file after the progressive-disclosure split. Read it
+// alongside SKILL.md so the decoupling contract is checked across both files.
+const createFeatureCommitPush = readFileSync(
+	join(REPO_ROOT, ".skills", "create-feature", "references", "commit-push.md"),
+	"utf8",
+);
 const commitPush = readFileSync(join(REPO_ROOT, ".skills", "commit-push", "SKILL.md"), "utf8");
 
 describe("create-feature worktree decoupling (issue 2522)", () => {
@@ -45,20 +52,23 @@ describe("create-feature worktree decoupling (issue 2522)", () => {
 		// and enforces the invariant guard. A bare `git commit`/`git add`/
 		// `git push` (or a raw `git -C "$WORKTREE_PATH"`) would bypass that
 		// resolution and could resolve against the wrong repository.
+		// After the progressive-disclosure split, these directives live in the
+		// commit-push reference file, so check both SKILL.md and that file.
+		const gitOpsSource = `${createFeature}\n${createFeatureCommitPush}`;
 		assert.ok(
-			createFeature.includes('action: "add"'),
+			gitOpsSource.includes('action: "add"'),
 			"create-feature must use the git tool to stage in the worktree",
 		);
 		assert.ok(
-			createFeature.includes('action: "commit"'),
+			gitOpsSource.includes('action: "commit"'),
 			"create-feature must use the git tool to commit in the worktree",
 		);
 		assert.ok(
-			createFeature.includes('action: "push"'),
+			gitOpsSource.includes('action: "push"'),
 			"create-feature must use the git tool to push from the worktree",
 		);
 		assert.ok(
-			!/git -C "\$WORKTREE_PATH" (add|commit|push)/.test(createFeature),
+			!/git -C "\$WORKTREE_PATH" (add|commit|push)/.test(gitOpsSource),
 			"create-feature must not use raw git -C scoping for add/commit/push",
 		);
 	});

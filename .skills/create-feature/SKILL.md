@@ -11,12 +11,7 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
-> **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches the worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
-> - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
-> - **All git operations in the worktree MUST go through the `git` tool** (e.g. `git` tool with `action: "add"`, `action: "commit"`, `action: "push"`, `action: "status"`, `action: "rev-parse"`, `action: "branch"`, `action: "log"`). The git tool resolves the worktree-scoped cwd automatically via `getWorktreeCwd()`. Do NOT use raw shell `git -C "$WORKTREE_PATH"` commands — they bypass the tool's invariant guard and the worktree-scoped cwd resolution.
-> - For openspec/npm/other tools: prefix with `cd "$WORKTREE_PATH" && <command>`.
-> - Before any git/openspec/npm command, confirm the target via the git tool: `rev-parse` with `flag: "--show-toplevel"` must print `$WORKTREE_PATH`. If it does not, abort — you are about to operate on the wrong repository.
-> - **Never** run git write operations against the main repo (`$PROJECT_ROOT`) after the worktree is created. All feature work happens in the worktree only. The git tool's invariant guard enforces this: writes that resolve outside the active worktree are refused.
+> **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Read `references/worktree-scoping.md` before any git/openspec/npm command in this skill. It defines how every command must be scoped to `$WORKTREE_PATH` and why raw shell `git -C` is forbidden.
 
 Orchestrate a complete feature lifecycle from raw goals to shipped code. This is the full pipeline — synthesis, specification, implementation, verification, delivery, and archive.
 
@@ -79,9 +74,9 @@ Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"` to c
 ```bash
 # PROJECT_ROOT and GIT_REMOTE are captured from the git tool results.
 if echo "$GIT_REMOTE" | grep -q '^git@'; then
-  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\).git$/\1/')
+  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
 elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
-  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*github\.com[/:]\(.*\).git$/\1/')
+  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*github\.com[/:]\(.*\)\.git$/\1/')
 fi
 
 if [ -z "$GH_REPO" ]; then
@@ -120,7 +115,6 @@ echo "SESSION_ID=$SESSION_ID"
 **Cleanup:** The agent must remove all temp files and the worktree when the task completes, and also when cleaning up after a failure or interruption. Do not rely on a shell `trap` — explicitly clean up work files at the end of the task or during failure cleanup. The worktree is created in Step 3.5; the agent should track it and remove it as part of cleanup.
 
 ---
-
 
 ## Step 1: Synthesize Detailed Goals
 
@@ -209,80 +203,7 @@ Verify the worktree was created and is the intended target before any further wo
 
 ## Step 3.6: Install Dependencies
 
-After the worktree is created, install the project dependencies before any tests run. Detect the project's language and package manager from the files present in the worktree, then run the appropriate install command. Do not assume npm — support any project and language loaded into madz.
-
-```bash
-cd "$WORKTREE_PATH"
-
-# Detect the package manager / language from lockfiles and manifest files.
-# Set PKG_MANAGER, TEST_CMD, and START_CMD so Steps 7 and 8 use the right
-# commands for the detected ecosystem instead of hardcoding npm/node.
-PKG_MANAGER=""
-TEST_CMD=""
-START_CMD=""
-
-if [ -f "package-lock.json" ] || [ -f "package.json" ]; then
-  PKG_MANAGER="npm"
-  TEST_CMD="npm test"
-  START_CMD="npm start"
-  npm install
-elif [ -f "pnpm-lock.yaml" ]; then
-  PKG_MANAGER="pnpm"
-  TEST_CMD="pnpm test"
-  START_CMD="pnpm start"
-  pnpm install
-elif [ -f "yarn.lock" ]; then
-  PKG_MANAGER="yarn"
-  TEST_CMD="yarn test"
-  START_CMD="yarn start"
-  yarn install
-elif [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then
-  PKG_MANAGER="bun"
-  TEST_CMD="bun test"
-  START_CMD="bun start"
-  bun install
-elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
-  PKG_MANAGER="python"
-  TEST_CMD="python -m pytest"
-  START_CMD="python -m <module>"
-  # Do NOT swallow install failures with `|| true`. If the install fails,
-  # abort the pipeline so a broken dependency state is not committed.
-  if ! python -m pip install -e . 2>/dev/null; then
-    if ! pip install -r requirements.txt 2>/dev/null; then
-      echo "ERROR: Python dependency install failed."
-      exit 1
-    fi
-  fi
-elif [ -f "Cargo.toml" ]; then
-  PKG_MANAGER="cargo"
-  TEST_CMD="cargo test"
-  START_CMD="cargo run"
-  cargo build
-elif [ -f "go.mod" ]; then
-  PKG_MANAGER="go"
-  TEST_CMD="go test ./..."
-  START_CMD="go run ."
-  go mod download
-elif [ -f "Gemfile" ]; then
-  PKG_MANAGER="bundle"
-  TEST_CMD="bundle exec rspec"
-  START_CMD="bundle exec <command>"
-  bundle install
-elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
-  PKG_MANAGER="gradle"
-  TEST_CMD="./gradlew test"
-  START_CMD="./gradlew run"
-  echo "Java/Gradle project detected — run the project's build/install command."
-else
-  echo "WARNING: No recognized package manager detected. Install dependencies manually if required."
-fi
-
-echo "PKG_MANAGER=$PKG_MANAGER"
-echo "TEST_CMD=$TEST_CMD"
-echo "START_CMD=$START_CMD"
-```
-
-Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command and set `PKG_MANAGER`, `TEST_CMD`, and `START_CMD` accordingly. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline. A broken dependency state must not be committed.
+After the worktree is created, install the project dependencies before any tests run. Follow `references/install-dependencies.md` for the full package-manager detection and install procedure. Do not assume npm — support any project and language loaded into madz. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline.
 
 ---
 
@@ -322,35 +243,7 @@ If any expected file is missing, stop and report the error.
 
 ## Step 5: Audit Specs Against Goals (Up to 3 Iterations)
 
-Read the detailed goals from the file named `/tmp/${SESSION_ID}-feature-goals.md` and the generated spec documents (proposal.md, design.md, tasks.md, and any spec deltas).
-
-Perform a thorough audit:
-
-1. **Coverage audit:** Does every detailed goal have corresponding requirements in the specs?
-2. **Fidelity audit:** Do the specs faithfully represent the original intent of each goal?
-3. **Completeness audit:** Are there missing requirements, edge cases, or acceptance criteria not captured?
-4. **Consistency audit:** Do the tasks in tasks.md map to the requirements in the specs?
-
-Write audit findings to a file named `/tmp/${SESSION_ID}-audit-results.md`.
-
-**Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to decide whether errors remain before iterating. Pass the audit findings as state.
-
-```
-Question: "Do the specs faithfully cover all goals with no errors?"
-Type: noul
-Criteria:
-  false = missing requirements, fidelity gaps, or task-spec mismatch
-  true  = all goals covered, faithful, complete, consistent
-Example answer: false
-```
-
-**Important:** The `noul` type returns a *single float in [0,1]*, not a label — it is the probability of `true`. Interpret it as: `≥ 0.6` → true (no errors, proceed), `≤ 0.4` → false (errors remain, iterate), between → unknown. Fall back to manual review if no decision tool is available.
-
-**If errors are found:**
-- Fix the spec documents to address each finding
-- Update tasks.md if task-to-spec mapping is broken
-- Re-audit (increment iteration count)
-- Repeat until no errors remain or 3 iterations are exhausted
+Follow `references/audit.md` — Step 5 section. It covers the four audit checks, the structured-decision pattern, and the iterate-up-to-3-times loop. Write findings to `/tmp/${SESSION_ID}-audit-results.md`.
 
 **If no errors are found:**
 - Proceed to Step 6
@@ -361,95 +254,17 @@ Example answer: false
 
 **Purpose:** Lock the spec documents into a pull request before implementation begins.
 
-**Do not chain `commit-push`.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. All git operations in this skill go through the `git` tool, which resolves the worktree-scoped cwd automatically.
-
-The feature branch was already created in Step 3.5 (`${BRANCH_TYPE}/${BRANCH_NAME}`). Stage, commit, and push the OpenSpec files using the git tool:
-
-1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
-
-2. **Stage and commit** — Invoke the `git` tool with `action: "commit"`, `all: true`, `noVerify: true`, `message: "docs: add $CHANGE_NAME proposal"`. The tool stages all changes and commits in the worktree.
-
-3. **Push** — Invoke the `git` tool with `action: "push"`, `setUpstream: true`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes the feature branch from the worktree.
-
-Create the PR (or reuse an existing one) with `gh`, scoped to the repo and the feature branch:
-
-```bash
-# Determine the repo dynamically.
-# Invoke the git tool with action: "remote", sub: "get-url", remote: "origin" to get the remote URL.
-# Then parse it to extract owner/repo:
-# GIT_REMOTE is captured from the git tool's remote get-url result (the `url` field).
-if echo "$GIT_REMOTE" | grep -q '^git@'; then
-  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*@[^:]*:\(.*\)\.git$/\1/')
-elif echo "$GIT_REMOTE" | grep -q 'github\.com'; then
-  GH_REPO=$(echo "$GIT_REMOTE" | sed 's/.*github\.com[/:]\(.*\)\.git$/\1/')
-fi
-
-# Check for an existing PR on the feature branch.
-EXISTING_PR=$(gh pr list --head "${BRANCH_TYPE}/${BRANCH_NAME}" --base main --state open --json number,url --repo "$GH_REPO" --jq '.[0] // empty')
-if [ -n "$EXISTING_PR" ]; then
-  PR_NUMBER=$(echo "$EXISTING_PR" | jq -r '.number')
-  PR_URL=$(echo "$EXISTING_PR" | jq -r '.url')
-else
-  # Create the PR with the project template (Rule 5.4). Fill the template body
-  # per the project rules, then create the PR scoped to the feature branch.
-  PR_URL=$(gh pr create --title "docs: add $CHANGE_NAME proposal" --body-file "$BODY_FILE" --base main --head "${BRANCH_TYPE}/${BRANCH_NAME}" --repo "$GH_REPO")
-  PR_NUMBER=$(echo "$PR_URL" | sed 's/.*\/pull\///')
-fi
-echo "PR_NUMBER=$PR_NUMBER"
-echo "PR_URL=$PR_URL"
-```
-
-Write it to a file for later use in Step 12:
-
-```bash
-echo "$PR_NUMBER" > "/tmp/${SESSION_ID}-pr-number.txt"
-```
-
-If the commit or push fails, report the error and stop. Do not attempt to recover with manual git commands.
+Follow `references/commit-push.md` — Step 6 section. It covers the verify/stage/commit/push sequence and PR creation, all through the `git` tool.
 
 **After reading the PR number, continue to Step 7.** Do not stop or wait for further input — the pipeline proceeds automatically.
+
 ---
 
 ## Step 6.5: Discover Related Tests
 
 Before implementing, read existing tests to understand the project's testing conventions, patterns, and structure. This ensures new tests (if any are required by the tasks) follow the established style.
 
-**Identify source files from the spec:** Look at the tasks in `tasks.md`, the design document, and spec deltas to determine which source files will be created or modified.
-
-**Find related tests using these rules.** The `src/` and `tests/unit/` paths below are examples for a Node.js project; derive the actual source and test directories from the detected ecosystem (`PKG_MANAGER` from Step 3.6) and the project's layout, not from a hardcoded convention.
-
-1. **Nested test directory** (most common): If the source file lives in `src/foo/bar.js`, look for `tests/unit/foo/bar.test.js` or `tests/unit/bar.test.test.js`. Mirror the directory structure.
-2. **Flat test directory**: If tests live in a flat `tests/` or `tests/unit/` directory with no nesting, find tests by filename matching — e.g., `src/foo/bar.js` → `tests/bar.test.js` or `tests/bar.test.test.js`.
-3. **Sibling test file**: Some projects place test files alongside source — e.g., `src/foo/bar.js` with `src/foo/bar.test.js` or `src/foo/bar.spec.js`.
-4. **Module-level test**: If no exact match exists, look for a test file that covers the parent module or directory — e.g., `tests/unit/foo.test.js` covering everything in `src/foo/`.
-
-**For each source file being created or modified:**
-
-```bash
-# Example: find related tests for src/scheduler/runner.js
-# 1. Check nested test directory
-ls tests/unit/scheduler/runner.test.js 2>/dev/null && echo "found: tests/unit/scheduler/runner.test.js"
-
-# 2. Check flat test directory by name
-ls tests/runner.test.js 2>/dev/null && echo "found: tests/runner.test.js"
-
-# 3. Check sibling test file
-ls src/scheduler/runner.test.js 2>/dev/null && echo "found: src/scheduler/runner.test.js"
-
-# 4. Check parent module test
-ls tests/unit/scheduler.test.js 2>/dev/null && echo "found: tests/unit/scheduler.test.js"
-```
-
-Read every test file you discover. Pay attention to:
-- **Assertion style** — `assert`, `chai`, `node --test`, custom helpers
-- **Mocking patterns** — how dependencies, external services, and config are mocked
-- **Test structure** — `describe`/`it` nesting, fixture setup, teardown
-- **Naming conventions** — test file and test case naming
-- **Common helpers** — shared test utilities, factories, or fixtures
-
-Write a brief summary of the patterns you found to `/tmp/${SESSION_ID}-test-patterns.md`. This becomes context for Step 7 when implementing tests.
-
-If no related tests exist, note "No existing tests found — follow project conventions from AGENTS.md §3.5" and proceed.
+Follow `references/test-discovery.md` for the full procedure: identifying source files from the spec, finding related tests by the four rules, reading them for patterns, and writing a summary to `/tmp/${SESSION_ID}-test-patterns.md`.
 
 ---
 
@@ -501,19 +316,7 @@ If any verification fails, fix the issues and re-verify.
 
 **Purpose:** Push the code produced by `openspec-apply-change` to the open PR.
 
-**Do not chain `commit-push`.** `commit-push` is not worktree-aware and corrupts the main repo when invoked from a worktree context. All git operations here go through the `git` tool, which resolves the worktree-scoped cwd automatically.
-
-Stage, commit, and push the implementation files using the git tool:
-
-1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
-
-2. **Stage** — Invoke the `git` tool with `action: "add"`, `all: true` (or `paths: [...]` for specific files). The tool stages changes in the worktree.
-
-3. **Commit** — Invoke the `git` tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
-
-4. **Push** — Invoke the `git` tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
-
-The PR was created in Step 6 (or already exists). The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
+Follow `references/commit-push.md` — Step 7.5 section. It covers the verify/stage/commit/push sequence through the `git` tool.
 
 **After the commit and push complete, continue to Step 8.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
@@ -545,49 +348,7 @@ If the application fails to start, fix the issue before proceeding. Do not skip 
 
 ## Step 9: Audit Results Against Specs & Goals (Up to 3 Iterations)
 
-Read the original goals from the file named `/tmp/${SESSION_ID}-feature-goals.md` and the spec documents. Audit the implemented results:
-
-1. **Goal fulfillment:** Does the implementation satisfy every detailed goal?
-2. **Spec compliance:** Does the code match the requirements in the spec documents?
-3. **Task completion:** Were all tasks in tasks.md actually implemented correctly?
-4. **Quality check:** Are there any obvious issues, missing edge cases, or inconsistencies?
-
-Write audit findings to the file named `/tmp/${SESSION_ID}-audit-results.md` (overwrite previous results).
-
-**The audit-results file MUST end with a `## Verdict` section.** This is a machine-readable signal consumed by downstream skills (e.g., `scan-issues` reads it to decide whether to enable auto-merge). The verdict must state clearly whether the audit passed or failed, e.g.:
-
-```
-## Verdict
-
-No errors found. All goals fulfilled, spec-compliant, tasks complete.
-```
-
-or, when errors remain:
-
-```
-## Verdict
-
-Errors found. <summary of remaining issues>.
-```
-
-**Structured decision:** If the harness provides a structured-decision tool (e.g., `decision`), use it to decide whether errors remain before iterating. Pass the audit findings as state.
-
-```
-Question: "Does the implementation satisfy every goal with no errors?"
-Type: noul
-Criteria:
-  false = missing goals, spec violations, incomplete tasks, or quality issues
-  true  = all goals fulfilled, spec-compliant, tasks complete, no obvious issues
-Example answer: false
-```
-
-**Important:** The `noul` type returns a *single float in [0,1]*, not a label — it is the probability of `true`. Interpret it as: `≥ 0.6` → true (no errors, proceed), `≤ 0.4` → false (errors remain, iterate), between → unknown. Fall back to manual review if no decision tool is available.
-
-**If errors are found:**
-- Fix the code to address each finding
-- Re-verify tests and lint pass
-- Re-audit (increment iteration count)
-- Repeat until no errors remain or 3 iterations are exhausted
+Follow `references/audit.md` — Step 9 section. It covers the four audit checks, the `## Verdict` requirement, the structured-decision pattern, and the iterate-up-to-3-times loop. Write findings to `/tmp/${SESSION_ID}-audit-results.md`.
 
 **If no errors are found:**
 - Proceed to Step 10
@@ -598,71 +359,7 @@ Example answer: false
 
 **Purpose:** Archive the OpenSpec change and push the archive (and any remaining implementation fixes from Step 9) to the open PR.
 
-1. **Archive the OpenSpec change with automatic sync:**
-
-    1. **Archive with retry on validation failure** (up to 3 attempts):
-
-        ```bash
-        ARCHIVE_ATTEMPTS=0
-        ARCHIVE_MAX=3
-        while [ $ARCHIVE_ATTEMPTS -lt $ARCHIVE_MAX ]; do
-          ARCHIVE_ATTEMPTS=$((ARCHIVE_ATTEMPTS + 1))
-          echo "Archive attempt $ARCHIVE_ATTEMPTS/$ARCHIVE_MAX..."
-
-          ARCHIVE_OUTPUT=$(cd "$WORKTREE_PATH" && openspec archive "$CHANGE_NAME" --yes 2>&1)
-          ARCHIVE_EXIT=$?
-
-          if [ $ARCHIVE_EXIT -eq 0 ]; then
-            echo "$ARCHIVE_OUTPUT" > "/tmp/${SESSION_ID}-archive-output.md"
-            echo "Archive succeeded on attempt $ARCHIVE_ATTEMPTS."
-            break
-          fi
-
-          echo "Archive failed (attempt $ARCHIVE_ATTEMPTS): $ARCHIVE_OUTPUT"
-          echo "$ARCHIVE_OUTPUT" > "/tmp/${SESSION_ID}-archive-error.md"
-
-          if [ $ARCHIVE_ATTEMPTS -ge $ARCHIVE_MAX ]; then
-            echo "ERROR: Archive failed after $ARCHIVE_MAX attempts. Stopping."
-            exit 1
-          fi
-        done
-        ```
-
-    2. **When presented with a sync prompt**, automatically choose **sync** (the recommended option). Do not require user input — just select sync:
-        - If the prompt shows "Sync now (recommended)" / "Archive without syncing" → choose "Sync now (recommended)"
-        - If the prompt shows "Archive now" / "Sync anyway" / "Cancel" → choose "Archive now"
-        - If no delta specs exist → proceed without sync prompt
-
-    3. **Resolve spec issues if archive validation failed** (up to 3 fix iterations):
-
-        If the archive step above exited with an error (i.e., `openspec archive` returned non-zero and the loop terminated via `exit 1`), the file `/tmp/${SESSION_ID}-archive-error.md` contains the error details. Use those details to identify and fix the underlying spec issues:
-
-        - Read `/tmp/${SESSION_ID}-archive-error.md` to understand what validation failed (missing requirements, inconsistent specs, task-to-spec mismatches, etc.)
-        - Fix the relevant spec documents (proposal.md, design.md, tasks.md, and any spec deltas in `specs/`)
-        - Update tasks.md if task-to-spec mapping is broken
-        - Re-run the archive attempt (go back to step 1 above)
-        - Repeat until archive succeeds or 3 fix iterations are exhausted
-
-        **If archive still fails after 3 fix iterations**, report the remaining validation errors and stop. Do not proceed with an unarchived change.
-
-    4. **Verify** the archive was created:
-        ```bash
-        ls "$WORKTREE_PATH/openspec/changes/archive/"
-        ```
-
-    The change directory should now be under `openspec/changes/archive/YYYY-MM-DD-<name>/`.
-
-2. **Push the archive (and all remaining changes) to the open PR** using the git tool. Do **not** chain `commit-push` — it is not worktree-aware and corrupts the main repo.
-
-    1. **Verify the target** — Invoke the `git` tool with `action: "rev-parse"`, `flag: "--show-toplevel"`. The result must equal `$WORKTREE_PATH`. If it does not, abort.
-
-    2. **Stage** — Invoke the `git` tool with `action: "add"`, `all: true`. The tool stages the archived change directory, any delta specs synced from the archive, and any remaining implementation fixes from Step 9.
-
-    3. **Commit** — Invoke the `git` tool with `action: "commit"`, `message: "${COMMIT_TYPE}: ${COMMIT_SUBJECT}"`. Add `noVerify: true` when the `NO_VERIFY` flag is set or the change is docs-only.
-
-    4. **Push** — Invoke the `git` tool with `action: "push"`, `branch: "${BRANCH_TYPE}/${BRANCH_NAME}"`, `remote: "origin"`. The tool pushes from the worktree.
-
-    The `PR_NUMBER` is read from the conversation context — it is not produced by a chained skill here.
+Follow `references/archive.md` for the full archive-with-retry procedure and the worktree-aware push. It covers the sync-prompt selection, spec-issue resolution on validation failure, archive verification, and the push sequence through the `git` tool.
 
 **After the archive and push complete, continue to Step 11.** Do not stop or wait for further input — the pipeline proceeds automatically.
 
@@ -775,7 +472,6 @@ ls "$WORKTREE_PATH" 2>&1 || echo "Worktree cleaned up successfully."
 ## Gotchas
 
 - **Session IDs prevent collisions.** When running multiple instances (e.g., subagents), always use a unique `SESSION_ID` to avoid temp file collisions.
-- **Never chain `commit-push` from a worktree.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. Steps 6, 7.5, and 10 perform all git operations through the `git` tool, which resolves the worktree-scoped cwd automatically via `getWorktreeCwd()` and enforces the invariant guard (writes that resolve outside the active worktree are refused). `commit-push` is only safe when run against the main repo.
+- **Never chain `commit-push` from a worktree.** `commit-push` is not worktree-aware — it runs bare, unscoped git commands that resolve against the wrong repository when invoked from a worktree context, producing an orphan branch with an "initial" root commit at HEAD and a bare state in `.git/config`. Steps 6, 7.5, and 10 perform all git operations through the `git` tool, which resolves the worktree-scoped cwd automatically via `getWorktreeCwd()` and enforces the invariant guard (writes that resolve outside the active worktree are refused). `commit-push` is only safe when run against the main repo. See `references/commit-push.md`.
 - **The pipeline is non-blocking.** After each step completes, the pipeline proceeds automatically. Do not wait for user confirmation between steps.
 - **`openspec-apply-change` is resumable.** If interrupted by timeout or context limit, re-invoke with the same `CHANGE_NAME` to resume from where it left off.
-left off.
