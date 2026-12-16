@@ -49,6 +49,9 @@ export async function searchImpl(input, options = {}) {
 	return browseConversations(sessionsDir);
 }
 
+/**
+ * Zod schema for the session search tool input.
+ */
 export const searchSchema = z.object({
 	query: z.string().optional().describe("Search query to find matching conversations"),
 	conversationId: z.string().optional().describe("Get full conversation by ID"),

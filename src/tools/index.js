@@ -449,6 +449,11 @@ export const CONSUMED_RUNTIME_OPTION_KEYS = [
 	"poppyConfig",
 ];
 
+/**
+ * Build the tool configuration object from resolved options.
+ * @param {object} options - Options including permissions, allowedPaths, registry, sessionsDir, contextDir, and config
+ * @returns {Promise<object>} The assembled tool configuration
+ */
 export async function buildToolConfig(options) {
 	const {
 		permissions = [],

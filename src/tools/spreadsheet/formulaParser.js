@@ -1,3 +1,5 @@
+import { safeNumber } from "./util.js";
+
 /**
  * Recursive descent parser for spreadsheet formulas.
  * Supports: arithmetic, cell references, ranges, built-in functions,
@@ -6,9 +8,6 @@
  * @returns {function} A function that evaluates the parsed formula against a cell context
  * @throws {Error} If the formula is invalid or contains unsupported operations
  */
-
-import { safeNumber } from "./util.js";
-
 export function parseFormula(formula) {
 	if (!formula || typeof formula !== "string") {
 		throw new Error("Formula must be a non-empty string");
