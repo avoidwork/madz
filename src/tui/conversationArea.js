@@ -199,6 +199,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 		messageCountRef,
 		compactContext,
 		getContextMessages,
+		resetThreadState,
 		model,
 		systemPrompt,
 		activeProject,
@@ -333,6 +334,16 @@ const ConversationArea = forwardRef(function ConversationArea(
 		if (sessionState) {
 			sessionState.removeLastAssistantToolCallMessage();
 			sessionState.popExchange();
+		}
+
+		// Clear the graph's checkpointed `messages` channel so a stale partial
+		// AIMessage (or dangling tool_calls) from the aborted turn is not left
+		// for the next HumanMessage to be appended after. Without this the model
+		// resumes the aborted turn's context instead of treating the user's next
+		// message as a fresh instruction. Best effort: a failure is logged and
+		// the interrupt still proceeds.
+		if (resetThreadState) {
+			await resetThreadState();
 		}
 
 		// Reset abort controller and streaming flags
@@ -707,6 +718,14 @@ const ConversationArea = forwardRef(function ConversationArea(
 					sessionState.popExchange();
 				}
 			} else {
+				// A hard stream error (network, provider, etc.) can leave a partial
+				// text-only AIMessage checkpointed on the thread. Clear it so the
+				// next dispatch starts fresh rather than resuming the failed turn's
+				// context. Best effort: a failure is logged and the error still
+				// surfaces to the user.
+				if (resetThreadState) {
+					await resetThreadState();
+				}
 				if (onSaveSession) {
 					onSaveSession();
 				}
