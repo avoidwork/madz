@@ -106,7 +106,7 @@ function Section({ title, color = "cyan", children }) {
 			borderColor: color,
 		},
 		React.createElement(Text, { bold: true, color }, ` ${title}`),
-		React.createElement(Box, { flexDirection: "column", paddingY: 1 }, children),
+		React.createElement(Box, { flexDirection: "column", paddingX: 1, paddingY: 1 }, children),
 	);
 }
 
