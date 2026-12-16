@@ -272,6 +272,59 @@ describe("createSubagentDefinitions tool visibility", () => {
 	});
 });
 
+describe("createAsyncSubagentDefinitions", () => {
+	it("returns an empty array when subAgentsAsync is unconfigured", async () => {
+		const { createAsyncSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		assert.deepStrictEqual(createAsyncSubagentDefinitions({}), []);
+	});
+
+	it("returns an empty array when subAgentsAsync is empty", async () => {
+		const { createAsyncSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		assert.deepStrictEqual(createAsyncSubagentDefinitions({ subAgentsAsync: {} }), []);
+	});
+
+	it("builds an async definition with a required graphId", async () => {
+		const { createAsyncSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const definitions = createAsyncSubagentDefinitions({
+			subAgentsAsync: { research: { graphId: "research-agent" } },
+		});
+		assert.strictEqual(definitions.length, 1);
+		assert.strictEqual(definitions[0].name, "research");
+		assert.strictEqual(definitions[0].graphId, "research-agent");
+		assert.strictEqual(definitions[0].description, "Async subagent research");
+	});
+
+	it("carries optional url, headers, notifyParent, and mode", async () => {
+		const { createAsyncSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const definitions = createAsyncSubagentDefinitions({
+			subAgentsAsync: {
+				research: {
+					graphId: "research-agent",
+					url: "https://agent.example.com",
+					headers: { Authorization: "Bearer x" },
+					notifyParent: true,
+					mode: "fork",
+				},
+			},
+		});
+		assert.strictEqual(definitions[0].url, "https://agent.example.com");
+		assert.deepStrictEqual(definitions[0].headers, { Authorization: "Bearer x" });
+		assert.strictEqual(definitions[0].notifyParent, true);
+		assert.strictEqual(definitions[0].mode, "fork");
+	});
+
+	it("omits optional fields when not configured", async () => {
+		const { createAsyncSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const definitions = createAsyncSubagentDefinitions({
+			subAgentsAsync: { research: { graphId: "research-agent" } },
+		});
+		assert.strictEqual(definitions[0].url, undefined);
+		assert.strictEqual(definitions[0].headers, undefined);
+		assert.strictEqual(definitions[0].notifyParent, undefined);
+		assert.strictEqual(definitions[0].mode, undefined);
+	});
+});
+
 describe("buildSubAgentModelOverrides", () => {
 	it("returns empty overrides when neither temperature nor reasoning is set", async () => {
 		const { buildSubAgentModelOverrides } = await import("../../src/agent/deepAgents.js");

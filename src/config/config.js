@@ -19,6 +19,7 @@ import { PersistenceSchema } from "./schemas/persistence.js";
 import { SkillAgentMapSchema } from "./schemas/skillAgentMap.js";
 import { SubAgentsTemperatureSchema } from "./schemas/subAgentsTemperature.js";
 import { SubAgentsReasoningSchema } from "./schemas/subAgentsReasoning.js";
+import { SubAgentsAsyncSchema } from "./schemas/subAgentsAsync.js";
 import { SummarizationSchema } from "./schemas/summarization.js";
 import { LoopDetectionSchema } from "./schemas/loopDetection.js";
 import { VectorConfigSchema } from "./schemas/vector.js";
@@ -92,6 +93,7 @@ export const ConfigSchema = z.object({
 	cwd: z.string().default(""),
 	subAgentsTemperature: SubAgentsTemperatureSchema,
 	subAgentsReasoning: SubAgentsReasoningSchema,
+	subAgentsAsync: SubAgentsAsyncSchema,
 	summarization: SummarizationSchema.default({}),
 	loopDetection: LoopDetectionSchema.default({}),
 	vector: VectorConfigSchema.default({}),

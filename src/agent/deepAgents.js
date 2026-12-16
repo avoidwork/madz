@@ -144,6 +144,34 @@ export async function createSubagentDefinitions(allTools, model, skillRegistry, 
 }
 
 /**
+ * Build async subagent definitions from the `subAgentsAsync` config section.
+ *
+ * Each entry describes a remote Agent Protocol subagent the orchestrator may
+ * launch in the background. The deepagents library auto-detects async entries
+ * by the presence of `graphId` and auto-wires `createAsyncSubAgentMiddleware`.
+ * Async definitions must not carry `tools`/`middleware`/`model` — they are
+ * remote and run on their own server.
+ *
+ * @param {Object} config - Resolved config object
+ * @returns {Object[]} Array of async subagent definitions (empty when unconfigured)
+ */
+export function createAsyncSubagentDefinitions(config) {
+	const entries = config?.subAgentsAsync ?? {};
+	return Object.entries(entries).map(([name, entry]) => {
+		const definition = {
+			name,
+			description: `Async subagent ${name}`,
+			graphId: entry.graphId,
+		};
+		if (entry.url !== undefined) definition.url = entry.url;
+		if (entry.headers !== undefined) definition.headers = entry.headers;
+		if (entry.notifyParent !== undefined) definition.notifyParent = entry.notifyParent;
+		if (entry.mode !== undefined) definition.mode = entry.mode;
+		return definition;
+	});
+}
+
+/**
  * Determine whether a message contains a vision block (base64 image data).
  *
  * A message is considered vision-bearing when it is either:
@@ -474,6 +502,13 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		backend,
 	);
 
+	// Combine sync and async subagent definitions. The deepagents library
+	// auto-detects async entries by the presence of `graphId` and auto-wires
+	// `createAsyncSubAgentMiddleware`, so async definitions are passed through
+	// unchanged. Empty when `subAgentsAsync` is unconfigured (off by default).
+	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(config);
+	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
+
 	// All discovered skills are available to the orchestrator
 
 	// Token-budget enforcement middleware. Registered LAST: AgentNode composes
@@ -569,7 +604,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		store: new InMemoryStore(),
 		backend,
 		stateSchema,
-		subagents: subagentDefinitions,
+		subagents: allSubagentDefinitions,
 		...(skillPaths.length > 0 && { skills: skillPaths }),
 		...(checkpointer && { checkpointer }),
 		middleware: [

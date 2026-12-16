@@ -1,6 +1,7 @@
 import { surfaceInterrupt } from "./interrupt.js";
 import { isSubagentNamespace } from "./namespace.js";
 import { detectRefusal, ModelRefusalError } from "../provider/refusal.js";
+import { getNotificationMetadata } from "@langchain/core/messages";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -124,8 +125,24 @@ async function drainStream(stream, streamingCallback, options) {
 
 			// Human messages are inputs or injected nudges (e.g. the loop-detection
 			// "You're looping" nudge), not assistant output. Skip them so they are
-			// never rendered into the assistant's streaming bubble.
-			if (msgType === "human") continue;
+			// never rendered into the assistant's streaming bubble. Async subagent
+			// completion notifications are the exception: they are delivered as a
+			// distinct `async_subagent_notification` event so the caller can surface
+			// them without treating them as assistant output.
+			if (msgType === "human") {
+				const notification = getNotificationMetadata(msg);
+				if (notification?.source === "async_subagent") {
+					if (streamingCallback) {
+						streamingCallback({
+							type: "async_subagent_notification",
+							text,
+							data: notification.data,
+							namespace,
+						});
+					}
+				}
+				continue;
+			}
 
 			if (!isSubagent) {
 				// A different message id means the previous message's turn has ended.

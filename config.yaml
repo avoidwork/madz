@@ -278,6 +278,16 @@ subAgentsReasoning:
   testing: medium
   textEditor: low
   translator: low
+# Experimental async subagents (off by default). Each entry describes a remote
+# Agent Protocol subagent the orchestrator may launch in the background. `graphId`
+# is required; `url`, `headers`, `notifyParent`, and `mode` (isolated|fork) are
+# optional. See docs/FEATURES.md.
+# subAgentsAsync:
+#   research:
+#     graphId: research-agent
+#     url: https://agent.example.com
+#     notifyParent: true
+#     mode: isolated
 subAgentsTemperature:
   "code-review": 0.1
   coding: 0.3
