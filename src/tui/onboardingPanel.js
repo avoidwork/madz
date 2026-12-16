@@ -52,7 +52,6 @@ export function OnboardingPanel({ onboarding, onComplete, _onExit, responseId })
 					borderStyle: "round",
 					borderColor: "yellow",
 					width: BOX_WIDTH,
-					paddingX: 1,
 				},
 				React.createElement(Text, { color: "yellow" }, (msg.content || "") + (msg._progress || "")),
 			),

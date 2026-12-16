@@ -121,7 +121,7 @@ export const SubagentsPanel = forwardRef(function SubagentsPanel(
 	if (entries.length === 0) {
 		return React.createElement(
 			Box,
-			{ flexDirection: "column", padding: 1 },
+			{ flexDirection: "column" },
 			React.createElement(Text, { color: "gray" }, "No subagent activity yet."),
 		);
 	}
@@ -130,7 +130,7 @@ export const SubagentsPanel = forwardRef(function SubagentsPanel(
 
 	return React.createElement(
 		Box,
-		{ flexDirection: "column", padding: 1 },
+		{ flexDirection: "column" },
 		React.createElement(
 			ScrollContext.Provider,
 			{ value: scrollContext },

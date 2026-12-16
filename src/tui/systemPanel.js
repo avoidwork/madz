@@ -106,7 +106,7 @@ function Section({ title, color = "cyan", children }) {
 			borderColor: color,
 		},
 		React.createElement(Text, { bold: true, color }, ` ${title}`),
-		React.createElement(Box, { flexDirection: "column", paddingX: 1, paddingY: 1 }, children),
+		React.createElement(Box, { flexDirection: "column", paddingY: 1 }, children),
 	);
 }
 
@@ -169,7 +169,7 @@ export function SystemPanel({ onViewChange, activeView, refreshMs = DEFAULT_REFR
 	if (!info) {
 		return React.createElement(
 			Box,
-			{ flexDirection: "column", paddingX: 1, flexGrow: 1 },
+			{ flexDirection: "column", flexGrow: 1 },
 			React.createElement(Text, { bold: true, color: "white" }, " System"),
 			React.createElement(Text, { color: "gray" }, " Loading..."),
 		);
@@ -251,7 +251,7 @@ export function SystemPanel({ onViewChange, activeView, refreshMs = DEFAULT_REFR
 
 	return React.createElement(
 		Box,
-		{ flexDirection: "column", paddingX: 1, flexGrow: 1 },
+		{ flexDirection: "column", flexGrow: 1 },
 		React.createElement(
 			Box,
 			{ flexDirection: "row", justifyContent: "space-between", marginBottom: 1 },

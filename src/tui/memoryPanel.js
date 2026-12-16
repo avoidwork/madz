@@ -103,7 +103,7 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 	if (loading) {
 		return React.createElement(
 			Box,
-			{ flexDirection: "column", paddingX: 1 },
+			{ flexDirection: "column" },
 			React.createElement(Text, { bold: true, color: "white" }, " Memories"),
 			React.createElement(Text, { color: "gray" }, " Loading memories..."),
 		);
@@ -112,7 +112,7 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 	if (error) {
 		return React.createElement(
 			Box,
-			{ flexDirection: "column", paddingX: 1 },
+			{ flexDirection: "column" },
 			React.createElement(Text, { bold: true, color: "white" }, " Memories"),
 			React.createElement(Text, { color: "red" }, ` Error: ${error}`),
 		);
@@ -121,7 +121,7 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 	if (entries.length === 0) {
 		return React.createElement(
 			Box,
-			{ flexDirection: "column", paddingX: 1 },
+			{ flexDirection: "column" },
 			React.createElement(Text, { bold: true, color: "white" }, " Memories"),
 			React.createElement(Text, { color: "gray" }, " No memory entries."),
 		);
@@ -141,7 +141,7 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 
 	return React.createElement(
 		Box,
-		{ flexDirection: "column", paddingX: 1, flexGrow: 1 },
+		{ flexDirection: "column", flexGrow: 1 },
 		React.createElement(Text, { bold: true, color: "white" }, " Memories"),
 		React.createElement(Text, { color: "gray" }, " ↑↓ navigate, Enter view, Escape back"),
 		React.createElement(SelectInput, {
@@ -176,10 +176,15 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 					detailContent.body
 						? React.createElement(
 								Box,
-								{ paddingX: 1, flexDirection: "column" },
+								{ flexDirection: "column" },
 								React.createElement(MarkdownText, { content: detailContent.body }),
 							)
 						: React.createElement(Text, { color: "gray" }, " (empty)"),
+				)
+			: null,
+	);
+}
+),
 				)
 			: null,
 	);
