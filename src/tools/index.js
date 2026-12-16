@@ -29,6 +29,7 @@ import { yaml } from "./yaml/index.js";
 import { data } from "./data/index.js";
 import { webhook } from "./webhook/index.js";
 import { code } from "./code/index.js";
+import { codeInterpreter } from "./codeInterpreter/index.js";
 import { todo } from "./todo/index.js";
 import { file } from "./file/index.js";
 import { discovery } from "./discovery/index.js";
@@ -93,6 +94,7 @@ export const TOOL_PERMISSIONS = {
 	data: ["filesystem:read"],
 	webhook: ["filesystem:read", "filesystem:write"],
 	code: ["filesystem:read", "filesystem:write"],
+	codeInterpreter: ["filesystem:read", "filesystem:write"],
 	config: ["filesystem:read"],
 	decision: ["network:outbound"],
 	poppy: ["network:outbound"],
@@ -238,6 +240,17 @@ export const TOOL_CLASSIFICATIONS = {
 		"performance",
 		"documentation",
 		"seoAnalyst",
+	],
+	codeInterpreter: [
+		"coding",
+		"debug",
+		"code-review",
+		"search",
+		"research",
+		"testing",
+		"performance",
+		"documentation",
+		"security-audit",
 	],
 	config: [
 		"coding",
@@ -395,6 +408,7 @@ export const TOOLS = {
 	data,
 	webhook,
 	code,
+	codeInterpreter,
 	config,
 	decision,
 };
