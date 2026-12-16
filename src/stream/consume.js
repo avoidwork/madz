@@ -1,5 +1,7 @@
 import { surfaceInterrupt } from "./interrupt.js";
 import { isSubagentNamespace } from "./namespace.js";
+import { detectRefusal, ModelRefusalError } from "../provider/refusal.js";
+import { logger } from "../shared/logger.js";
 
 /**
  * Extract the stable per-subagent id from a subagent-scoped namespace. A subagent
@@ -239,9 +241,26 @@ async function drainStream(stream, streamingCallback, options) {
 				}
 			}
 			// The chunk that carries a finish reason is the last of its message.
-			if (!isSubagent && msg?.response_metadata?.finish_reason) await endMessage();
-			if (isSubagent && includeSubagent && msg?.response_metadata?.finish_reason)
+			if (!isSubagent && msg?.response_metadata?.finish_reason) {
+				// A refusal finish reason means the model refused to respond. Raise a
+				// dedicated error instead of ending the turn as if it succeeded, so the
+				// caller can distinguish a refusal from a genuine completion.
+				const refusal = detectRefusal(msg);
+				if (refusal) {
+					logger.error({ reason: refusal }, "[stream] model refusal detected");
+					throw new ModelRefusalError(refusal);
+				}
+				await endMessage();
+			}
+			if (isSubagent && includeSubagent && msg?.response_metadata?.finish_reason) {
+				// A subagent refusal is non-fatal: surface it as the subagent's task
+				// result so the orchestrator continues, rather than raising.
+				const refusal = detectRefusal(msg);
+				if (refusal) {
+					logger.warn({ reason: refusal }, "[stream] subagent model refusal detected");
+				}
 				endSubagentMessage(namespace);
+			}
 		} else if (mode === "tools") {
 			if (payload?.event === "on_tool_start") {
 				// Feed tool-call metadata (tool name + target) into the loop detector,
