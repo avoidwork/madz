@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage, RemoveMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import React from "react";
 import yargs from "yargs";
@@ -127,6 +127,10 @@ let shutdownFn = null;
 let slackListener = null;
 let compactContext;
 let getContextMessages;
+let resetThreadState;
+// Message state captured at the start of the current turn, so an interrupt can
+// restore to it and drop only the aborted turn's messages (not the whole thread).
+let turnBaselineMessages = [];
 
 let bootstrapPromise = null;
 
@@ -373,6 +377,27 @@ async function doBootstrap() {
 		}
 	};
 
+	// Clear the checkpointed `messages` channel back to the baseline captured at
+	// the start of the current turn, so a mid-turn interrupt does not leave a
+	// stale partial AIMessage (or dangling tool_calls) for the next HumanMessage
+	// to be appended after. Unlike the previous `__remove_all__`-only reset, this
+	// restores the pre-turn history instead of wiping the whole thread, so the
+	// conversation continues linearly. The TUI calls this from handleInterrupt
+	// before dispatching the user's next message.
+	resetThreadState = async () => {
+		try {
+			await agent.updateState(
+				currentSessionConfig(),
+				{ messages: [new RemoveMessage({ id: "__remove_all__" }), ...turnBaselineMessages] },
+				"model_request",
+			);
+			return true;
+		} catch (err) {
+			logger.warn(`[interrupt] failed to reset thread state: ${err.message}`);
+			return false;
+		}
+	};
+
 	showToolResults = config.tui?.showToolResults;
 
 	// Slack Socket Mode listener — conversation mode only. The listener persists
@@ -428,6 +453,15 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 	// skill spans, and auto-instrumented HTTP spans nest under it instead of
 	// being orphans. The span is ended when the turn settles.
 	return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
+		// Capture the message state before this turn so an interrupt can restore
+		// to it, dropping only the aborted turn's messages. Best effort: if the
+		// read fails, fall back to an empty baseline (the previous behavior).
+		try {
+			const state = await agent.getState(currentSessionConfig());
+			turnBaselineMessages = state?.values?.messages ?? [];
+		} catch (_err) {
+			turnBaselineMessages = [];
+		}
 		const stream = await agent.stream(input, {
 			configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
 			maxTokens: providerConfig.maxTokens,
@@ -517,6 +551,20 @@ export async function switchProvider(name) {
 		// compactContext closes over `agent`, so it has to be re-bound to the new one.
 		compactContext = (options) =>
 			agent.compactContext(currentSessionConfig(), sessionState, options);
+		// resetThreadState also closes over `agent`; re-bind it to the new one.
+		resetThreadState = async () => {
+			try {
+				await agent.updateState(
+					currentSessionConfig(),
+					{ messages: [new RemoveMessage({ id: "__remove_all__" }), ...turnBaselineMessages] },
+					"model_request",
+				);
+				return true;
+			} catch (err) {
+				logger.warn(`[interrupt] failed to reset thread state: ${err.message}`);
+				return false;
+			}
+		};
 	}
 	return { provider: providerName, model: providerConfig?.model || "" };
 }
@@ -717,6 +765,7 @@ async function runInteractive() {
 			checkpointer,
 			compactContext,
 			getContextMessages,
+			resetThreadState,
 			model,
 			systemPrompt,
 			contextLength,
