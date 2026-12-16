@@ -18,15 +18,7 @@ To run against foundation models (Claude, Llama, Nova, etc.) hosted in Amazon Be
 
 ### LLM Response Caching
 
-A cache-aside LRU response cache sits between the agent and the LLM provider. On each call, the system checks the cache before invoking the API. A cache key is generated from the thread ID and a SHA-256 hash of the message content (`${threadId}_${hash}`). On a cache hit, the stored response is returned immediately without an API call. On a cache miss, the LLM is called and the response is stored for future lookups.
-
-The cache enforces a maximum size (default: 100 entries) with LRU eviction and a time-to-live (default: 10 minutes). Cached entries expire after the TTL period and are evicted automatically. The cache is **fail-open** — cache retrieval or storage failures never block or prevent an LLM call.
-
-**Conditional caching:** Responses are only cached when no tools or skills were invoked during agent execution. If the agent used any tools, the response is not cached. This prevents state-changing operations (file writes, shell commands, etc.) from being skipped on subsequent identical prompts.
-
-**Streaming support:** For streaming calls, the cache is checked before the stream begins. If cached, the stored response is returned immediately. On successful stream completion, the aggregated final response is stored — individual streaming chunks are never cached. Failed or aborted streams do not cache partial responses.
-
-**Configuration:** Cache parameters are fixed at build time — the LRU cache uses a hardcoded maximum size (500 entries) and is not configurable via `config.yaml`.
+There is no LLM response cache. An earlier cache-aside LRU layer (`src/cache/llm_cache.js`, `getCacheKey()`, conditional caching on tool usage) was removed; no cache module exists in `src/` and no call path consults one. `config.lru` (`schemas/lru.js`) survives in the schema but is currently vestigial — nothing in `src/` or `index.js` reads it.
 
 ### Agent
 
@@ -378,19 +370,18 @@ Optional `@opentelemetry/sdk-node` integration. Configurable exporter (console, 
 
 Semantic code search using local vector embeddings and SQLite-based KNN retrieval. Enables finding code by meaning rather than exact keyword matches — useful for debugging, refactoring, and feature implementation.
 
-**Architecture:** Source files are chunked into fixed-size line blocks with configurable overlap, embedded into 384-dimensional vectors via transformers.js (local) or OpenAI, and stored in a sqlite-vec virtual table for cosine-distance KNN search.
+**Architecture:** Source files are chunked into token-bounded segments with configurable overlap, embedded into 384-dimensional vectors via transformers.js (local) or OpenAI, and stored in a sqlite-vec virtual table for cosine-distance KNN search.
 
 **Modules:**
 
-- `src/vector/chunker.js` — Splits source files into line blocks (default: 96 lines, 16-line overlap)
+- `src/vector/chunker.js` — Splits source files into token-bounded chunks (default: `tokenBudget` 384, `tokenOverlap` 32)
 - `src/vector/embedder.js` — Generates embeddings via `Xenova/all-MiniLM-L6-v2` (local, default) or OpenAI `text-embedding-3-small`
 - `src/vector/store.js` — SQLite-backed vector store using `better-sqlite3` + `@photostructure/sqlite-vec`
 - `src/vector/indexer.js` — Orchestrates scanning, chunking, embedding, and storage with incremental mtime-based caching
 
 **Tools:**
 
-- `searchCode` — Query indexed code semantically. Available to orchestrator and all code-related subagents.
-- `indexCode` — Trigger indexing from conversation. Runs incrementally; pass `force: true` to re-index all files.
+- `code` — Unified code search/indexing tool behind an `action` discriminator. `action: "search"` queries indexed code semantically; `action: "index"` triggers indexing from conversation (runs incrementally; pass `force: true` to re-index all files). Available to orchestrator and all code-related subagents.
 
 **Configuration** in `config.yaml` under `vector.projects.<name>` — each project defines its own `rootDir`, `dbPath`, chunking parameters, and include/exclude patterns. See `docs/VECTOR_SEARCH.md` for full documentation.
 

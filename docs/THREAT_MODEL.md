@@ -22,7 +22,7 @@ The threat model covers the runtime components:
 
 - **Agent orchestration** — `src/agent/` (the Deep Agents orchestrator and subagent definitions; the agent loop is compiled by the `deepagents` library, not a hand-written graph)
 - **Skills system** — `src/skills/` (discovery, validation, permissions, registry)
-- **Sandbox** — `src/sandbox/` (runner, path resolver, URL filter, env injector, capability)
+- **Sandbox** — `src/sandbox/` (path resolver, URL filter, notify channels)
 - **Scheduler** — `src/scheduler/` (cron sync, job execution)
 - **Tools** — `src/tools/` (email, calendar, search, spreadsheet, pptx, web, etc.)
 - **Config & secrets** — `config.yaml`, `src/config/`
@@ -277,4 +277,3 @@ This threat model should be reviewed when:
 - The sandbox or scheduler changes.
 - A new external integration (email, calendar, search) is added.
 - A security issue is reported or a CVE affects a dependency.
-CVE affects a dependency.
