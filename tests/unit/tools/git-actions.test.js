@@ -319,6 +319,25 @@ describe("tools - git actions (real repo)", () => {
 		assert.equal(getWorktreeCwd(), "");
 	});
 
+	it("worktree add attaches to an existing branch when create is false", async () => {
+		setProjectCwd(dir);
+		const branch = "wtcwd-attach-branch";
+		sh("branch", branch);
+		const wtPath = path.join(os.tmpdir(), `madz wtcwd-attach ${Date.now()}`);
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch,
+			create: false,
+		});
+		assert.equal(add.ok, true, add.error);
+		assert.equal(getWorktreeCwd(), path.resolve(dir, wtPath));
+		const rm = await g({ action: "worktree", sub: "remove", path: wtPath });
+		assert.equal(rm.ok, true, rm.error);
+		assert.equal(getWorktreeCwd(), "");
+	});
+
 	it("worktree remove failure restores the git tool cwd", async () => {
 		setProjectCwd(dir);
 		const wtPath = path.join(os.tmpdir(), `madz wtcwd-fail ${Date.now()}`);
@@ -462,6 +481,24 @@ describe("tools - git actions (real repo)", () => {
 		]) {
 			assert.ok(git.schema.safeParse(input).success, JSON.stringify(input));
 		}
+	});
+
+	it("worktree add schema accepts attach mode without a ref", () => {
+		const ok = git.schema.safeParse({
+			action: "worktree",
+			sub: "add",
+			path: "/tmp/wt",
+			branch: "existing-branch",
+			create: false,
+		});
+		assert.ok(ok.success, JSON.stringify(ok.error));
+		const missingRef = git.schema.safeParse({
+			action: "worktree",
+			sub: "add",
+			path: "/tmp/wt",
+			branch: "new-branch",
+		});
+		assert.equal(missingRef.success, false);
 	});
 
 	// --- Worktree invariant guard tests ---
