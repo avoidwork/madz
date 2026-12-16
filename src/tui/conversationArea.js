@@ -905,6 +905,28 @@ const ConversationArea = forwardRef(function ConversationArea(
 				}, 33);
 			};
 
+			// Append reasoning text to the committed reasoning buffer, skipping
+			// continuation fragments that would split a sentence (the buffer ends
+			// in sentence punctuation) or start mid-sentence (lowercase first char).
+			const appendReasoning = (ref, text) => {
+				if (
+					!(ref.current.endsWith(".") || ref.current.endsWith("?") || ref.current.endsWith("!")) &&
+					!/^[A-Z]/.test(text)
+				) {
+					ref.current = (ref.current || "") + text;
+				}
+			};
+
+			// Render a streaming segment into the active bubble and force a render.
+			const renderStreamingSegment = (segments, extra = {}) => {
+				messageListRef.current?.updateMessage(streamingMsgIdRef.current, {
+					segments,
+					streaming: true,
+					...extra,
+				});
+				messageListRef.current?._triggerRender();
+			};
+
 			return async (event) => {
 				if (shouldAbort()) return;
 				try {
@@ -965,28 +987,14 @@ const ConversationArea = forwardRef(function ConversationArea(
 					if (event.type === "reasoning") {
 						const reasoningText = event.data?.text || event.text || "";
 						if (reasoningText) {
-							if (
-								!(
-									committedReasoningRef.current.endsWith(".") ||
-									committedReasoningRef.current.endsWith("?") ||
-									committedReasoningRef.current.endsWith("!")
-								) &&
-								!/^[A-Z]/.test(reasoningText)
-							) {
-								committedReasoningRef.current =
-									(committedReasoningRef.current || "") + reasoningText;
-							}
-							messageListRef.current?.updateMessage(streamingMsgIdRef.current, {
-								segments: [
-									{
-										type: "reasoning",
-										content: reasoningText,
-										...(hasId(event.id) ? { id: event.id } : {}),
-									},
-								],
-								streaming: true,
-							});
-							messageListRef.current?._triggerRender();
+							appendReasoning(committedReasoningRef, reasoningText);
+							renderStreamingSegment([
+								{
+									type: "reasoning",
+									content: reasoningText,
+									...(hasId(event.id) ? { id: event.id } : {}),
+								},
+							]);
 							debouncedContextUpdate(
 								committedContentRef.current,
 								committedReasoningRef.current,
@@ -1000,32 +1008,15 @@ const ConversationArea = forwardRef(function ConversationArea(
 						if (event.data?.chunk?.content) {
 							const chunkContent = event.data.chunk.content;
 							committedContentRef.current = (committedContentRef.current || "") + chunkContent;
-							messageListRef.current?.updateMessage(streamingMsgIdRef.current, {
-								segments: [{ type: "message", content: chunkContent }],
+							renderStreamingSegment([{ type: "message", content: chunkContent }], {
 								content: committedContentRef.current,
-								streaming: true,
 							});
-							messageListRef.current?._triggerRender();
 							debouncedContextUpdate(committedContentRef.current, "", "message", undefined);
 						}
 						if (event.data?.chunk?.reasoning) {
 							const reasoningChunk = event.data.chunk.reasoning;
-							if (
-								!(
-									committedReasoningRef.current.endsWith(".") ||
-									committedReasoningRef.current.endsWith("?") ||
-									committedReasoningRef.current.endsWith("!")
-								) &&
-								!/^[A-Z]/.test(reasoningChunk)
-							) {
-								committedReasoningRef.current =
-									(committedReasoningRef.current || "") + reasoningChunk;
-							}
-							messageListRef.current?.updateMessage(streamingMsgIdRef.current, {
-								segments: [{ type: "reasoning", content: reasoningChunk }],
-								streaming: true,
-							});
-							messageListRef.current?._triggerRender();
+							appendReasoning(committedReasoningRef, reasoningChunk);
+							renderStreamingSegment([{ type: "reasoning", content: reasoningChunk }]);
 							debouncedContextUpdate(
 								committedContentRef.current,
 								committedReasoningRef.current,

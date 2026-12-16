@@ -35,32 +35,14 @@ export class CommandParser {
 			if (args[0] === "set" && args[1]) {
 				// args = ["set", "<path>", "<value>"]
 				// Split path on colons and hyphens: "telemetry.enabled:true" → ["telemetry", "enabled", "true"]
-				const dotPath = args[1].split(/[-:]/).join(".");
-				const valueStr = args[2] || undefined;
-				if (ctx._setConfigValue) {
-					ctx._setConfigValue(dotPath, valueStr);
-					return {
-						action: "config",
-						subAction: "set",
-						path: dotPath,
-						message: `Config: ${dotPath} set.`,
-					};
-				}
+				const result = this.#setConfig(ctx, args[1].split(/[-:]/).join("."), args[2] || undefined);
+				if (result) return result;
 			}
 			if (args[0]) {
 				// args = ["<path>", "<value>"] (without "set")
 				// Split path on colons and hyphens: "telemetry.enabled:true" → ["telemetry", "enabled", "true"]
-				const dotPath = args[0].split(/[-:]/).join(".");
-				const valueStr = args[1] || undefined;
-				if (ctx._setConfigValue) {
-					ctx._setConfigValue(dotPath, valueStr);
-					return {
-						action: "config",
-						subAction: "set",
-						path: dotPath,
-						message: `Config: ${dotPath} set.`,
-					};
-				}
+				const result = this.#setConfig(ctx, args[0].split(/[-:]/).join("."), args[1] || undefined);
+				if (result) return result;
 			}
 			return { action: "config", message: "Usage: /config set <path> <value>" };
 		});
@@ -167,6 +149,26 @@ export class CommandParser {
 
 	#register(name, handler) {
 		this.#dispatch.set(name, handler);
+	}
+
+	/**
+	 * Set a config value via the context's `_setConfigValue` handler.
+	 * Returns the config-set result when the handler is present, or `null`
+	 * when it is absent (so the caller can fall through to the usage message).
+	 * @param {Object} ctx - The execution context
+	 * @param {string} dotPath - The dot-separated config path
+	 * @param {string|undefined} valueStr - The value to set
+	 * @returns {Object|null} The config-set result, or `null`
+	 */
+	#setConfig(ctx, dotPath, valueStr) {
+		if (!ctx._setConfigValue) return null;
+		ctx._setConfigValue(dotPath, valueStr);
+		return {
+			action: "config",
+			subAction: "set",
+			path: dotPath,
+			message: `Config: ${dotPath} set.`,
+		};
 	}
 
 	/**

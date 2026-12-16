@@ -488,6 +488,22 @@ function App({
 	}, [exit]);
 
 	/**
+	 * Dismiss the onboarding panel and show the banner, without exiting.
+	 */
+	const dismissOnboarding = () => {
+		setShowBanner(true);
+		setShowOnboarding(false);
+	};
+
+	/**
+	 * Exit the app from onboarding: dismiss the panel and terminate.
+	 */
+	const exitOnboarding = () => {
+		dismissOnboarding();
+		exitRef.current();
+	};
+
+	/**
 	 * Process onboarding input.
 	 */
 	async function processOnboardingInput(text) {
@@ -495,18 +511,14 @@ function App({
 		const trimmed = text.trim();
 
 		if (trimmed === "exit") {
-			setShowBanner(true);
-			setShowOnboarding(false);
-			exitRef.current();
+			exitOnboarding();
 			return true;
 		}
 
 		const result = onboarding.processResponse(trimmed);
 
 		if (result.action === "exit") {
-			setShowBanner(true);
-			setShowOnboarding(false);
-			exitRef.current();
+			exitOnboarding();
 			return true;
 		}
 
@@ -517,8 +529,7 @@ function App({
 					role: "system",
 					content: "Profile saved. Let's get started!",
 				});
-				setShowBanner(true);
-				setShowOnboarding(false);
+				dismissOnboarding();
 			}
 			return true;
 		}
@@ -810,14 +821,8 @@ function App({
 				? React.createElement(OnboardingPanel, {
 						onboarding: onboarding,
 						responseId: onboardingResponse,
-						onComplete: () => {
-							setShowBanner(true);
-							setShowOnboarding(false);
-						},
-						onExit: () => {
-							setShowBanner(true);
-							setShowOnboarding(false);
-						},
+						onComplete: dismissOnboarding,
+						onExit: dismissOnboarding,
 					})
 				: showBanner
 					? React.createElement(Banner, {
