@@ -8,6 +8,8 @@ metadata:
   agent: "orchestrator"
 ---
 
+# Reflection
+
 Generate a concise, narrative reflection summary from recent session history and write it to `memory/context/reflection.md`.
 
 ## Steps
@@ -67,5 +69,25 @@ Generate a concise, narrative reflection summary from recent session history and
 - Focus on the qualitative experience: energy, mood, rhythm, trust, collaboration quality.
 - Always write `reflection.md`. Never skip or leave it unwritten.
 - Keep the tone neutral and observational — it is your opinion of how the work relationship has been, not a judgment of the user.
+
+## Example
+
+```
+User: reflection
+
+Agent: Calling session tool with action: reflection, windowDays: 7...
+  Found 3 sessions in the window.
+
+Writing memory/context/reflection.md...
+
+## Reflection
+
+The week opened with a light, informal tone — a couple of brief check-ins that were handled quickly and without friction. Midweek the energy shifted to a focused, methodical pace as a pull request was steered through merge and squash-merge, with a clear preference for precision over momentum. The week closed on a note of caution, with a terse warning delivered as a halt — the message was clear: no wasted steps.
+
+---
+
+updatedDate: "2026-12-16T16:24:48Z"
+timestamp: "2026-12-16T16:24:48Z"
+```
 
 ---
