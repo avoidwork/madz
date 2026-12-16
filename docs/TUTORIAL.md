@@ -179,7 +179,7 @@ Cloud providers (OpenAI, OpenRouter, and others) are fully supported via the con
 
 ### Environment Variable Mapping
 
-Config keys map to `UPPER_SNAKE_CASE` environment variables. Container-specific keys (`providers`, `credentials`, `timeout`, `search`) are stripped from the variable name.
+Config keys map to `UPPER_SNAKE_CASE` environment variables. Container-specific keys (`providers`, `credentials`, `ratelimit`, `timeout`, `search`, `sql`, `nosql`) are stripped from the variable name.
 
 | Config Path                                    | Environment Variable         | Default                     |
 | ---------------------------------------------- | ---------------------------- | --------------------------- |
@@ -188,15 +188,14 @@ Config keys map to `UPPER_SNAKE_CASE` environment variables. Container-specific 
 | `providers.openai.base_url`                    | `OPENAI_BASE_URL`            | `https://api.openai.com/v1` |
 | `providers.openai.temperature`                 | `OPENAI_TEMPERATURE`         | `0.4`                       |
 | `providers.openai.maxTokens`                   | `OPENAI_MAX_TOKENS`          | `4096`                      |
-| `providers.openai.rateLimit.requestsPerMinute` | `OPENAI_REQUESTS_PER_MINUTE` | `120`                       |
+| `providers.openai.rateLimit.requestsPerMinute` | `OPENAI_REQUESTS_PER_MINUTE` | `60`                        |
+| `providers.openai.rateLimit.maxTokensMinute`   | `OPENAI_MAX_TOKENS_MINUTE`   | `0`                         |
 | `providers.openrouter.apiKey`                  | `OPENROUTER_API_KEY`         | _(empty)_                   |
 | `providers.openrouter.model`                   | `OPENROUTER_MODEL`           | `openrouter/auto`           |
 | `providers.fal.credentials.apiKey`             | `FAL_API_KEY`                | _(empty)_                   |
-| `sandbox.timeout.seconds`                      | `SANDBOX_TIMEOUT_SECONDS`    | `600`                       |
-| `sandbox.timeout.gracePeriod`                  | `SANDBOX_GRACE_PERIOD`       | `5`                         |
-| `sandbox.maxReadSize`                          | `SANDBOX_MAX_READ_SIZE`      | `10mb`                      |
+| `sandbox.maxReadSize`                          | `SANDBOX_MAX_READ_SIZE`      | `1048576`                   |
 
-> **Note:** The table reflects the shipped `config.yaml` defaults, which differ from the schema defaults in a few places. The schema default for `sandbox.timeout.seconds` is `30` (shipped: `600`), for `sandbox.maxReadSize` is `1mb` (shipped: `10mb`), and for `providers.openai.rateLimit.requestsPerMinute` is `60` (shipped: `120`). If you override any of these via env var, the value is a plain number (seconds, requests) or a size string (e.g., `10mb`, `500kb`).
+> **Note:** The table reflects the shipped `config.yaml` defaults. `sandbox.timeout` has no consumer — it was removed with the former process-sandbox runtime (`runner.js`) and is not present in the `sandbox` schema. Rate limiting uses `requestsPerMinute` (default `60`) and `maxTokensMinute` (default `0`, which disables the throttle). If you override `sandbox.maxReadSize` via env var, the value is a plain byte count.
 
 ### Inline References (Alternative)
 
@@ -316,7 +315,7 @@ Index the code in backendapi for vector search
 
 The agent's indexing tool reads these from the environment — no file editing required. (`.env` is injected at container start, so after adding these lines, recreate the container with the same `docker run` flags.)
 
-> **Verified:** The `VECTOR_PROJECTS_*` env vars are materialized by `syncEnv()` in `src/config/loader.js`, which resolves dynamic record keys under `vector.projects`. Setting `VECTOR_PROJECTS_BACKENDAPI_ROOT_DIR` and `VECTOR_PROJECTS_BACKENDAPI_DB_PATH` creates a `backendapi` project entry with the default `include`/`exclude`/`chunkSize`/`chunkOverlap`/`maxFileSize` values. Array overrides like `VECTOR_PROJECTS_BACKENDAPI_INCLUDE_0` replace the corresponding index.
+> **Verified:** The `VECTOR_PROJECTS_*` env vars are materialized by `syncEnv()` in `src/config/loader.js`, which resolves dynamic record keys under `vector.projects`. Setting `VECTOR_PROJECTS_BACKENDAPI_ROOT_DIR` and `VECTOR_PROJECTS_BACKENDAPI_DB_PATH` creates a `backendapi` project entry with the default `include`/`exclude`/`tokenBudget`/`tokenOverlap`/`maxFileSize` values. Array overrides like `VECTOR_PROJECTS_BACKENDAPI_INCLUDE_0` replace the corresponding index.
 
 **Set the active project explicitly.**
 
@@ -499,9 +498,9 @@ mcp:
 | `mcp.<name>.command`   | `MCP_<NAME>_COMMAND`           |
 | `mcp.<name>.args`      | `MCP_<NAME>_ARGS_0`, `_1`, ... |
 | `mcp.<name>.env.<KEY>` | `MCP_<NAME>_ENV_<KEY>`         |
-| `mcp.<name>.agents`    | `MCP_<NAME>_AGENTS`            |
+| `mcp.<name>.agents`    | `MCP_<NAME>_AGENTS_0`, `_1`, ... |
 
-The `env` record materializes as a flat `string -> string` map, and `agents` is a comma-separated list (e.g. `MCP_DOCS_AGENTS=search,research`).
+The `env` record materializes as a flat `string -> string` map, and `agents` is an indexed list (e.g. `MCP_DOCS_AGENTS_0=search`, `MCP_DOCS_AGENTS_1=research`).
 
 **Transports:**
 

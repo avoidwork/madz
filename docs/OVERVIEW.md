@@ -88,7 +88,7 @@ graph TD
 | `loader.js` | `loadConfig()` — loads `config.yaml`, deep-merges defaults, `syncEnv()` materializes env-defined paths, resolves env vars, validates; `setConfigValue()` / `saveConfig()`                                                                                                     |
 | `patch.js`  | `applyDotPathMutation()` — dot-path mutation with Zod validation                                                                                                                                                                                                              |
 
-Env var resolution maps config paths → `UPPER_SNAKE_CASE` (e.g., `sandbox.timeout.seconds` → `SANDBOX_TIMEOUT_SECONDS`). Container keys dropped from the name path: `providers`, `credentials`, `ratelimit`, `timeout`, `search`, `process`, `calendar`, `subAgentsTemperature`. String env values auto-parsed to booleans/numbers. Legacy `${VAR_NAME}` interpolation supported as fallback.
+Env var resolution maps config paths → `UPPER_SNAKE_CASE` (e.g., `sandbox.timeout.seconds` → `SANDBOX_TIMEOUT_SECONDS`). Container keys dropped from the name path: `providers`, `credentials`, `ratelimit`, `timeout`, `search`, `sql`, `nosql`. String env values auto-parsed to booleans/numbers. Legacy `${VAR_NAME}` interpolation supported as fallback.
 
 ---
 
