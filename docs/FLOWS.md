@@ -272,7 +272,7 @@ allTools = buildToolConfig(...)
 ├── orchestratorTools = allTools.filter(t => ORCHESTRATOR_TOOLS.includes(t.name))
 │   └── ORCHESTRATOR_TOOLS: clarify, cronJob, date, memory, process, session,
 │       web, agents, sampling, skill,
-│       searchCode, indexCode, getConfig, image
+│       code, getConfig, image
 └── per subagent: getToolsForAgentTypes([agentName], TOOLS)
     └── TOOL_CLASSIFICATIONS[toolName] is an array of agent names;
         a tool is included when the agent's name appears in that array
@@ -461,14 +461,14 @@ TOOL_PERMISSIONS (src/tools/index.js) — tool registers only when ALL required 
 ├── cronJob → "network:outbound"
 ├── date → [] (always)
 ├── image → "filesystem:read" + "network:outbound"
-├── agents | session | searchCode | json | yaml | getConfig
+├── agents | session | code | json | yaml | getConfig
 │   → "filesystem:read"
 ├── memory | spreadsheet | webhook → "filesystem:read" + "filesystem:write"
 ├── web → "network:outbound" + search backend configured
 ├── docx | pptx | xlsx | skill → "filesystem:read"
 │   (pptx and skill gate their create action on "filesystem:write" at runtime)
 ├── email | calendar | api | graphql | dns → "network:outbound"
-├── indexCode → "filesystem:read" + "filesystem:write"
+├── code → "filesystem:read" + "filesystem:write"
 ├── audio → "filesystem:read" + "network:outbound"
 │   (speak gated on openaiApiKey at runtime)
 └── pdf → "filesystem:read" + "filesystem:write" + "network:outbound"
@@ -850,7 +850,7 @@ index.js
 │     ├── tools/memory/ → memory/tools.js — key-value entry storage in memory/context/entries/
 │     ├── tools/session/ → memory/reader.js — session tool (search/reflection)
 │     ├── tools/code/ → vector/store.js, vector/embedder.js, vector/indexer.js —
-│     │     searchCode (hybrid vector+keyword), indexCode (worker-thread reindex)
+│     │     code (hybrid vector+keyword search, worker-thread reindex)
 │     ├── tools/date/ → date tool
 │     ├── tools/process/ → node:child_process — background process management
 │     ├── tools/sampling/ → ephemeral memory capture
