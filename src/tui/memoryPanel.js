@@ -199,7 +199,7 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 					Box,
 					{ flexDirection: "row", gap: 1 },
 					React.createElement(Box, { flexGrow: 1 }, listElement),
-					React.createElement(Box, { flexGrow: 1 }, detailElement),
+					React.createElement(Box, { flexGrow: 2 }, detailElement),
 				)
 			: React.createElement(React.Fragment, null, listElement, detailElement),
 	);
