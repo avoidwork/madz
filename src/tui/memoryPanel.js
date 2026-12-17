@@ -24,11 +24,15 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 	const [detailContent, setDetailContent] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(null);
-	const { rows } = useWindowSize();
+	const { rows, columns } = useWindowSize();
 	// Bound the visible list to the terminal height minus the panel's own
 	// header rows (title + hint) and the detail viewer. The status bar and
 	// input panel are not shown in panel views, so no space is reserved for them.
 	const limit = Math.max(1, rows - 6);
+	// Two-column split layout when the terminal is wide enough, mirroring the
+	// system panel's `wide` gate. On narrow terminals the list and detail
+	// viewer stack vertically as before.
+	const wide = shouldUseSplitLayout(columns);
 
 	// Async load memory entries
 	const contextDir = config?.memory?.contextDir || "memory/context/";
@@ -141,20 +145,20 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 		};
 	});
 
-	return React.createElement(
-		Box,
-		{ flexDirection: "column", flexGrow: 1 },
-		React.createElement(Text, { bold: true, color: "white" }, " Memories"),
-		React.createElement(Text, { color: "gray" }, " ↑↓ navigate, Enter view, Escape back"),
-		React.createElement(SelectInput, {
-			items,
-			isFocused: isActive,
-			limit,
-			indicatorComponent: ActiveIndicator,
-			itemComponent: ActiveItem,
-			onHighlight: loadDetail,
-			onSelect: loadDetail,
-		}),
+	// The memory list (SelectInput) and the bordered detail viewer. On wide
+	// terminals they render side by side (list left, content right); on narrow
+	// terminals they stack vertically as before.
+	const listElement = React.createElement(SelectInput, {
+		items,
+		isFocused: isActive,
+		limit,
+		indicatorComponent: ActiveIndicator,
+		itemComponent: ActiveItem,
+		onHighlight: loadDetail,
+		onSelect: loadDetail,
+	});
+
+	const detailElement =
 		selectedEntry && detailContent
 			? React.createElement(
 					Box,
@@ -183,6 +187,31 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 							)
 						: React.createElement(Text, { color: "gray" }, " (empty)"),
 				)
-			: null,
+			: null;
+
+	return React.createElement(
+		Box,
+		{ flexDirection: "column", flexGrow: 1 },
+		React.createElement(Text, { bold: true, color: "white" }, " Memories"),
+		React.createElement(Text, { color: "gray" }, " ↑↓ navigate, Enter view, Escape back"),
+		wide
+			? React.createElement(
+					Box,
+					{ flexDirection: "row", gap: 1 },
+					React.createElement(Box, { flexGrow: 1 }, listElement),
+					React.createElement(Box, { flexGrow: 1 }, detailElement),
+				)
+			: React.createElement(React.Fragment, null, listElement, detailElement),
 	);
+}
+
+/**
+ * Decide whether the memories panel should use the split layout.
+ * Mirrors the system panel's `wide` gate: the split (list left, content
+ * right) is used only when the terminal is at least 80 columns wide.
+ * @param {number} columns - The terminal width in columns.
+ * @returns {boolean} True when the split layout should be used.
+ */
+export function shouldUseSplitLayout(columns) {
+	return columns >= 80;
 }
