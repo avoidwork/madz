@@ -51,6 +51,28 @@ function resolveSubagentIdentity(map, namespace) {
 }
 
 /**
+ * Extract the subagent type from a stream payload's run metadata.
+ *
+ * deepagents' `task` tool sets `lc_agent_name: subagent_type` in the subagent's
+ * config metadata, which LangGraph surfaces on the subagent's stream events.
+ * This is the authoritative agent type regardless of how the `task` tool was
+ * invoked (ToolNode or the REPL bridge's direct `subagentTaskTool.invoke()`),
+ * so it does not depend on an `on_tool_start` event reaching the consumer.
+ *
+ * The `messages` mode payload is `[data, metadata]`; the metadata object carries
+ * the run's `lc_agent_name`. Returns undefined when absent.
+ * @param {unknown} payload - The stream payload for the current event.
+ * @returns {string | undefined} The subagent type, or undefined when unknown.
+ */
+function subagentTypeFromPayload(payload) {
+	if (!Array.isArray(payload) || payload.length !== 2) return undefined;
+	const metadata = payload[1];
+	if (!metadata || typeof metadata !== "object") return undefined;
+	const lc = metadata.lc_agent_name;
+	return typeof lc === "string" && lc.length > 0 ? lc : undefined;
+}
+
+/**
  * Consume an agent stream, forwarding events to `streamingCallback` and
  * collecting the orchestrator's own text and reasoning.
  *
@@ -145,8 +167,15 @@ async function drainStream(stream, streamingCallback, options) {
 		// events get a `subagent_` prefix so the TUI routes them separately.
 		const isSubagent = isSubagentNamespace(namespace);
 		// Resolve the subagent identity (agent type + task description) for this
-		// namespace, so it can be attached to emitted `subagent_*` events.
-		const identity = isSubagent ? resolveSubagentIdentity(subagentIdentity, namespace) : undefined;
+		// namespace, so it can be attached to emitted `subagent_*` events. The
+		// agent type is derived from the run metadata (`lc_agent_name`) when the
+		// `on_tool_start` identity map has no entry for this namespace, since the
+		// task tool may be invoked via the REPL bridge rather than the ToolNode.
+		let identity = isSubagent ? resolveSubagentIdentity(subagentIdentity, namespace) : undefined;
+		if (isSubagent && !identity?.subagentType) {
+			const subagentType = subagentTypeFromPayload(payload);
+			if (subagentType) identity = { ...identity, subagentType };
+		}
 
 		// A human-in-the-loop interrupt (e.g. `clarify`) pauses the agent; stop
 		// consuming so the caller can ask the question and resume.
