@@ -26,7 +26,7 @@ export function SessionsPanel({ sessionState, config, onViewChange, onResumeSess
 	const [resuming, setResuming] = useState(null);
 	const { rows } = useWindowSize();
 	// Bound the visible list to the terminal height minus header rows.
-	const limit = Math.max(1, rows - 4);
+	const limit = Math.max(1, rows - 2);
 
 	// Async load session list
 	const sessionsDir = config?.memory?.sessionsDir || "memory/sessions/";

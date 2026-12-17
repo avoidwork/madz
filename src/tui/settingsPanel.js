@@ -142,7 +142,7 @@ export function SettingsPanel({ config, onViewChange, activeView }) {
 	const [expandedSection, setExpandedSection] = useState(null);
 	const { rows } = useWindowSize();
 	// Bound the visible list to the terminal height minus header rows.
-	const limit = Math.max(1, rows - 4);
+	const limit = Math.max(1, rows - 2);
 
 	// Build a flat selectable list: section headers + (when expanded) their entries
 	const items = useMemo(() => {
