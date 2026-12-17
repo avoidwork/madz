@@ -167,16 +167,135 @@ export const SummarySchema = z.object({
 });
 
 /**
- * Union schema for all calendar actions.
+ * Valid actions for the calendar domain tool.
+ * @type {string[]}
  */
-export const CalendarToolSchema = z.discriminatedUnion("action", [
-	ReadEventSchema,
-	CreateEventSchema,
-	UpdateEventSchema,
-	DeleteEventSchema,
-	AvailabilitySchema,
-	SummarySchema,
-]);
+export const CALENDAR_ACTIONS = ["read", "create", "update", "delete", "availability", "summary"];
+
+/**
+ * Schema for the calendar domain tool.
+ *
+ * A single flat object with an `action` enum so the serialized JSON schema is
+ * a plain object rather than a top-level `oneOf`/`anyOf` union (which Azure AI
+ * Foundry rejects for tool function parameters). Action-specific fields are
+ * optional at the object level; a `superRefine` enforces the required fields
+ * for the selected action.
+ */
+export const CalendarToolSchema = z
+	.object({
+		action: z.enum(CALENDAR_ACTIONS).describe("The calendar operation to perform"),
+		startDate: z.string().optional().describe("Start of date range (ISO 8601)"),
+		endDate: z
+			.string()
+			.optional()
+			.describe("End of date range (ISO 8601, defaults to 7 days from startDate)"),
+		calendarId: z.string().optional().default("primary").describe("Calendar ID (default: primary)"),
+		attendee: z.string().email().optional().describe("Filter by attendee email"),
+		keyword: z.string().optional().describe("Filter by keyword in title/description"),
+		timezone: IanaTimezoneSchema.optional().describe("IANA timezone for output"),
+		maxResults: z.number().int().positive().max(250).optional().default(50),
+		title: z.string().min(1).optional().describe("Event title"),
+		start: z.string().optional().describe("Event start time (ISO 8601 or parseable date string)"),
+		end: z.string().optional().describe("Event end time (ISO 8601 or parseable date string)"),
+		location: z.string().optional().describe("Event location"),
+		description: z.string().optional().describe("Event description"),
+		attendees: z.array(z.string().email()).optional().describe("List of attendee email addresses"),
+		reminders: z
+			.array(
+				z.object({
+					method: z.string().optional().default("popup"),
+					minutes: z.number().int().positive(),
+				}),
+			)
+			.optional()
+			.describe("Reminders as [method, minutes] pairs"),
+		visibility: z
+			.enum(["default", "public", "private", "confidential"])
+			.optional()
+			.describe("Event visibility"),
+		eventId: z.string().min(1).optional().describe("Event ID (for update/delete/summary)"),
+		duration: z.number().int().positive().optional().describe("Desired slot duration in minutes"),
+	})
+	.superRefine((data, ctx) => {
+		const { action } = data;
+		switch (action) {
+			case "read":
+				if (!data.startDate) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["startDate"],
+						message: "startDate is required for the 'read' action",
+					});
+				}
+				break;
+			case "create":
+				if (!data.title) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["title"],
+						message: "title is required for the 'create' action",
+					});
+				}
+				if (!data.start) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["start"],
+						message: "start is required for the 'create' action",
+					});
+				}
+				if (!data.end) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["end"],
+						message: "end is required for the 'create' action",
+					});
+				}
+				break;
+			case "update":
+				if (!data.eventId) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["eventId"],
+						message: "eventId is required for the 'update' action",
+					});
+				}
+				break;
+			case "delete":
+				if (!data.eventId) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["eventId"],
+						message: "eventId is required for the 'delete' action",
+					});
+				}
+				break;
+			case "availability":
+				if (!data.startDate) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["startDate"],
+						message: "startDate is required for the 'availability' action",
+					});
+				}
+				if (!data.duration) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["duration"],
+						message: "duration is required for the 'availability' action",
+					});
+				}
+				break;
+			case "summary":
+				if (!data.startDate && !data.eventId) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						path: ["startDate"],
+						message: "startDate or eventId is required for the 'summary' action",
+					});
+				}
+				break;
+		}
+	});
 
 /**
  * Google Calendar provider config schema.
