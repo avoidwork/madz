@@ -1,0 +1,53 @@
+# Spec Delta
+
+## Purpose
+
+Provides the TUI memories panel that lists canonical user memories and renders the selected memory's content in a split layout, with the list on the left and a bordered content render area on the right.
+
+## ADDED Requirements
+
+### Requirement: MemoryPanel SHALL render a split layout on wide terminals
+
+`src/tui/memoryPanel.js` SHALL render the memory list (`SelectInput`) on the left and the bordered detail viewer on the right within a single `flexDirection: "row"` Box when the terminal width is at least 80 columns.
+
+#### Scenario: Wide terminal renders split layout
+
+- **WHEN** the terminal width is at least 80 columns and the memories panel is active
+- **THEN** the memory list renders on the left and the bordered detail viewer renders on the right
+
+#### Scenario: Narrow terminal falls back to stacked layout
+
+- **WHEN** the terminal width is less than 80 columns and the memories panel is active
+- **THEN** the memory list and detail viewer render stacked vertically
+
+### Requirement: MemoryPanel SHALL preserve selection and navigation behavior
+
+`src/tui/memoryPanel.js` SHALL preserve the existing `SelectInput` items, `isFocused`, `onHighlight`/`onSelect` behavior (both calling `loadDetail`), and the Escape-to-return `useInput` handler.
+
+#### Scenario: Selecting a memory updates the content render
+
+- **WHEN** the user selects or highlights a memory in the list
+- **THEN** the bordered detail viewer renders that memory's content
+
+#### Scenario: Escape returns to conversation
+
+- **WHEN** the user presses Escape while the memories panel is active
+- **THEN** the view returns to the conversation
+
+### Requirement: MemoryPanel SHALL render the detail viewer as a bordered area
+
+`src/tui/memoryPanel.js` SHALL render the selected memory's content (frontmatter + body via `MarkdownText`) in a bordered Box (`borderStyle: "single"`, `borderColor: "gray"`).
+
+#### Scenario: Memory content renders in a bordered area
+
+- **WHEN** a memory is selected
+- **THEN** its frontmatter and body render inside a bordered Box
+
+### Requirement: App SHALL render the MEMORIES panel
+
+The App render switch in `src/tui/app.js` SHALL include a `currentView === PANELS.MEMORIES` branch that renders the memory panel, passing `config`, `onViewChange`, and `activeView`.
+
+#### Scenario: Memories panel is reachable
+
+- **WHEN** the user navigates to the memories view
+- **THEN** the memory panel renders
