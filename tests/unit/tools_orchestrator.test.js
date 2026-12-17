@@ -237,3 +237,136 @@ describe("orchestrator - confluence access", () => {
 		);
 	});
 });
+
+describe("orchestrator - textEditor base toolset", () => {
+	it("textEditor should be classified for the base toolset", () => {
+		for (const tool of ["file", "clarify", "date", "memory", "todo", "discovery"]) {
+			ok(
+				TOOL_CLASSIFICATIONS[tool]?.includes("textEditor"),
+				`${tool} should include textEditor in its classifications`,
+			);
+		}
+	});
+
+	it("getToolsForAgentTypes should return the base toolset for textEditor type", async () => {
+		const tools = await loadTools();
+		const toolsForTextEditor = getToolsForAgentTypes(["textEditor"], tools);
+		for (const tool of ["file", "clarify", "date", "memory", "todo", "discovery"]) {
+			ok(
+				toolsForTextEditor.includes(tool),
+				`getToolsForAgentTypes(['textEditor']) should include ${tool}`,
+			);
+		}
+	});
+});
+
+describe("orchestrator - seoAnalyst base toolset and web", () => {
+	it("seoAnalyst should be classified for the base toolset and web", () => {
+		for (const tool of ["file", "clarify", "date", "memory", "todo", "discovery", "web"]) {
+			ok(
+				TOOL_CLASSIFICATIONS[tool]?.includes("seoAnalyst"),
+				`${tool} should include seoAnalyst in its classifications`,
+			);
+		}
+	});
+
+	it("getToolsForAgentTypes should return the base toolset and web for seoAnalyst type", async () => {
+		const tools = await loadTools();
+		const toolsForSeo = getToolsForAgentTypes(["seoAnalyst"], tools);
+		for (const tool of ["file", "clarify", "date", "memory", "todo", "discovery", "web"]) {
+			ok(
+				toolsForSeo.includes(tool),
+				`getToolsForAgentTypes(['seoAnalyst']) should include ${tool}`,
+			);
+		}
+	});
+});
+
+describe("orchestrator - translator base toolset", () => {
+	it("translator should be classified for the base toolset", () => {
+		for (const tool of ["file", "clarify", "date", "memory", "todo", "discovery"]) {
+			ok(
+				TOOL_CLASSIFICATIONS[tool]?.includes("translator"),
+				`${tool} should include translator in its classifications`,
+			);
+		}
+	});
+
+	it("getToolsForAgentTypes should return the base toolset for translator type", async () => {
+		const tools = await loadTools();
+		const toolsForTranslator = getToolsForAgentTypes(["translator"], tools);
+		for (const tool of ["file", "clarify", "date", "memory", "todo", "discovery"]) {
+			ok(
+				toolsForTranslator.includes(tool),
+				`getToolsForAgentTypes(['translator']) should include ${tool}`,
+			);
+		}
+	});
+});
+
+describe("orchestrator - testing process and git access", () => {
+	it("testing should be classified for process and git", () => {
+		ok(
+			TOOL_CLASSIFICATIONS.process?.includes("testing"),
+			"process should include testing in its classifications",
+		);
+		ok(
+			TOOL_CLASSIFICATIONS.git?.includes("testing"),
+			"git should include testing in its classifications",
+		);
+	});
+
+	it("getToolsForAgentTypes should return process and git for testing type", async () => {
+		const tools = await loadTools();
+		const toolsForTesting = getToolsForAgentTypes(["testing"], tools);
+		ok(
+			toolsForTesting.includes("process"),
+			"getToolsForAgentTypes(['testing']) should include process",
+		);
+		ok(toolsForTesting.includes("git"), "getToolsForAgentTypes(['testing']) should include git");
+	});
+});
+
+describe("orchestrator - security-audit process and git access", () => {
+	it("security-audit should be classified for process and git", () => {
+		ok(
+			TOOL_CLASSIFICATIONS.process?.includes("security-audit"),
+			"process should include security-audit in its classifications",
+		);
+		ok(
+			TOOL_CLASSIFICATIONS.git?.includes("security-audit"),
+			"git should include security-audit in its classifications",
+		);
+	});
+
+	it("getToolsForAgentTypes should return process and git for security-audit type", async () => {
+		const tools = await loadTools();
+		const toolsForSecurity = getToolsForAgentTypes(["security-audit"], tools);
+		ok(
+			toolsForSecurity.includes("process"),
+			"getToolsForAgentTypes(['security-audit']) should include process",
+		);
+		ok(
+			toolsForSecurity.includes("git"),
+			"getToolsForAgentTypes(['security-audit']) should include git",
+		);
+	});
+});
+
+describe("orchestrator - performance calendar exclusion", () => {
+	it("performance should not be classified for calendar", () => {
+		ok(
+			!TOOL_CLASSIFICATIONS.calendar?.includes("performance"),
+			"calendar should not include performance in its classifications",
+		);
+	});
+
+	it("getToolsForAgentTypes should not return calendar for performance type", async () => {
+		const tools = await loadTools();
+		const toolsForPerformance = getToolsForAgentTypes(["performance"], tools);
+		ok(
+			!toolsForPerformance.includes("calendar"),
+			"getToolsForAgentTypes(['performance']) should not include calendar",
+		);
+	});
+});
