@@ -162,7 +162,14 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 		selectedEntry && detailContent
 			? React.createElement(
 					Box,
-					{ flexDirection: "column", marginY: 1, borderStyle: "single", borderColor: "gray" },
+					{
+						flexDirection: "column",
+						marginY: 1,
+						borderStyle: "single",
+						borderColor: "gray",
+						paddingX: 1,
+						paddingY: 1,
+					},
 					detailContent.frontmatter && Object.keys(detailContent.frontmatter).length > 0
 						? React.createElement(
 								Box,
