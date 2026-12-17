@@ -126,7 +126,7 @@ export const SubagentsPanel = forwardRef(function SubagentsPanel(
 		);
 	}
 
-	const viewportHeight = Math.max(1, rows - 4);
+	const viewportHeight = Math.max(1, rows);
 
 	return React.createElement(
 		Box,

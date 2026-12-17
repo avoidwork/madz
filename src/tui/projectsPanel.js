@@ -34,7 +34,7 @@ export function ProjectsPanel({ cwd, onViewChange, onSelectProject, onClearProje
 	const isActive = activeView === "projects";
 	const { rows } = useWindowSize();
 	// Bound the visible list to the terminal height minus header rows.
-	const limit = Math.max(1, rows - 4);
+	const limit = Math.max(1, rows - 2);
 
 	// Discover project directories under <cwd>/projects/.
 	const [projects, setProjects] = React.useState([]);

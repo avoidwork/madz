@@ -25,8 +25,10 @@ export function MemoryPanel({ config, onViewChange, activeView }) {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(null);
 	const { rows } = useWindowSize();
-	// Bound the visible list to the terminal height minus header + detail viewer rows.
-	const limit = Math.max(1, rows - 8);
+	// Bound the visible list to the terminal height minus the panel's own
+	// header rows (title + hint) and the detail viewer. The status bar and
+	// input panel are not shown in panel views, so no space is reserved for them.
+	const limit = Math.max(1, rows - 6);
 
 	// Async load memory entries
 	const contextDir = config?.memory?.contextDir || "memory/context/";

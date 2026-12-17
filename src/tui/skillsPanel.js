@@ -16,7 +16,7 @@ export function SkillsPanel({ skills = [], onViewChange, onSelectSkill, activeVi
 	const isActive = activeView === "skills";
 	const { rows } = useWindowSize();
 	// Bound the visible list to the terminal height minus header rows.
-	const limit = Math.max(1, rows - 4);
+	const limit = Math.max(1, rows - 2);
 
 	// Normalize skills to { name, description } — accept either string names
 	// or catalog entries from registry.getCatalog(). Sort alphabetically
