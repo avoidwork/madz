@@ -297,9 +297,18 @@ describe("Calendar Schemas", () => {
 			assert.strictEqual(result.success, true);
 		});
 
-		it("should validate summary action", () => {
+		it("should validate summary action with startDate", () => {
 			const result = CalendarToolSchema.safeParse({
 				action: "summary",
+				startDate: "2025-01-01T00:00:00Z",
+			});
+			assert.strictEqual(result.success, true);
+		});
+
+		it("should validate summary action with eventId", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "summary",
+				eventId: "evt-123",
 			});
 			assert.strictEqual(result.success, true);
 		});
@@ -307,6 +316,77 @@ describe("Calendar Schemas", () => {
 		it("should reject invalid action", () => {
 			const result = CalendarToolSchema.safeParse({
 				action: "invalid",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject read action without startDate", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "read",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject create action without title", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "create",
+				start: "2025-01-01T10:00:00Z",
+				end: "2025-01-01T11:00:00Z",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject create action without start", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "create",
+				title: "Test",
+				end: "2025-01-01T11:00:00Z",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject create action without end", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "create",
+				title: "Test",
+				start: "2025-01-01T10:00:00Z",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject update action without eventId", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "update",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject delete action without eventId", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "delete",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject availability action without startDate", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "availability",
+				duration: 30,
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject availability action without duration", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "availability",
+				startDate: "2025-01-01T00:00:00Z",
+			});
+			assert.strictEqual(result.success, false);
+		});
+
+		it("should reject summary action without startDate or eventId", () => {
+			const result = CalendarToolSchema.safeParse({
+				action: "summary",
 			});
 			assert.strictEqual(result.success, false);
 		});
