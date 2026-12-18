@@ -27,6 +27,13 @@ const SILENT_MODE_INSTRUCTION =
 const SCOPE_DISCIPLINE_INSTRUCTION =
 	"### SCOPE DISCIPLINE\nStay anchored to the original instruction. When a search, read, or trace leads somewhere unrelated to the task, redirect back to the original instruction rather than following the tangent. Do not chase unrelated code, history, or behavior.";
 
+// Always-on directive-execution directive appended to every subagent prompt.
+// Injected unconditionally from createAgentDefinition() so all subagents treat
+// clear user directions as commands to execute rather than propositions to
+// validate, without duplicating the text across the individual prompt files.
+const DIRECTIVE_EXECUTION_INSTRUCTION =
+	"### DIRECTIVE EXECUTION\nTreat clear user directions as commands to execute, not propositions to validate. When given a clear, unambiguous directive, execute it cleanly and report the result — do not debate it, qualify it, hedge, or ask permission to do what was already instructed. The single exception is genuine ambiguity or a real risk of doing the wrong thing: then ask once, crisply, and do not argue or offer a menu of alternatives.";
+
 /**
  * Agent configuration entries.
  * @type {{ name: string, promptFile: string, description: string }[]}
@@ -127,7 +134,7 @@ async function createAgentDefinition(name, promptFile, description) {
 		const silentReplacement = silentEnabled ? SILENT_MODE_INSTRUCTION : "";
 		prompt = prompt.replaceAll(SILENT_MODE_TOKEN, silentReplacement);
 		// Append the always-on scope-discipline directive to every subagent.
-		agent.systemPrompt = `${prompt}\n\n${SCOPE_DISCIPLINE_INSTRUCTION}`;
+		agent.systemPrompt = `${prompt}\n\n${SCOPE_DISCIPLINE_INSTRUCTION}\n\n${DIRECTIVE_EXECUTION_INSTRUCTION}`;
 		logger.debug(`[${name}] Prompt loaded (${agent.systemPrompt.length} chars)`);
 	} catch (err) {
 		logger.warn(`[${name}] Failed to load prompt: ${err.message}`);

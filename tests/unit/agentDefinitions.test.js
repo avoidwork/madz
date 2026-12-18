@@ -174,6 +174,21 @@ describe("Agent Definitions", () => {
 			}
 		});
 
+		it("should inject the directive-execution directive into every subagent prompt", () => {
+			const directive =
+				"Treat clear user directions as commands to execute, not propositions to validate. When given a clear, unambiguous directive, execute it cleanly and report the result — do not debate it, qualify it, hedge, or ask permission to do what was already instructed. The single exception is genuine ambiguity or a real risk of doing the wrong thing: then ask once, crisply, and do not argue or offer a menu of alternatives.";
+			for (const agent of ALL_AGENTS) {
+				ok(
+					agent.systemPrompt.includes("### DIRECTIVE EXECUTION"),
+					`${agent.name} should have DIRECTIVE EXECUTION section`,
+				);
+				ok(
+					agent.systemPrompt.includes(directive),
+					`${agent.name} should include the directive-execution directive text`,
+				);
+			}
+		});
+
 		it("should have SAFETY section for all agents", () => {
 			for (const agent of ALL_AGENTS) {
 				ok(agent.systemPrompt.includes("### SAFETY"), `${agent.name} should have SAFETY section`);
