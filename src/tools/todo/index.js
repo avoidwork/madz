@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readFile, writeFile, mkdir, access, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../../config/loader.js";
+import { assertSessionId } from "../../session/sessionId.js";
 
 const config = loadConfig();
 // Resolve app files against the immutable application root, not the mutable
@@ -10,6 +11,32 @@ const config = loadConfig();
 const cwd = loadConfig().appPath;
 
 const DEFAULT_FILE = join(cwd, config.memory.toolsDir, "todo.json");
+
+/**
+ * Resolve the todo storage path for the current invocation.
+ *
+ * Each session maintains its own independent todo list, so the storage file is
+ * namespaced by the session ID carried in the RunnableConfig
+ * (`configurable.thread_id`). The session ID is validated with `assertSessionId`
+ * before being used in the filename, preventing path traversal. When no session
+ * context is available (e.g. direct calls in tests or a single-session run), the
+ * tool falls back to the shared `todo.json` so existing behavior is unaffected.
+ * @param {object} [runnableConfig] - The LangChain RunnableConfig for this call
+ * @returns {string} The todo storage file path
+ */
+export function resolveTodoFilePath(runnableConfig) {
+	const sessionId = runnableConfig?.configurable?.thread_id;
+	if (sessionId) {
+		try {
+			assertSessionId(sessionId);
+			return join(cwd, config.memory.toolsDir, `todo-${sessionId}.json`);
+		} catch (_err) {
+			// Invalid session ID — fall back to the shared file.
+			return DEFAULT_FILE;
+		}
+	}
+	return DEFAULT_FILE;
+}
 const VALID_ACTIONS = ["create", "update", "complete", "delete", "list", "clear"];
 const VALID_PRIORITIES = ["low", "medium", "high"];
 
@@ -269,15 +296,15 @@ export async function todoImpl(input, options = {}) {
  * updatedAt. Persists to memory/tools/todo.json.
  */
 export const todo = tool(
-	(input) =>
+	(input, runnableConfig) =>
 		todoImpl(input, {
-			filePath: DEFAULT_FILE,
+			filePath: resolveTodoFilePath(runnableConfig),
 			maxTodos: config.memory.maxTodos,
 		}),
 	{
 		name: "todo",
 		description:
-			"Task management tool. Actions: create (add a todo by key), update (modify by key), complete (mark done by key), delete (remove by key), list (all or filter by pending/completed), clear (remove all, requires confirm: true). Todos carry priority (low/medium/high), createdAt, and updatedAt. Persists to memory/tools/todo.json.",
+			"Task management tool. Actions: create (add a todo by key), update (modify by key), complete (mark done by key), delete (remove by key), list (all or filter by pending/completed), clear (remove all, requires confirm: true). Todos carry priority (low/medium/high), createdAt, and updatedAt. Persists to a session-scoped file (memory/tools/todo-<sessionId>.json), falling back to memory/tools/todo.json when no session context is available.",
 		schema: z.object({
 			action: z
 				.enum(["create", "update", "complete", "delete", "list", "clear"])
