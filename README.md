@@ -1,6 +1,6 @@
 # Madz
 
-**A security-first, self-contained autonomous coding agent — with a cinematic soul.** | [denkerne.ai](https://denkerne.ai)
+**A security-first, self-contained software factory — an autonomous coding agent that ships working software, with a cinematic soul.** | [denkerne.ai](https://denkerne.ai)
 
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
 [![Node.js >= 26](https://img.shields.io/badge/node-%3E%3D26-brightgreen)](https://nodejs.org)
