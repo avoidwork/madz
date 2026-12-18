@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+The `todo` tool lets the agent maintain a persistent, session-scoped todo list, enforcing ASCII-only keys and content.
+
+## Requirements
 
 ### Requirement: Agent SHALL only use English for todo entries
 When using the `todo` tool, the agent SHALL only write English text to the `key` and `content` fields.
