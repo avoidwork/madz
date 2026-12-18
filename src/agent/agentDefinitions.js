@@ -21,6 +21,12 @@ const SILENT_MODE_TOKEN = "<!-- SILENT_MODE_INSTRUCTION -->";
 const SILENT_MODE_INSTRUCTION =
 	"### SILENT MODE\nRemain silent while working. Tool calls are not speech — invoke tools without any accompanying text or preamble. Do not emit commentary, progress updates, narration, or reasoning aloud between tool calls or after tool results. Your reasoning is internal; the user sees only your final response. Speak once, at the end, when delivering the answer to the user's request.";
 
+// Always-on scope-discipline directive appended to every subagent prompt.
+// Injected unconditionally from createAgentDefinition() so all subagents carry
+// the rule without duplicating the text across the individual prompt files.
+const SCOPE_DISCIPLINE_INSTRUCTION =
+	"### SCOPE DISCIPLINE\nStay anchored to the original instruction. When a search, read, or trace leads somewhere unrelated to the task, redirect back to the original instruction rather than following the tangent. Do not chase unrelated code, history, or behavior.";
+
 /**
  * Agent configuration entries.
  * @type {{ name: string, promptFile: string, description: string }[]}
@@ -120,7 +126,8 @@ async function createAgentDefinition(name, promptFile, description) {
 		const silentEnabled = loadConfig()?.agent?.silent === true;
 		const silentReplacement = silentEnabled ? SILENT_MODE_INSTRUCTION : "";
 		prompt = prompt.replaceAll(SILENT_MODE_TOKEN, silentReplacement);
-		agent.systemPrompt = prompt;
+		// Append the always-on scope-discipline directive to every subagent.
+		agent.systemPrompt = `${prompt}\n\n${SCOPE_DISCIPLINE_INSTRUCTION}`;
 		logger.debug(`[${name}] Prompt loaded (${agent.systemPrompt.length} chars)`);
 	} catch (err) {
 		logger.warn(`[${name}] Failed to load prompt: ${err.message}`);
