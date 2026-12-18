@@ -159,6 +159,21 @@ describe("Agent Definitions", () => {
 			configLoader._resetConfigCache();
 		});
 
+		it("should inject the scope-discipline directive into every subagent prompt", () => {
+			const directive =
+				"Stay anchored to the original instruction. When a search, read, or trace leads somewhere unrelated to the task, redirect back to the original instruction rather than following the tangent. Do not chase unrelated code, history, or behavior.";
+			for (const agent of ALL_AGENTS) {
+				ok(
+					agent.systemPrompt.includes("### SCOPE DISCIPLINE"),
+					`${agent.name} should have SCOPE DISCIPLINE section`,
+				);
+				ok(
+					agent.systemPrompt.includes(directive),
+					`${agent.name} should include the scope-discipline directive text`,
+				);
+			}
+		});
+
 		it("should have SAFETY section for all agents", () => {
 			for (const agent of ALL_AGENTS) {
 				ok(agent.systemPrompt.includes("### SAFETY"), `${agent.name} should have SAFETY section`);
