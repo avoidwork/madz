@@ -7,7 +7,7 @@ Framework for defining specialized subagents with focused tool access and system
 
 ### Requirement: Subagent Definition Framework
 
-The system SHALL provide a framework for defining specialized subagents with focused tool access and system prompts. Each generated subagent definition SHALL also carry the eviction-aware filesystem middleware in its `middleware` array, because deepagents does not propagate the orchestrator's custom middleware to inline subagents. The framework SHALL also support async subagent definitions built from the `subAgentsAsync` config, which are passed to the orchestrator alongside sync definitions and separated by the presence of a `graphId`.
+The system SHALL provide a framework for defining specialized subagents with focused tool access and system prompts. Each generated subagent definition SHALL also carry the eviction-aware filesystem middleware in its `middleware` array, because deepagents does not propagate the orchestrator's custom middleware to inline subagents. Each generated subagent definition SHALL also carry the skills middleware in its `middleware` array, so the subagent is directed to the `skill` tool rather than falling back to reading `SKILL.md` from disk. The framework SHALL also support async subagent definitions built from the `subAgentsAsync` config, which are passed to the orchestrator alongside sync definitions and separated by the presence of a `graphId`.
 
 #### Scenario: Define a new subagent
 
@@ -23,6 +23,21 @@ The system SHALL provide a framework for defining specialized subagents with foc
 
 - **WHEN** subagent definitions are generated
 - **THEN** each definition's `middleware` array includes an entry named `"FilesystemMiddleware"` built with the config-derived eviction ceiling, so the subagent does not fall back to the library default
+
+#### Scenario: Subagent definition carries the skills middleware
+
+- **WHEN** subagent definitions are generated and skills are configured
+- **THEN** each definition's `middleware` array includes an entry named `"SkillsMiddleware"` that directs the subagent to the `skill` tool, so the subagent does not fall back to reading `SKILL.md` from disk
+
+#### Scenario: Subagent skills middleware resolves the subagent's own tools
+
+- **WHEN** a subagent definition's skills middleware is built
+- **THEN** it is wired with that subagent's own filtered tool set, so `include_tools` disclosure resolves against the tools the subagent actually carries
+
+#### Scenario: Subagent definition carries exactly one skills middleware
+
+- **WHEN** subagent definitions are generated
+- **THEN** each definition's `middleware` array contains exactly one `"SkillsMiddleware"` entry, so the skills prompt is not injected twice
 
 #### Scenario: Async subagent definitions are built from config
 
