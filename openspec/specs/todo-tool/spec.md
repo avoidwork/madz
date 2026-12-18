@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+The `todo` tool lets the agent maintain a persistent, session-scoped todo list, enforcing ASCII-only keys and content.
+
+## Requirements
 
 ### Requirement: Agent SHALL only use English for todo entries
 When using the `todo` tool, the agent SHALL only write English text to the `key` and `content` fields.
@@ -56,3 +60,35 @@ Any non-ASCII characters in the provided content are silently stripped before st
 #### Scenario: Update with non-ASCII content strips characters
 - **WHEN** the agent calls `todo` with `action: "update"`, `key: "notes"`, `content: "Updated: meet at über café"`
 - **THEN** the todo content is updated to `"Updated: meet at uber cafe"`
+
+### Requirement: Todo storage is scoped per session
+The `todo` tool SHALL derive its storage path from the current session ID, so each session maintains an independent todo list. The session ID SHALL be validated before being used in the filename.
+
+#### Scenario: Todos created under one session are isolated from another
+- **WHEN** a todo is created under session A and the list is read under session B
+- **THEN** session B's list does not contain the todo created under session A
+
+#### Scenario: Session ID is validated before use in the filename
+- **WHEN** the tool resolves the storage path from a session ID
+- **THEN** the session ID is validated with `assertSessionId` before being used in the filename
+
+### Requirement: Todo tool falls back to shared storage without session context
+When no session context is available, the `todo` tool SHALL fall back to the shared `todo.json` storage path so single-session usage is unaffected.
+
+#### Scenario: No session context uses the shared file
+- **WHEN** the `todo` tool is invoked without session context
+- **THEN** it reads and writes the shared `todo.json` file
+
+### Requirement: Todo tool API remains unchanged
+The `todo` tool SHALL keep its public API unchanged: no `session` field is added to the input schema, and the `{ ok, ... }` response shape is preserved. The session ID is resolved internally from harness context.
+
+#### Scenario: API shape is unchanged
+- **WHEN** the `todo` tool is invoked with the existing input shape
+- **THEN** the response shape is unchanged and no `session` field is required in the input
+
+### Requirement: Concurrent calls within a session are serialized
+The `todo` tool SHALL keep its read-modify-write mutex so concurrent calls within a session are serialized.
+
+#### Scenario: Concurrent calls within a session are serialized
+- **WHEN** multiple `todo` operations run concurrently within the same session
+- **THEN** they are serialized by the mutex and no state is lost

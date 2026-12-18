@@ -2,7 +2,12 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { todoImpl, findTodoByKey, validateRequired } from "../../../src/tools/todo/index.js";
+import {
+	todoImpl,
+	findTodoByKey,
+	validateRequired,
+	resolveTodoFilePath,
+} from "../../../src/tools/todo/index.js";
 
 const TEST_DIR = join(process.cwd(), "memory", "__test_todos__");
 const TEST_FILE = join(TEST_DIR, "todos.json");
@@ -324,5 +329,54 @@ describe("tools - todo helpers", () => {
 			valid: true,
 			error: null,
 		});
+	});
+});
+
+describe("tools - todo session scoping", () => {
+	before(setupTestFiles);
+	after(cleanupTestFiles);
+
+	it("resolveTodoFilePath namespaces by session id", () => {
+		const path = resolveTodoFilePath({ configurable: { thread_id: "session-a" } });
+		assert.ok(path.endsWith("todo-session-a.json"));
+	});
+
+	it("resolveTodoFilePath falls back to shared file without session context", () => {
+		const path = resolveTodoFilePath({});
+		assert.ok(path.endsWith("todo.json"));
+	});
+
+	it("resolveTodoFilePath falls back to shared file on invalid session id", () => {
+		const path = resolveTodoFilePath({ configurable: { thread_id: "../escape" } });
+		assert.ok(path.endsWith("todo.json"));
+	});
+
+	it("isolates todos between two session ids", async () => {
+		const fileA = join(TEST_DIR, "todo-session-a.json");
+		const fileB = join(TEST_DIR, "todo-session-b.json");
+		await todoImpl({ action: "clear", confirm: true }, { ...getOptions(), filePath: fileA });
+		await todoImpl(
+			{ action: "create", key: "a-task", content: "Session A" },
+			{ ...getOptions(), filePath: fileA },
+		);
+		const listB = await todoImpl({ action: "list" }, { ...getOptions(), filePath: fileB });
+		assert.strictEqual(listB.total, 0);
+		const listA = await todoImpl({ action: "list" }, { ...getOptions(), filePath: fileA });
+		assert.strictEqual(listA.total, 1);
+		assert.strictEqual(listA.todos[0].key, "a-task");
+	});
+
+	it("serializes concurrent creates within a session", async () => {
+		const filePath = join(TEST_DIR, "todo-session-c.json");
+		await todoImpl({ action: "clear", confirm: true }, { ...getOptions(), filePath });
+		const keys = Array.from({ length: 20 }, (_, i) => `concurrent-${i}`);
+		await Promise.all(
+			keys.map((key) =>
+				todoImpl({ action: "create", key, content: key }, { ...getOptions(), filePath }),
+			),
+		);
+		const result = await todoImpl({ action: "list" }, { ...getOptions(), filePath });
+		assert.strictEqual(result.total, keys.length);
+		assert.deepStrictEqual(result.todos.map((t) => t.key).sort(), [...keys].sort());
 	});
 });
