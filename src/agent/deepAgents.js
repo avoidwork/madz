@@ -75,9 +75,19 @@ export function buildSubAgentModelOverrides(temperature, reasoning) {
  * @param {Object} [backend] - Backend shared with the agent, used by each
  *   subagent's filesystem middleware. Defaults to the library's StateBackend
  *   when omitted.
+ * @param {string[]} [sources] - Skill source paths, used to build the skills
+ *   middleware's locations section. When non-empty, each subagent definition
+ *   also carries the skills middleware directing it to the `skill` tool.
  * @returns {Promise<Object[]>} Array of subagent definitions
  */
-export async function createSubagentDefinitions(allTools, model, skillRegistry, config, backend) {
+export async function createSubagentDefinitions(
+	allTools,
+	model,
+	skillRegistry,
+	config,
+	backend,
+	sources = [],
+) {
 	const allAgents = await getAllAgents();
 	const providerConfig = getActiveProviderConfig(config);
 	// Build a Map keyed by tool name once so per-agent tool lookups are O(1)
@@ -131,7 +141,22 @@ export async function createSubagentDefinitions(allTools, model, skillRegistry, 
 			// `image` tool results before the model can see them.
 			// A fresh instance per subagent mirrors the library's own per-subagent
 			// `createSubagentDefaultMiddleware`.
-			middleware: [createEvictionAwareFilesystemMiddleware({ backend, model: agentModel })],
+			middleware: [
+				createEvictionAwareFilesystemMiddleware({ backend, model: agentModel }),
+				// Direct the subagent to the `skill` tool instead of falling back
+				// to reading SKILL.md from disk. The subagent's own `filteredTools`
+				// is the tools resolver so `include_tools` disclosure works
+				// per-subagent. Only injected when skills are configured.
+				...(sources.length > 0
+					? [
+							createSkillsMiddleware({
+								registry: skillRegistry,
+								sources,
+								tools: filteredTools,
+							}),
+						]
+					: []),
+			],
 		};
 
 		// Attach skills array only if this agent has coding-specific skills
@@ -500,6 +525,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		skillRegistry,
 		config,
 		backend,
+		skillPaths,
 	);
 
 	// Combine sync and async subagent definitions. The deepagents library

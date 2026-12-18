@@ -272,6 +272,50 @@ describe("createSubagentDefinitions tool visibility", () => {
 	});
 });
 
+describe("createSubagentDefinitions skills middleware", () => {
+	it("carries exactly one SkillsMiddleware entry when sources are provided", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = { providers: { openai: {} }, subAgentsTemperature: {} };
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config, undefined, [
+			"skills/",
+		]);
+
+		assert.ok(definitions.length > 0, "Should produce subagent definitions");
+
+		for (const def of definitions) {
+			const skillsMiddlewares = def.middleware.filter((mw) => mw.name === "SkillsMiddleware");
+			assert.strictEqual(
+				skillsMiddlewares.length,
+				1,
+				`Subagent "${def.name}" should carry exactly one SkillsMiddleware`,
+			);
+		}
+	});
+
+	it("does not add the skills middleware when no sources are provided", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = { providers: { openai: {} }, subAgentsTemperature: {} };
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config);
+
+		assert.ok(definitions.length > 0, "Should produce subagent definitions");
+
+		for (const def of definitions) {
+			const skillsMiddlewares = def.middleware.filter((mw) => mw.name === "SkillsMiddleware");
+			assert.strictEqual(
+				skillsMiddlewares.length,
+				0,
+				`Subagent "${def.name}" should not carry SkillsMiddleware without sources`,
+			);
+		}
+	});
+});
+
 describe("createAsyncSubagentDefinitions", () => {
 	it("returns an empty array when subAgentsAsync is unconfigured", async () => {
 		const { createAsyncSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
