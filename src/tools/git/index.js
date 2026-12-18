@@ -595,6 +595,29 @@ async function checkoutWithRetry(args, cwd, onOk) {
 	return fail(res, cwd);
 }
 
+/**
+ * Run a `worktree add` command, retrying once after pruning stale worktrees
+ * when the target branch is reported as already in use by a worktree whose
+ * directory no longer exists. Mirrors checkoutWithRetry: a stale worktree
+ * (directory removed) keeps the branch "checked out" until `worktree prune`
+ * runs, which makes attaching a new worktree to that branch fail; pruning and
+ * retrying resolves it without user action.
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {(res: { stdout: string, stderr: string }) => object} onOk
+ * @returns {Promise<object>}
+ */
+async function worktreeAddWithRetry(args, cwd, onOk) {
+	let res = await runGit(args, cwd);
+	if (res.code === 0) return onOk(res);
+	if (/already used by worktree/.test(res.stderr)) {
+		await runGit(["worktree", "prune"], cwd);
+		res = await runGit(args, cwd);
+		if (res.code === 0) return onOk(res);
+	}
+	return fail(res, cwd);
+}
+
 const handlers = {
 	status(input, cwd) {
 		const args = ["status", "--porcelain=v1", "-z", "--branch"];
@@ -1047,7 +1070,7 @@ const handlers = {
 						? ["worktree", "add", input.path, input.branch]
 						: ["worktree", "add", "-b", input.branch, input.path];
 				if (input.ref) args.push(input.ref);
-				return run(args, cwd, () => {
+				return worktreeAddWithRetry(args, cwd, () => {
 					const resolvedPath = path.resolve(cwd, input.path);
 					setWorktreeCwd(resolvedPath);
 					return {
