@@ -2,11 +2,18 @@ import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { logger } from "../../shared/logger.js";
 import { loadConfig } from "../../config/loader.js";
 import { getProjectCwd } from "../../workspace/project.js";
 
 const config = loadConfig();
+
+// The seccomp BPF filter is colocated with this module. Resolve it from the
+// module location rather than config.appPath, which is empty until setAppPath()
+// runs at bootstrap and is never set in unit tests.
+const SECCOMP_FILTER_PATH = join(dirname(fileURLToPath(import.meta.url)), "filter.bpf");
 
 /** Maximum command length accepted by the restrictedProcess tool. */
 const MAX_COMMAND_LENGTH = 4096;
@@ -85,7 +92,16 @@ export function buildBwrapArgs(command, network) {
 	if (!network) {
 		args.push("--unshare-net");
 	}
-	args.push("--seccomp", "sh", "-c", command);
+	args.push(
+		"--seccomp",
+		"3",
+		"--add-seccomp-fd",
+		"3",
+		`3<${SECCOMP_FILTER_PATH}`,
+		"sh",
+		"-c",
+		command,
+	);
 	return args;
 }
 
