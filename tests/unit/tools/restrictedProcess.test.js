@@ -109,8 +109,16 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		assert.strictEqual(
 			args,
-			`bwrap --unshare-all --cap-drop ALL --die-with-parent --new-session --unshare-net --ro-bind / / --seccomp 3 3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf sh -c "echo hi"`,
+			`bwrap --unshare-all --cap-drop ALL --die-with-parent --new-session --unshare-net --ro-bind / / --bind /tmp /tmp --bind ${PROJECT_ROOT} ${PROJECT_ROOT} --seccomp 3 3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf sh -c "echo hi"`,
 		);
+	});
+
+	it("binds each configured sandbox.paths entry writable", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		const paths = loadConfig().sandbox.paths;
+		for (const path of paths) {
+			assert.ok(args.includes(`--bind ${path} ${path}`), `expected writable bind for ${path}`);
+		}
 	});
 });
 
