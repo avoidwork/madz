@@ -92,7 +92,14 @@ export function buildBwrapArgs(command, network) {
 	if (!network) {
 		args.push("--unshare-net");
 	}
-	args.push("--ro-bind", "/", "/", "--seccomp", "3");
+	args.push("--ro-bind", "/", "/");
+	// Bind the configured sandbox.paths writable so the sandboxed shell can
+	// write to allowlisted paths while the rest of the filesystem stays
+	// read-only, preserving isolation.
+	for (const path of config.sandbox?.paths ?? []) {
+		args.push("--bind", path, path);
+	}
+	args.push("--seccomp", "3");
 	// The `3<file` redirection is shell syntax, so the whole bwrap invocation
 	// must run through a shell. Build the full command string here; callers
 	// spawn it via `sh -c`.
