@@ -90,7 +90,7 @@ export function buildBwrapArgs(command, network) {
 		"3",
 		"--add-seccomp-fd",
 		"3",
-		"3</path/to/filter.bpf",
+		`3<${config.appPath}/src/tools/restrictedProcess/filter.bpf`,
 		"sh",
 		"-c",
 		command,
