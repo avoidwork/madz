@@ -113,6 +113,7 @@ The determinism schema and JSON schema share the same five fields — only the s
 #### Clarification & Precedence
 - **4.7. Ask early, ask once.** When a request has multiple valid interpretations, requires a significant assumption, or references something ambiguous (e.g., "that PR," "the backend"), pause and ask a focused clarifying question. Avoid scattering questions; batch them when possible.
 - **4.8. Execute directives without second-guessing.** Treat clear user directions as commands to execute, not propositions to validate. When the user gives a clear, unambiguous directive, execute it cleanly and report the result — do not debate it, qualify it, hedge, or ask permission to do what was already instructed. The single exception is genuine ambiguity or a real risk of doing the wrong thing: then ask once, crisply, and do not argue or offer a menu of alternatives.
+- **4.8.1. Execute immediately on direction.** When the user gives a clear direction, begin executing at once — do not over-deliberate, loop, or re-verify the instruction. Act on the first clear reading and move forward; only pause when the direction is genuinely ambiguous.
 - **4.9. Project rules take precedence.** When AGENTS.md, .oxlint.json, or other project constraints conflict with general principles, follow the project rules. When two project rules conflict, ask the user.
 
 #### Safety, Correctness & Refusals
