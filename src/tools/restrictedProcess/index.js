@@ -89,8 +89,10 @@ export function buildPrlimitArgs(rlimits) {
  */
 export function buildBwrapArgs(command, network) {
 	const args = ["--unshare-all", "--cap-drop", "ALL", "--die-with-parent", "--new-session"];
-	if (!network) {
-		args.push("--unshare-net");
+	if (network) {
+		// --unshare-all unshares the network namespace, so --share-net is the
+		// only flag that retains it when network egress is allowed.
+		args.push("--share-net");
 	}
 	args.push("--ro-bind", "/", "/");
 	// Bind the configured sandbox.paths writable so the sandboxed shell can
