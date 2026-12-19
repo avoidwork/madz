@@ -189,10 +189,6 @@ The `scan-issues` skill is designed to run hourly, but the cadence is yours. For
 Set a job to run scan-issues in project X every 10 minutes
 ```
 
-```
-Set a job to run scan-issues in project X every 5 minutes
-```
-
 The agent converts the interval into the appropriate cron expression.
 
 ### Verify and manage the job
