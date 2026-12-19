@@ -85,7 +85,16 @@ export function buildBwrapArgs(command, network) {
 	if (!network) {
 		args.push("--unshare-net");
 	}
-	args.push("--seccomp", "3", "sh", "-c", command);
+	args.push(
+		"--seccomp",
+		"3",
+		"--add-seccomp-fd",
+		"3",
+		"3</path/to/filter.bpf",
+		"sh",
+		"-c",
+		command,
+	);
 	return args;
 }
 
