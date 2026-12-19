@@ -173,6 +173,18 @@ describe("loadSystemPrompt", () => {
 		assert.ok(result.trimEnd().endsWith("### RUNTIME CAPABILITIES"));
 	});
 
+	it("includes execute immediately on direction directive", async () => {
+		writeFileSync(
+			join(fullTestDir, "prompts", "SYSTEM_PROMPT.md"),
+			"# System Prompt\n\n3.8. **Execute immediately on direction.** When the user gives a clear directive, act on it immediately and decisively — without over-deliberating, looping, or seeking repeated confirmation. Execute the directive cleanly and report the result.",
+		);
+
+		const { loadSystemPrompt } = await import("../../src/memory/prompts.js");
+		const result = await loadSystemPrompt(fullTestDir);
+		assert.ok(result.includes("Execute immediately on direction"));
+		assert.ok(result.includes("without over-deliberating, looping"));
+	});
+
 	it("includes todo tool directive for multi-step work planning", async () => {
 		writeFileSync(
 			join(fullTestDir, "prompts", "SYSTEM_PROMPT.md"),
