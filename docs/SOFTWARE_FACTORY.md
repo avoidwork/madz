@@ -40,7 +40,19 @@ Add the labels needed for the skills we have
 
 madz creates the labels the bundled skills expect. This is a one-time setup per repo.
 
-### 2. Create the issue
+### 2. Set project context
+
+Before running a skill that targets a specific repository, pin the working directory with `/projects` so the agent resolves the right project:
+
+```
+/projects
+```
+
+This opens the projects panel, listing every directory under `projects/`. Select the project you're working on and it becomes the **active project** — the agent's file operations and the `@` file picker now target that project's directory instead of the container root. The status bar shows the active project's name.
+
+This matters for `/create-issue`, `/scan-issues`, and `/review-code`: they operate on the repository in the active project, so setting context first ensures they run against the right one.
+
+### 3. Create the issue
 
 Describe the work in plain language. The `create-issue` skill synthesizes a title and description, categorizes it, creates the issue on GitHub, and appends audit findings and fix steps:
 
@@ -50,7 +62,7 @@ Describe the work in plain language. The `create-issue` skill synthesizes a titl
 
 The skill determines the target repository from the git remote — never hardcode a repo name. It requires the `gh` CLI to be authenticated and must be run from the project root.
 
-### 3. Approve the issues
+### 4. Approve the issues
 
 `scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. The `approved` label is **not** applied automatically — you must specify it. Rather than labeling each issue by hand, prompt madz to add the label:
 
@@ -66,7 +78,7 @@ Add the approved label to issue 42
 
 If you want the issues a skill creates to be picked up automatically, tell madz to add the `approved` label when it creates them.
 
-### 4. Run the scan
+### 5. Run the scan
 
 `scan-issues` finds the oldest approved, unassigned issues, processes them sequentially through `fix-issue` → `create-feature`, and reports the outcome:
 
@@ -209,9 +221,10 @@ A complete self-running factory looks like this:
 
 1. **Mount your projects** — bind `~/Projects` to `/app/projects`.
 2. **One-time setup** — prompt madz to add the labels the skills need.
-3. **Create issues** — describe work with `/create-issue`, or schedule `review-code` to find problems and file them.
-4. **Approve them** — prompt madz to add the `approved` label to the issues you're ready to have worked (it is not automatic).
-5. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
-6. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
+3. **Set project context** — use `/projects` to pin the active project before running a skill.
+4. **Create issues** — describe work with `/create-issue`, or schedule `review-code` to find problems and file them.
+5. **Approve them** — prompt madz to add the `approved` label to the issues you're ready to have worked (it is not automatic).
+6. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
+7. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
 
 You set up the machinery once — the labels, the scheduled reviews, and the scheduled scans. After that, the factory runs end to end inside the container, on your data, without leaving your environment.
