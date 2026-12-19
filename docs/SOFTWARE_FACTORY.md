@@ -215,17 +215,4 @@ You can pause, resume, or remove a job by prompting madz — e.g. "pause the hou
 
 ---
 
-## The Factory in Practice
-
-A complete self-running factory looks like this:
-
-1. **Set project context** — use `/projects` to pin the active project before running a skill.
-2. **One-time setup** — prompt madz to add the labels the skills need.
-3. **Create issues** — describe work with `/create-issue`, or schedule `review-code` to find problems and file them.
-4. **Approve them** — prompt madz to add the `approved` label to the issues you're ready to have worked (it is not automatic).
-5. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
-6. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
-
-Your projects are mounted when you create the container (see [Mount Your Projects](#mount-your-projects)) — that's a one-time deployment step, not part of the day-to-day workflow.
-
-You set up the machinery once — the labels, the scheduled reviews, and the scheduled scans. After that, the factory runs end to end inside the container, on your data, without leaving your environment.
+Your projects are mounted when you create the container (see [Mount Your Projects](#mount-your-projects)) — that's a one-time deployment step, not part of the day-to-day workflow. You set up the machinery once — the labels, the scheduled reviews, and the scheduled scans. After that, the factory runs end to end inside the container, on your data, without leaving your environment.
