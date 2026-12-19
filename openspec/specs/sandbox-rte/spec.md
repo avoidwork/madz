@@ -1,3 +1,7 @@
+## Purpose
+
+Defines the runtime environment (RTE) sandbox that isolates skill scripts in a forked Node.js process, restricting filesystem, network, environment, and capability access to explicitly permitted paths and resources.
+
 ## Requirements
 
 ### Requirement: Process Isolation
@@ -12,7 +16,7 @@ The system SHALL execute all skill scripts in a forked Node.js process with cons
 - **THEN** the forked process receives a SIGTERM and is killed with SIGKILL after a secondary grace period
 
 ### Requirement: Filesystem Access Control
-The sandbox SHALL restrict file access to explicitly permitted paths. Skill scripts SHALL NOT be able to read or write outside the sandbox path and the mapped memory directory.
+The sandbox SHALL restrict file access to explicitly permitted paths. Skill scripts SHALL NOT be able to read or write outside the sandbox path and the mapped memory directory. The default `sandbox.paths` allowlist in `config.yaml` SHALL include `/home/madz` as a permitted path in addition to `/tmp`.
 
 #### Scenario: Skill reads a permitted file
 - **WHEN** a skill performs a filesystem read via `fs.readFile`
@@ -21,6 +25,10 @@ The sandbox SHALL restrict file access to explicitly permitted paths. Skill scri
 #### Scenario: Skill attempts to access an unauthorized path
 - **WHEN** a skill attempts to read a file outside its sandbox
 - **THEN** the system intercepts the call and throws an `AccessDeniedError`
+
+#### Scenario: /home/madz is a permitted sandbox path
+- **WHEN** `config.yaml` is parsed
+- **THEN** `sandbox.paths` contains `/home/madz` as the last entry, in addition to `/tmp`
 
 ### Requirement: Network Access Control
 The sandbox SHALL allow outbound network access only to URLs that match the allowlist defined in `config.yaml`. Schemes `file://`, `gopher://`, and `dict://` are always blocked.
