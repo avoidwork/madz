@@ -30,17 +30,7 @@ The entry point is a GitHub issue. You describe the work, `create-issue` turns i
 
 Everything in this workflow is driven through the prompt interface — you describe what you want and madz does the rest. There is no CLI to operate.
 
-### 1. One-time setup: add the labels
-
-The pipeline relies on a set of GitHub labels: `approved`, `in progress`, `bug`, `feature`, `chore`, `docs`, and `test`. Set them up once per repository by prompting madz:
-
-```
-Add the labels needed for the skills we have
-```
-
-madz creates the labels the bundled skills expect. This is a one-time setup per repo.
-
-### 2. Set project context
+### 1. Set project context
 
 Before running a skill that targets a specific repository, pin the working directory with `/projects` so the agent resolves the right project:
 
@@ -51,6 +41,16 @@ Before running a skill that targets a specific repository, pin the working direc
 This opens the projects panel, listing every directory under `projects/`. Select the project you're working on and it becomes the **active project** — the agent's file operations and the `@` file picker now target that project's directory instead of the container root. The status bar shows the active project's name.
 
 This matters for `/create-issue`, `/scan-issues`, and `/review-code`: they operate on the repository in the active project, so setting context first ensures they run against the right one.
+
+### 2. One-time setup: add the labels
+
+The pipeline relies on a set of GitHub labels: `approved`, `in progress`, `bug`, `feature`, `chore`, `docs`, and `test`. Set them up once per repository by prompting madz:
+
+```
+Add the labels needed for the skills we have
+```
+
+madz creates the labels the bundled skills expect. This is a one-time setup per repo.
 
 ### 3. Create the issue
 
