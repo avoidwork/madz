@@ -219,8 +219,8 @@ You can pause, resume, or remove a job by prompting madz — e.g. "pause the hou
 
 A complete self-running factory looks like this:
 
-1. **Mount your projects** — bind `~/Projects` to `/app/projects`.
-2. **One-time setup** — prompt madz to add the labels the skills need.
+1. **One-time setup** — prompt madz to add the labels the skills need.
+2. **Mount your projects** — bind `~/Projects` to `/app/projects`.
 3. **Set project context** — use `/projects` to pin the active project before running a skill.
 4. **Create issues** — describe work with `/create-issue`, or schedule `review-code` to find problems and file them.
 5. **Approve them** — prompt madz to add the `approved` label to the issues you're ready to have worked (it is not automatic).
