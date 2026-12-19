@@ -92,17 +92,11 @@ export function buildBwrapArgs(command, network) {
 	if (!network) {
 		args.push("--unshare-net");
 	}
-	args.push(
-		"--seccomp",
-		"3",
-		"--add-seccomp-fd",
-		"3",
-		`3<${SECCOMP_FILTER_PATH}`,
-		"sh",
-		"-c",
-		command,
-	);
-	return args;
+	args.push("--ro-bind", "/", "/", "--seccomp", "3");
+	// The `3<file` redirection is shell syntax, so the whole bwrap invocation
+	// must run through a shell. Build the full command string here; callers
+	// spawn it via `sh -c`.
+	return `bwrap ${args.join(" ")} 3<${SECCOMP_FILTER_PATH} sh -c ${JSON.stringify(command)}`;
 }
 
 /**
@@ -176,8 +170,8 @@ function executeForeground(command, options) {
 		let spawnArgs = ["-c", command];
 
 		if (useBwrap) {
-			spawnCmd = "bwrap";
-			spawnArgs = buildBwrapArgs(command, network);
+			spawnCmd = "sh";
+			spawnArgs = ["-c", buildBwrapArgs(command, network)];
 		} else if (usePrlimit) {
 			spawnCmd = "prlimit";
 			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
@@ -248,8 +242,8 @@ function executeBackground(command, options) {
 		let spawnArgs = ["-c", command];
 
 		if (useBwrap) {
-			spawnCmd = "bwrap";
-			spawnArgs = buildBwrapArgs(command, network);
+			spawnCmd = "sh";
+			spawnArgs = ["-c", buildBwrapArgs(command, network)];
 		} else if (usePrlimit) {
 			spawnCmd = "prlimit";
 			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];

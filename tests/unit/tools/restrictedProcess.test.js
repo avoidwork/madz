@@ -107,22 +107,10 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 
 	it("preserves the bwrap flag set and command", () => {
 		const args = buildBwrapArgs("echo hi", false);
-		assert.deepStrictEqual(args, [
-			"--unshare-all",
-			"--cap-drop",
-			"ALL",
-			"--die-with-parent",
-			"--new-session",
-			"--unshare-net",
-			"--seccomp",
-			"3",
-			"--add-seccomp-fd",
-			"3",
-			`3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf`,
-			"sh",
-			"-c",
-			"echo hi",
-		]);
+		assert.strictEqual(
+			args,
+			`bwrap --unshare-all --cap-drop ALL --die-with-parent --new-session --unshare-net --ro-bind / / --seccomp 3 3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf sh -c "echo hi"`,
+		);
 	});
 });
 
