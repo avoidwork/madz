@@ -85,7 +85,7 @@ export function buildBwrapArgs(command, network) {
 	if (!network) {
 		args.push("--unshare-net");
 	}
-	args.push("--seccomp", "sh", "-c", command);
+	args.push("--seccomp", "3", "sh", "-c", command);
 	return args;
 }
 
