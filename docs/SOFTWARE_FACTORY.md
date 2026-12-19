@@ -35,7 +35,7 @@ The recommended layout uses **named volumes** for state that must survive contai
 ```bash
 docker volume create madz-checkpoints || echo 'volume exists'
 docker volume create madz-vectorsearch || echo 'volume exists'
-mkdir -p ~/Documents/madz/memory ~/.agents/skills ~/Projects
+mkdir -p ~/Documents/madz/memory ~/Documents/madz/logs ~/.agents/skills ~/Projects
 
 docker run -d \
   --name madz \
@@ -46,8 +46,7 @@ docker run -d \
   -v madz-vectorsearch:/app/memory/vectorSearch \
   -v ~/Projects:/app/projects \
   -v ~/.agents/skills:/app/skills \
-  -v ./tmp:/app/tmp \
-  -v ./logs:/home/madz/.cache/madz/logs \
+  -v ~/Documents/madz/logs:/home/madz/.cache/madz/logs \
   -e OPENAI_API_KEY="your-key" \
   avoidwork/madz:latest
 ```
@@ -55,6 +54,7 @@ docker run -d \
 - **`madz-checkpoints`** — named volume for the SQLite checkpoint database (`/app/memory/checkpoints`). Docker-managed, survives container recreation.
 - **`madz-vectorsearch`** — named volume for the semantic search index (`/app/memory/vectorSearch`).
 - **`~/Documents/madz/memory`** — bind mount for persistent Markdown memory, visible inside the container at `/app/memory`.
+- **`~/Documents/madz/logs`** — bind mount for logs, visible inside the container at `/home/madz/.cache/madz/logs`.
 - **`~/.agents/skills`** — bind mount for your project skills, visible inside the container at `/app/skills`.
 - **`~/Projects`** — bind mount for your repositories, visible inside the container at `/app/projects/<repo>`.
 

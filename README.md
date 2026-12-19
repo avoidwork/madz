@@ -71,7 +71,7 @@ The orchestrator routes tasks to specialized subagents, each with a focused syst
 
 ```bash
 docker pull avoidwork/madz:latest
-mkdir -p ~/Documents/madz/memory ~/.agents/skills
+mkdir -p ~/Documents/madz/memory ~/Documents/madz/logs ~/.agents/skills
 docker run -d \
   --name madz \
   -p 2222:22 \
@@ -79,8 +79,7 @@ docker run -d \
   -v ~/Documents/madz/memory:/app/memory \
   -v madz-checkpoints:/app/memory/checkpoints \
   -v ~/.agents/skills:/app/skills \
-  -v ./tmp:/app/tmp \
-  -v ./logs:/home/madz/.cache/madz/logs \
+  -v ~/Documents/madz/logs:/home/madz/.cache/madz/logs \
   -e OPENAI_API_KEY="your-key" \
   avoidwork/madz:latest
 ssh -p 2222 madz@localhost
