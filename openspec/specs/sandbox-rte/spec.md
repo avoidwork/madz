@@ -1,4 +1,4 @@
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Process Isolation
 The system SHALL execute all skill scripts in a forked Node.js process with constrained memory and CPU limits, preventing the sandboxed process from affecting the host environment.
