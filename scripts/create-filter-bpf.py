@@ -55,5 +55,5 @@ f.add_rule(
     seccomp.Arg(0, seccomp.MASKED_EQ, CLONE_NEWUSER, CLONE_NEWUSER),
 )
 
-with open("../filter.bpf", "wb") as out:
+with open("../src/tools/restrictedProcess/filter.bpf", "wb") as out:
     f.export_bpf(out)
