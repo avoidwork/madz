@@ -136,7 +136,7 @@ The factory isn't driven only by issues you write by hand. `review-code` audits 
 Prompt madz to run `review-code` on a project on a schedule:
 
 ```
-Set a daily job to run review-code in project X
+Set a daily job to run review-code in this project
 ```
 
 ### Schedule a review of a specific directory
@@ -144,11 +144,11 @@ Set a daily job to run review-code in project X
 `review-code` accepts a named path — a single file or directory. Prompt madz to target a specific directory inside a project:
 
 ```
-Set a daily job to run review-code on src/ in project X
+Set a daily job to run review-code on src/ in this project
 ```
 
 ```
-Set a weekly job to run review-code on the auth module in project X
+Set a weekly job to run review-code on the auth module in this project
 ```
 
 ### Wire the issues into the pipeline
@@ -174,7 +174,7 @@ You don't set cron jobs directly — you **prompt** madz to set one up. The agen
 To run `scan-issues` on a specific project every hour, prompt madz in plain language:
 
 ```
-Set an hourly job to run scan-issues in project X
+Set an hourly job to run scan-issues in this project
 ```
 
 The agent resolves the project name to its directory under `/app/projects/`, creates a cron job with the `scan-issues` skill, and scopes it to that project via the job's `input`. The job is persisted to `memory/schedules/<name>.json` and installed into the system crontab, so it survives container restarts.
@@ -184,7 +184,7 @@ The agent resolves the project name to its directory under `/app/projects/`, cre
 The `scan-issues` skill is designed to run hourly, but the cadence is yours. For a faster turnaround on a busy project, prompt for a shorter interval:
 
 ```
-Set a job to run scan-issues in project X every 10 minutes
+Set a job to run scan-issues in this project every 10 minutes
 ```
 
 The agent converts the interval into the appropriate cron expression.
@@ -199,7 +199,7 @@ List the scheduled jobs to confirm the factory is running:
 /cron list
 ```
 
-You can pause, resume, or remove a job by prompting madz — e.g. "pause the hourly scan-issues job for project X." The `cronJob` tool supports `create`, `list`, `update`, `pause`, `resume`, `run`, and `remove`.
+You can pause, resume, or remove a job by prompting madz — e.g. "pause the hourly scan-issues job for this project." The `cronJob` tool supports `create`, `list`, `update`, `pause`, `resume`, `run`, and `remove`.
 
 > **Note:** The `cronJob` tool is registered only when the `network:outbound` permission is granted. The `scan-issues` skill requires the `gh` CLI authenticated with the target repository.
 
