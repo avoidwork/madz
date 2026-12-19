@@ -7,6 +7,7 @@ import { memory } from "./memory/index.js";
 import { sampling } from "./sampling/index.js";
 import { session } from "./session/index.js";
 import { processTool } from "./process/index.js";
+import { restrictedProcessTool } from "./restrictedProcess/index.js";
 import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
 import { audio, audioImpl } from "./audio/index.js";
@@ -70,6 +71,7 @@ export const TOOL_PERMISSIONS = {
 	nosql: ["network:outbound", "filesystem:read", "filesystem:write"],
 	env: ["env:read"],
 	process: ["filesystem:exec", "process:spawn"],
+	restrictedProcess: ["filesystem:exec", "process:spawn"],
 	sampling: ["filesystem:write"],
 	agents: ["filesystem:read"],
 	session: ["filesystem:read"],
@@ -208,6 +210,7 @@ export const TOOL_CLASSIFICATIONS = {
 		"translator",
 	],
 	process: ["debug", "performance", "coding", "code-review", "testing", "security-audit"],
+	restrictedProcess: ["debug", "performance", "coding", "code-review", "testing", "security-audit"],
 	git: ["coding", "debug", "code-review", "performance", "testing", "security-audit"],
 	archive: ["search", "research", "coding", "documentation", "debug"],
 	diagram: ["search", "research", "coding", "documentation", "debug"],
@@ -370,6 +373,7 @@ export const ORCHESTRATOR_TOOLS = [
 	"memory",
 	"mcp",
 	"process",
+	"restrictedProcess",
 	"poppy",
 	"notify",
 	"image",
@@ -400,6 +404,7 @@ export const TOOLS = {
 	nosql,
 	env,
 	process: processTool,
+	restrictedProcess: restrictedProcessTool,
 	poppy,
 	sampling,
 	agents,
@@ -515,7 +520,8 @@ export async function buildToolConfig(options) {
 
 		switch (toolName) {
 			case "clarify":
-			case "process": {
+			case "process":
+			case "restrictedProcess": {
 				tools.push(TOOLS[toolName]);
 				continue;
 			}

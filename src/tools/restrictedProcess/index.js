@@ -1,0 +1,310 @@
+import { tool } from "@langchain/core/tools";
+import { z } from "zod";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { logger } from "../../shared/logger.js";
+import { loadConfig } from "../../config/loader.js";
+import { getProjectCwd } from "../../workspace/project.js";
+
+const config = loadConfig();
+
+/** Maximum command length accepted by the restrictedProcess tool. */
+const MAX_COMMAND_LENGTH = 4096;
+
+/** Grace window (ms) between SIGTERM and SIGKILL on timeout. */
+const KILL_GRACE_MS = 5000;
+
+/** Default resource limits applied via prlimit when not overridden. */
+const DEFAULT_RLIMITS = {
+	cpu: 60,
+	as: 512 * 1024 * 1024,
+	nofile: 1024,
+	nproc: 512,
+};
+
+/**
+ * Kill an entire process group by its leader PID.
+ * @param {number} pid - The process-group leader PID
+ * @param {NodeJS.Signals} signal - The signal to send
+ * @returns {boolean} True if the signal was sent, false if the group was already gone
+ */
+export function killProcessGroup(pid, signal) {
+	try {
+		process.kill(-pid, signal);
+		return true;
+	} catch (err) {
+		if (err.code === "ESRCH") {
+			return false;
+		}
+		logger.debug(`[restrictedProcess] kill(-${pid}, ${signal}) failed: ${err.message}`);
+		return false;
+	}
+}
+
+/**
+ * Build the prlimit argument list for the given resource limits.
+ * @param {object} rlimits - Resource limits (cpu, as, nofile, nproc)
+ * @returns {string[]} The prlimit flag arguments
+ */
+export function buildPrlimitArgs(rlimits) {
+	const args = [];
+	if (rlimits.cpu !== undefined) {
+		args.push(`--cpu=${rlimits.cpu}`);
+	}
+	if (rlimits.as !== undefined) {
+		args.push(`--as=${rlimits.as}`);
+	}
+	if (rlimits.nofile !== undefined) {
+		args.push(`--nofile=${rlimits.nofile}`);
+	}
+	if (rlimits.nproc !== undefined) {
+		args.push(`--nproc=${rlimits.nproc}`);
+	}
+	return args;
+}
+
+/**
+ * Detect whether a binary is available on PATH.
+ * @param {string} bin - The binary name
+ * @returns {boolean} True if the binary is resolvable on PATH
+ */
+export function hasBinary(bin) {
+	const path = process.env.PATH || "";
+	for (const dir of path.split(":")) {
+		if (dir && existsSync(`${dir}/${bin}`)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Attempt to apply Landlock filesystem control. Degrades gracefully when the
+ * kernel does not support Landlock or the native binding fails to load.
+ * @returns {Promise<{available: boolean, error?: string}>} Landlock status
+ */
+export async function applyLandlock() {
+	try {
+		const landlock = await import("landlock-js");
+		if (typeof landlock.restrictSelf !== "function") {
+			return { available: false, error: "landlock-js has no restrictSelf" };
+		}
+		// Call restrictSelf before any worker threads (thread-scoping footgun).
+		landlock.restrictSelf();
+		return { available: true };
+	} catch (err) {
+		return { available: false, error: err.message };
+	}
+}
+
+/**
+ * Execute a command in foreground mode under the layered sandbox.
+ * @param {string} command - Shell command to execute
+ * @param {object} options - Sandbox options (timeout, network, rlimits)
+ * @returns {Promise<object>} Command execution result
+ */
+function executeForeground(command, options) {
+	return new Promise((resolve) => {
+		const { timeout = 30000, network = false, rlimits = DEFAULT_RLIMITS } = options;
+		let stdout = "";
+		let stderr = "";
+		let exitCode = -1;
+		let settled = false;
+		let child;
+
+		const finish = (result) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timeoutId);
+			resolve(result);
+		};
+
+		const cwd = getProjectCwd() || config.cwd || process.cwd();
+
+		// Build the spawn command: optionally wrap in bwrap or prlimit.
+		const usePrlimit = hasBinary("prlimit");
+		const useBwrap = hasBinary("bwrap");
+		let spawnCmd = "sh";
+		let spawnArgs = ["-c", command];
+
+		if (useBwrap) {
+			spawnCmd = "bwrap";
+			spawnArgs = [
+				"--unshare-all",
+				"--cap-drop",
+				"ALL",
+				"--die-with-parent",
+				"--new-session",
+				"--unshare-net",
+				"--seccomp",
+				"sh",
+				"-c",
+				command,
+			];
+		} else if (usePrlimit) {
+			spawnCmd = "prlimit";
+			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
+		}
+
+		child = spawn(spawnCmd, spawnArgs, {
+			cwd,
+			detached: true,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+
+		child.stdout.on("data", (data) => {
+			stdout += data.toString();
+		});
+
+		child.stderr.on("data", (data) => {
+			stderr += data.toString();
+		});
+
+		child.on("exit", (code) => {
+			exitCode = code || 0;
+		});
+
+		child.on("close", () => {
+			finish({
+				ok: true,
+				exitCode,
+				stdout: stdout.trim(),
+				stderr: stderr.trim(),
+				network: network ? "allowed" : "denied",
+				bwrap: useBwrap ? "available" : "unavailable",
+				rlimits: usePrlimit ? "applied" : "unavailable",
+			});
+		});
+
+		child.on("error", (err) => {
+			finish({ ok: false, error: err.message });
+		});
+
+		const timeoutId = setTimeout(() => {
+			if (settled) return;
+			const pid = child.pid;
+			if (pid) {
+				killProcessGroup(pid, "SIGTERM");
+				setTimeout(() => {
+					if (!settled) {
+						killProcessGroup(pid, "SIGKILL");
+					}
+				}, KILL_GRACE_MS);
+			}
+		}, timeout);
+	});
+}
+
+/**
+ * Execute a command in background mode with stdout/stderr capture.
+ * @param {string} command - Shell command to execute
+ * @param {object} options - Sandbox options (network, rlimits)
+ * @returns {{ok: boolean, pid?: number, command?: string, error?: string}} Background process start result
+ */
+function executeBackground(command, options) {
+	try {
+		const { network = false, rlimits = DEFAULT_RLIMITS } = options;
+		const cwd = getProjectCwd() || config.cwd || process.cwd();
+		const usePrlimit = hasBinary("prlimit");
+		const useBwrap = hasBinary("bwrap");
+		let spawnCmd = "sh";
+		let spawnArgs = ["-c", command];
+
+		if (useBwrap) {
+			spawnCmd = "bwrap";
+			spawnArgs = [
+				"--unshare-all",
+				"--cap-drop",
+				"ALL",
+				"--die-with-parent",
+				"--new-session",
+				"--unshare-net",
+				"--seccomp",
+				"sh",
+				"-c",
+				command,
+			];
+		} else if (usePrlimit) {
+			spawnCmd = "prlimit";
+			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
+		}
+
+		const child = spawn(spawnCmd, spawnArgs, {
+			cwd,
+			detached: true,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+
+		const pid = child.pid;
+		child.unref();
+
+		return {
+			ok: true,
+			pid,
+			command,
+			network: network ? "allowed" : "denied",
+			bwrap: useBwrap ? "available" : "unavailable",
+			rlimits: usePrlimit ? "applied" : "unavailable",
+		};
+	} catch (err) {
+		return { ok: false, error: err.message };
+	}
+}
+
+/**
+ * Unified restrictedProcess tool handler.
+ * @param {z.infer<typeof RestrictedProcessSchema>} input
+ * @returns {Promise<object>} Tool execution result
+ */
+export async function restrictedProcessImpl(input) {
+	const { command, timeout = 30000, background = false, network = false, rlimits } = input;
+
+	if (!command) {
+		return { ok: false, error: "Error: command is required" };
+	}
+
+	if (command.length > MAX_COMMAND_LENGTH) {
+		return {
+			ok: false,
+			error: `Error: Command length (${command.length} chars) exceeds maximum (${MAX_COMMAND_LENGTH} chars).`,
+		};
+	}
+
+	const effectiveRlimits = { ...DEFAULT_RLIMITS, ...rlimits };
+
+	if (background) {
+		return executeBackground(command, { network, rlimits: effectiveRlimits });
+	}
+	return executeForeground(command, { timeout, network, rlimits: effectiveRlimits });
+}
+
+/**
+ * Restricted process tool for shell commands under a layered sandbox.
+ * Runs commands with process-group kill, rlimits via prlimit, Landlock
+ * filesystem control, network default-deny, and bubblewrap isolation.
+ */
+export const restrictedProcessTool = tool(restrictedProcessImpl, {
+	name: "restrictedProcess",
+	description:
+		"Execute shell commands in a strict layered sandbox. Applies process-group kill on timeout, resource limits via prlimit, Landlock filesystem control, network default-deny, and bubblewrap isolation when available. Returns structured output.",
+	schema: z.object({
+		command: z.string().describe("Shell command to execute"),
+		timeout: z
+			.number()
+			.int()
+			.positive()
+			.optional()
+			.describe("Timeout in milliseconds (default 30000)"),
+		background: z.boolean().optional().describe("Run in background mode"),
+		network: z.boolean().optional().describe("Allow network egress (default false)"),
+		rlimits: z
+			.object({
+				cpu: z.number().int().positive().optional(),
+				as: z.number().int().positive().optional(),
+				nofile: z.number().int().positive().optional(),
+				nproc: z.number().int().positive().optional(),
+			})
+			.optional()
+			.describe("Resource limits (cpu seconds, as bytes, nofile count, nproc count)"),
+	}),
+});

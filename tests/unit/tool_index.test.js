@@ -6,6 +6,7 @@ describe("tools - buildToolConfig", () => {
 		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
 		const expectedTools = [
 			"process",
+			"restrictedProcess",
 			"session",
 			"clarify",
 			"web",
@@ -37,6 +38,14 @@ describe("tools - buildToolConfig", () => {
 	it("process requires both filesystem:exec and process:spawn", async () => {
 		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
 		assert.deepStrictEqual(TOOL_PERMISSIONS.process, ["filesystem:exec", "process:spawn"]);
+	});
+
+	it("restrictedProcess requires both filesystem:exec and process:spawn", async () => {
+		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
+		assert.deepStrictEqual(TOOL_PERMISSIONS.restrictedProcess, [
+			"filesystem:exec",
+			"process:spawn",
+		]);
 	});
 
 	it("all tools have permission arrays", async () => {
