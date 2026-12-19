@@ -35,16 +35,17 @@ The recommended layout uses **named volumes** for state that must survive contai
 ```bash
 docker volume create madz-checkpoints || echo 'volume exists'
 docker volume create madz-vectorsearch || echo 'volume exists'
+mkdir -p ~/Documents/madz/memory ~/.agents/skills ~/Projects
 
 docker run -d \
   --name madz \
   --restart unless-stopped \
   -p 2222:22 \
-  -v ./memory:/app/memory \
+  -v ~/Documents/madz/memory:/app/memory \
   -v madz-checkpoints:/app/memory/checkpoints \
   -v madz-vectorsearch:/app/memory/vectorSearch \
   -v ~/Projects:/app/projects \
-  -v ./skills:/app/skills \
+  -v ~/.agents/skills:/app/skills \
   -v ./tmp:/app/tmp \
   -v ./logs:/home/madz/.cache/madz/logs \
   -e OPENAI_API_KEY="your-key" \
@@ -53,6 +54,8 @@ docker run -d \
 
 - **`madz-checkpoints`** — named volume for the SQLite checkpoint database (`/app/memory/checkpoints`). Docker-managed, survives container recreation.
 - **`madz-vectorsearch`** — named volume for the semantic search index (`/app/memory/vectorSearch`).
+- **`~/Documents/madz/memory`** — bind mount for persistent Markdown memory, visible inside the container at `/app/memory`.
+- **`~/.agents/skills`** — bind mount for your project skills, visible inside the container at `/app/skills`.
 - **`~/Projects`** — bind mount for your repositories, visible inside the container at `/app/projects/<repo>`.
 
 Your repositories are now visible at `/app/projects/<repo>`. The system prompt carries a standing directive that each immediate subdirectory of `projects/` is a standalone project root — so naming a project is enough for the agent to resolve it and work there.
