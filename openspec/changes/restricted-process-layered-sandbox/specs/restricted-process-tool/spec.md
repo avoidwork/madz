@@ -1,0 +1,80 @@
+# Spec Delta
+
+## Purpose
+
+Provides a `restrictedProcess` tool that runs shell commands under a layered sandbox — process-group kill, resource limits, filesystem and network containment — with graceful degradation when a sandbox primitive is unavailable.
+
+## ADDED Requirements
+
+### Requirement: Restricted process tool with layered sandbox
+The system SHALL provide a `restrictedProcess` tool that executes shell commands under a layered sandbox, coexisting with the existing `process` tool. The tool SHALL return a native structured object on every path: `{ ok: true, ... }` on success and `{ ok: false, error: ... }` on failure.
+
+#### Scenario: Successful command execution
+- **WHEN** a command is executed through the `restrictedProcess` tool
+- **THEN** the tool returns `{ ok: true, exitCode, stdout, stderr }` with the command's output
+
+#### Scenario: Command length validation
+- **WHEN** a command longer than 4096 characters is submitted
+- **THEN** the tool returns `{ ok: false, error }` describing the length violation
+
+### Requirement: Process-group kill on timeout
+The system SHALL spawn the sandboxed command with `detached: true` so the child is a process-group leader, and on timeout SHALL signal the entire process group with `SIGTERM`, escalating to `SIGKILL` after a grace window if the group is still alive.
+
+#### Scenario: Timeout kills the whole process tree
+- **WHEN** a command that spawns a grandchild exceeds the timeout
+- **THEN** the tool signals the process group with `SIGTERM` and then `SIGKILL`, terminating the parent and all descendants
+
+#### Scenario: Process group already gone
+- **WHEN** the process group has already exited when the kill is attempted
+- **THEN** the tool does not throw and reports the group as terminated
+
+### Requirement: Resource limits via prlimit
+The system SHALL apply resource limits to the sandboxed command via a `prlimit` wrapper, constraining CPU time, address space, open file descriptors, and process count.
+
+#### Scenario: Resource limits applied
+- **WHEN** a command is executed with resource limits configured
+- **THEN** the command runs under `prlimit` with the configured `--cpu`, `--as`, `--nofile`, and `--nproc` limits
+
+#### Scenario: prlimit unavailable
+- **WHEN** the `prlimit` binary is unavailable
+- **THEN** the tool runs the command without resource limits and reports the effective state
+
+### Requirement: Landlock filesystem control with graceful degradation
+The system SHALL apply Landlock filesystem access control when the kernel supports it, restricting writes to the workspace and protecting `.git`, `.env`, and credential files, and SHALL degrade gracefully when Landlock is unavailable.
+
+#### Scenario: Landlock available
+- **WHEN** Landlock is supported by the kernel and `landlock-js` loads
+- **THEN** the sandboxed command is restricted to read system paths and write only to the workspace
+
+#### Scenario: Landlock unavailable
+- **WHEN** `landlock_add_rule` returns `EOPNOTSUPP` or `landlock-js` fails to load
+- **THEN** the tool skips Landlock and reports `landlock: "unavailable"` without crashing
+
+### Requirement: Network default-deny with allowlist
+The system SHALL expose a config-driven network allowlist for the sandboxed command, defaulting to deny, and SHALL report the effective network state.
+
+#### Scenario: Network denied
+- **WHEN** network access is not allowed for the sandboxed command
+- **THEN** the tool reports `network: "denied"` and the command runs with network access restricted
+
+#### Scenario: Network allowed
+- **WHEN** network access is allowed for the sandboxed command
+- **THEN** the tool reports `network: "allowed"` and the command runs normally
+
+### Requirement: bubblewrap namespace isolation with graceful degradation
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not.
+
+#### Scenario: bubblewrap available
+- **WHEN** the `bwrap` binary is present on PATH
+- **THEN** the command runs under bubblewrap with namespace isolation flags
+
+#### Scenario: bubblewrap unavailable
+- **WHEN** the `bwrap` binary is not present
+- **THEN** the tool runs the command without bubblewrap and reports `bwrap: "unavailable"`
+
+### Requirement: Working directory resolution from active project cwd
+The system SHALL resolve the `restrictedProcess` tool's working directory from the active project cwd via `getProjectCwd()` from `src/workspace/project.js` when spawning commands, with the resolution order `getProjectCwd() || config.cwd || process.cwd()`.
+
+#### Scenario: Working directory resolved
+- **WHEN** a command is executed through the `restrictedProcess` tool
+- **THEN** the command runs in the active project cwd
