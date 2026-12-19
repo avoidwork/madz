@@ -7,7 +7,7 @@ on:
 jobs:
   check:
     name: ${{ matrix.job }}
-    runs-on: ubuntu-latest
+    runs-on: debian-13
     strategy:
       matrix:
         job: [lint, test]
