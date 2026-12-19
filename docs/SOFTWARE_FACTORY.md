@@ -1,6 +1,6 @@
 # Software Factory
 
-`madz` is a self-contained software factory. The entire delivery pipeline — issue, spec, implementation, test, review, pull request, merge, semantic versioning, and release — runs inside one container, driven by the bundled skills in `.skills/`. This guide walks a new user through what a factory definition is, how to run one from GitHub issues, how to mount your projects, and how to schedule the pipeline to run on its own.
+`madz` is a self-contained software factory. The entire delivery pipeline — issue, spec, implementation, test, review, pull request, merge, semantic versioning, and release — runs inside one container, driven by the bundled skills in `.skills/`. This guide walks a new user through what a factory definition is, how to mount your projects, how to run one from GitHub issues, and how to schedule the pipeline to run on its own.
 
 > **Reference:** [SKILLS.md](./SKILLS.md) for the full bundled-skill catalog, [DOCKER.md](./DOCKER.md) for the container reference, [GETTING_STARTED.md](./GETTING_STARTED.md) for project context.
 
@@ -21,6 +21,43 @@ A factory definition is the pipeline that turns a GitHub issue into shipped soft
 | **Release** | `git-tag` | Creates an annotated tag and pushes it to origin. |
 
 The factory is **self-contained** because every stage runs on the toolchain that ships in the container — Node.js, Python, Ruby, Go, Java, Rust, Terraform, Chromium, git, and the GitHub CLI. No external CI service or build farm is required.
+
+---
+
+## Mount Your Projects
+
+The factory works on your repositories. Mount them into the container at `/app/projects/` so the agent can see and work on them. This is a one-time deployment step — you do it when you create the container, not as part of the day-to-day workflow.
+
+### Volume strategy
+
+The recommended layout uses **named volumes** for state that must survive container recreation (checkpoints, vector search) and a **bind mount** for your projects. The `|| echo 'volume exists'` guard makes the script idempotent — it won't fail if a volume already exists:
+
+```bash
+docker volume create madz-checkpoints || echo 'volume exists'
+docker volume create madz-vectorsearch || echo 'volume exists'
+
+docker run -d \
+  --name madz \
+  --restart unless-stopped \
+  -p 2222:22 \
+  -v ./memory:/app/memory \
+  -v madz-checkpoints:/app/memory/checkpoints \
+  -v madz-vectorsearch:/app/memory/vectorSearch \
+  -v ~/Projects:/app/projects \
+  -v ./skills:/app/skills \
+  -v ./tmp:/app/tmp \
+  -v ./logs:/home/madz/.cache/madz/logs \
+  -e OPENAI_API_KEY="your-key" \
+  avoidwork/madz:latest
+```
+
+- **`madz-checkpoints`** — named volume for the SQLite checkpoint database (`/app/memory/checkpoints`). Docker-managed, survives container recreation.
+- **`madz-vectorsearch`** — named volume for the semantic search index (`/app/memory/vectorSearch`).
+- **`~/Projects`** — bind mount for your repositories, visible inside the container at `/app/projects/<repo>`.
+
+Your repositories are now visible at `/app/projects/<repo>`. The system prompt carries a standing directive that each immediate subdirectory of `projects/` is a standalone project root — so naming a project is enough for the agent to resolve it and work there.
+
+> **Reference:** [GETTING_STARTED.md](./GETTING_STARTED.md) §Set Project Context, [DOCKER.md](./DOCKER.md) §Volume strategy.
 
 ---
 
@@ -86,15 +123,13 @@ If you want the issues a skill creates to be picked up automatically, tell madz 
 /scan-issues
 ```
 
-Each run processes the oldest `MAX_ISSUES` approved issues (default 5), sequentially — oldest first, one at a time. It sets squash auto-merge only when the audit passes, checks out `main` and pulls after each merge, and recovers incomplete subagent runs in-line rather than re-dispatching them.
-
-Because it defaults to the 5 oldest issues and processes them sequentially, a high-frequency schedule won't overrun the queue. If a run is still working through the oldest issues when the next scheduled run fires, the remaining queued issues are simply picked up by the next run — nothing is lost, and the work is never duplicated. The `MAX_ISSUES` cap keeps a single run from exhausting resources, and the sequential processing keeps the pipeline from racing itself.
+Each run processes the oldest `MAX_ISSUES` approved issues (default 5), oldest first, one at a time. It sets squash auto-merge only when the audit passes, checks out `main` and pulls after each merge, and recovers incomplete subagent runs in-line rather than re-dispatching them.
 
 ---
 
 ## Feed the Factory with Scheduled Code Reviews
 
-The factory isn't only driven by issues you write by hand. `review-code` audits a directory tree for bugs, security vulnerabilities, and performance issues, and files a consolidated issue per target via `create-issue`. Schedule it on your projects — or specific directories inside them — and the issues it creates become the input to a scheduled `scan-issues`.
+The factory isn't driven only by issues you write by hand. `review-code` audits a directory tree for bugs, security vulnerabilities, and performance issues, and files a consolidated issue per target via `create-issue`. Schedule it on your projects — or specific directories inside them — and the issues it creates become the input to a scheduled `scan-issues`.
 
 ### Schedule a review of a project
 
@@ -130,43 +165,6 @@ Then the loop closes: `review-code` finds problems and files them, the `approved
 
 ---
 
-## Mount Your Projects
-
-The factory works on your repositories. Mount them into the container at `/app/projects/` so the agent can see and work on them.
-
-### Volume strategy
-
-The recommended layout uses **named volumes** for state that must survive container recreation (checkpoints, vector search) and a **bind mount** for your projects. The `|| echo 'volume exists'` guard makes the script idempotent — it won't fail if a volume already exists:
-
-```bash
-docker volume create madz-checkpoints || echo 'volume exists'
-docker volume create madz-vectorsearch || echo 'volume exists'
-
-docker run -d \
-  --name madz \
-  --restart unless-stopped \
-  -p 2222:22 \
-  -v ./memory:/app/memory \
-  -v madz-checkpoints:/app/memory/checkpoints \
-  -v madz-vectorsearch:/app/memory/vectorSearch \
-  -v ~/Projects:/app/projects \
-  -v ./skills:/app/skills \
-  -v ./tmp:/app/tmp \
-  -v ./logs:/home/madz/.cache/madz/logs \
-  -e OPENAI_API_KEY="your-key" \
-  avoidwork/madz:latest
-```
-
-- **`madz-checkpoints`** — named volume for the SQLite checkpoint database (`/app/memory/checkpoints`). Docker-managed, survives container recreation.
-- **`madz-vectorsearch`** — named volume for the semantic search index (`/app/memory/vectorSearch`).
-- **`~/Projects`** — bind mount for your repositories, visible inside the container at `/app/projects/<repo>`.
-
-Your repositories are now visible at `/app/projects/<repo>`. The system prompt carries a standing directive that each immediate subdirectory of `projects/` is a standalone project root — so naming a project is enough for the agent to resolve it and work there.
-
-> **Reference:** [GETTING_STARTED.md](./GETTING_STARTED.md) §Set Project Context, [DOCKER.md](./DOCKER.md) §Volume strategy.
-
----
-
 ## Schedule the Factory with a Cron Job
 
 You don't set cron jobs directly — you **prompt** madz to set one up. The agent translates your request into a `cronJob` create, installing it into the system crontab and persisting it to `memory/schedules/`.
@@ -191,6 +189,8 @@ Set a job to run scan-issues in project X every 10 minutes
 
 The agent converts the interval into the appropriate cron expression.
 
+Because a run defaults to the 5 oldest issues and processes them sequentially, a high-frequency schedule won't overrun the queue. If a run is still working through the oldest issues when the next scheduled run fires, the remaining queued issues are simply picked up by the next run — nothing is lost, and the work is never duplicated. The `MAX_ISSUES` cap keeps a single run from exhausting resources, and sequential processing keeps the pipeline from racing itself.
+
 ### Verify and manage the job
 
 List the scheduled jobs to confirm the factory is running:
@@ -205,4 +205,4 @@ You can pause, resume, or remove a job by prompting madz — e.g. "pause the hou
 
 ---
 
-Your projects are mounted when you create the container (see [Mount Your Projects](#mount-your-projects)) — that's a one-time deployment step, not part of the day-to-day workflow. You set up the machinery once — the labels, the scheduled reviews, and the scheduled scans. After that, the factory runs end to end inside the container, on your data, without leaving your environment.
+You set up the machinery once — the labels, the scheduled reviews, and the scheduled scans. After that, the factory runs end to end inside the container, on your data, without leaving your environment.
