@@ -464,6 +464,9 @@ The prompt replaced a 35-item flat rule list with thematic grouping (Environment
 | **RESEARCH**       | Curious, serendipity-driven explorer        | Martin (_Another Round_)     | Cross-source research, report writing     |
 | **SEARCH**         | Decisive operator, signal-over-noise        | Claus (_Polar_)              | Multi-source search, synthesis            |
 | **SECURITY_AUDIT** | Zealous pattern recognition                 | Kaecilius (_Doctor Strange_) | Vulnerability scanning, threat modeling   |
+| **TEXT_EDITOR**    | Measured precision, unsentimental craft     | Hannibal Lecter (_Hannibal_) | Text processing, rewriting, tone, grammar |
+| **SEO_ANALYST**    | Thoughtful, methodical, data-driven         | Martin (_Another Round_)     | SEO analysis, keyword strategy, discoverability |
+| **TRANSLATOR**     | Measured precision, cultural sophistication | Hannibal Lecter (_Hannibal_) | Multi-language translation, language detection |
 
 All subagents report back using the orchestrator's unified `Status/Summary/Details/Artifacts/Next Steps` format and carry explicit safety constraints.
 
