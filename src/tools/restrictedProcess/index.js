@@ -17,7 +17,10 @@ const KILL_GRACE_MS = 5000;
 /** Default resource limits applied via prlimit when not overridden. */
 const DEFAULT_RLIMITS = {
 	cpu: 60,
-	as: 512 * 1024 * 1024,
+	// RLIMIT_AS caps virtual address space. A low value breaks legitimate
+	// shells — sh/dash fails to map its shared libraries (libc.so.6) and exits
+	// non-zero. Use a generous ceiling that still bounds runaway memory.
+	as: 2 * 1024 * 1024 * 1024,
 	nofile: 1024,
 	nproc: 512,
 };
