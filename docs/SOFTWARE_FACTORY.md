@@ -74,7 +74,9 @@ If you want the issues a skill creates to be picked up automatically, tell madz 
 /scan-issues
 ```
 
-Each run processes the oldest `MAX_ISSUES` approved issues (default 5). It sets squash auto-merge only when the audit passes, checks out `main` and pulls after each merge, and recovers incomplete subagent runs in-line rather than re-dispatching them.
+Each run processes the oldest `MAX_ISSUES` approved issues (default 5), sequentially — oldest first, one at a time. It sets squash auto-merge only when the audit passes, checks out `main` and pulls after each merge, and recovers incomplete subagent runs in-line rather than re-dispatching them.
+
+Because it defaults to the 5 oldest issues and processes them sequentially, a high-frequency schedule won't overrun the queue. If a run is still working through the oldest issues when the next scheduled run fires, the remaining queued issues are simply picked up by the next run — nothing is lost, and the work is never duplicated. The `MAX_ISSUES` cap keeps a single run from exhausting resources, and the sequential processing keeps the pipeline from racing itself.
 
 ---
 
