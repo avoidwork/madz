@@ -62,6 +62,18 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.strictEqual(result.ok, true);
 		assert.ok(!result.error || !result.error.includes("Cannot fork"));
 	});
+
+	it("reads /dev/null inside the sandbox", async () => {
+		const result = await restrictedProcessImpl({ command: "cat /dev/null" });
+		assert.strictEqual(result.ok, true);
+		assert.ok(!result.error || !result.error.includes("Permission denied"));
+	});
+
+	it("redirects output to /dev/null inside the sandbox", async () => {
+		const result = await restrictedProcessImpl({ command: 'echo "x" 2>/dev/null' });
+		assert.strictEqual(result.ok, true);
+		assert.ok(!result.error || !result.error.includes("Permission denied"));
+	});
 });
 
 describe("restrictedProcess tool - killProcessGroup", () => {
