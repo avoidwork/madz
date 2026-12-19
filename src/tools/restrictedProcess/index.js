@@ -67,6 +67,21 @@ export function buildPrlimitArgs(rlimits) {
 }
 
 /**
+ * Build the bubblewrap argument list for the given command.
+ * @param {string} command - Shell command to execute
+ * @param {boolean} network - Whether network egress is allowed
+ * @returns {string[]} The bwrap flag arguments
+ */
+export function buildBwrapArgs(command, network) {
+	const args = ["--unshare-all", "--cap-drop", "ALL", "--die-with-parent", "--new-session"];
+	if (!network) {
+		args.push("--unshare-net");
+	}
+	args.push("--seccomp", "sh", "-c", command);
+	return args;
+}
+
+/**
  * Detect whether a binary is available on PATH.
  * @param {string} bin - The binary name
  * @returns {boolean} True if the binary is resolvable on PATH
@@ -138,18 +153,7 @@ function executeForeground(command, options) {
 
 		if (useBwrap) {
 			spawnCmd = "bwrap";
-			spawnArgs = [
-				"--unshare-all",
-				"--cap-drop",
-				"ALL",
-				"--die-with-parent",
-				"--new-session",
-				"--unshare-net",
-				"--seccomp",
-				"sh",
-				"-c",
-				command,
-			];
+			spawnArgs = buildBwrapArgs(command, network);
 		} else if (usePrlimit) {
 			spawnCmd = "prlimit";
 			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
@@ -221,18 +225,7 @@ function executeBackground(command, options) {
 
 		if (useBwrap) {
 			spawnCmd = "bwrap";
-			spawnArgs = [
-				"--unshare-all",
-				"--cap-drop",
-				"ALL",
-				"--die-with-parent",
-				"--new-session",
-				"--unshare-net",
-				"--seccomp",
-				"sh",
-				"-c",
-				command,
-			];
+			spawnArgs = buildBwrapArgs(command, network);
 		} else if (usePrlimit) {
 			spawnCmd = "prlimit";
 			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];

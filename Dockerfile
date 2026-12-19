@@ -20,7 +20,7 @@ FROM node:26-slim
 
 # System packages
 RUN apt-get update && \
-    apt-get install -y python3 ruby curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle openjdk-21-jdk python3-pip rustc cargo build-essential && \
+    apt-get install -y python3 ruby curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap && \
     rm -rf /var/lib/apt/lists/* && \
     ssh-keygen -A && \
     useradd -m -d /home/madz -s /bin/bash -G node madz && \
