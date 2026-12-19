@@ -52,13 +52,19 @@ The skill determines the target repository from the git remote — never hardcod
 
 ### 3. Approve the issues
 
-`scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. The `approved` label is **not** applied automatically — you must specify it. Rather than labeling each issue by hand, prompt madz to approve them:
+`scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. The `approved` label is **not** applied automatically — you must specify it. Rather than labeling each issue by hand, prompt madz to add the label:
 
 ```
-Approve the issues
+Add the approved label to the issues
 ```
 
-madz applies the `approved` label to the issues you're ready to have worked. You can also approve a single issue by name or number. If you want the issues a skill creates to be picked up automatically, tell madz to add the `approved` label when it creates them.
+madz applies the `approved` label to the issues you're ready to have worked. You can also target a single issue by name or number:
+
+```
+Add the approved label to issue 42
+```
+
+If you want the issues a skill creates to be picked up automatically, tell madz to add the `approved` label when it creates them.
 
 ### 4. Run the scan
 
@@ -202,7 +208,7 @@ A complete self-running factory looks like this:
 1. **Mount your projects** — bind `~/Projects` to `/app/projects`.
 2. **One-time setup** — prompt madz to add the labels the skills need.
 3. **Create issues** — describe work with `/create-issue`, or schedule `review-code` to find problems and file them.
-4. **Approve them** — prompt madz to approve the issues you're ready to have worked (the `approved` label is not automatic).
+4. **Approve them** — prompt madz to add the `approved` label to the issues you're ready to have worked (it is not automatic).
 5. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
 6. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
 
