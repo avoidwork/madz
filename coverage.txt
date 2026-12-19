@@ -9,13 +9,13 @@
 ℹ   compaction.js                |  97.69 |    73.21 |  100.00 | 86-87 140 142-143
 ℹ   contextBackend.js            | 100.00 |   100.00 |  100.00 | 
 ℹ   coreBackend.js               | 100.00 |   100.00 |  100.00 | 
-ℹ   deepAgents.js                |  95.51 |    75.63 |   80.95 | 221-222 246 262-264 394-401 430-431 436-437 553-555 662-666 674-678
+ℹ   deepAgents.js                |  95.51 |    74.38 |   80.95 | 221-222 246 262-264 394-401 430-431 436-437 553-555 662-666 674-678
 ℹ   effectiveMessages.js         | 100.00 |   100.00 |  100.00 | 
 ℹ   evictionCeiling.js           | 100.00 |   100.00 |  100.00 | 
 ℹ   skillsMiddleware.js          |  95.58 |    63.08 |   90.48 | 99-102 115-116 183-185 306-310
 ℹ  config                        |        |          |         | 
 ℹ   config.js                    | 100.00 |   100.00 |  100.00 | 
-ℹ   loader.js                    |  97.27 |    89.89 |   92.31 | 97-98 106-107 373-374 391-392 519-520 594 596 752-756 766-769
+ℹ   loader.js                    |  97.27 |    89.84 |   92.31 | 97-98 106-107 373-374 391-392 519-520 594 596 752-756 766-769
 ℹ   parse.js                     | 100.00 |   100.00 |  100.00 | 
 ℹ   patch.js                     | 100.00 |   100.00 |  100.00 | 
 ℹ   schemas                      |        |          |         | 
@@ -78,7 +78,7 @@
 ℹ   pathResolver.js              | 100.00 |    91.67 |  100.00 | 
 ℹ   urlFilter.js                 |  96.88 |    89.13 |  100.00 | 74-77
 ℹ  scheduler                     |        |          |         | 
-ℹ   cron.js                      |  97.32 |    91.01 |   94.44 | 99-100 116-127 559-560
+ℹ   cron.js                      |  95.64 |    90.70 |   91.67 | 79-81 97-105 116-127 559-560
 ℹ   index.js                     | 100.00 |   100.00 |  100.00 | 
 ℹ   scheduler.js                 | 100.00 |   100.00 |  100.00 | 
 ℹ   validate.js                  |  96.43 |    88.89 |  100.00 | 30-31
@@ -159,7 +159,7 @@
 ℹ   confluence                   |        |          |         | 
 ℹ    index.js                    |  98.12 |    87.63 |   85.71 | 70-75 172
 ℹ   cron                         |        |          |         | 
-ℹ    index.js                    |  93.59 |    85.08 |   82.50 | 47-48 87-92 199-200 255-256 278-280 294-295 367-368 517-519 548-549 559-562 569-570 585-589 600-602 614-616 627-628
+ℹ    index.js                    |  93.59 |    84.53 |   82.50 | 47-48 87-92 199-200 255-256 278-280 294-295 367-368 517-519 548-549 559-562 569-570 585-589 600-602 614-616 627-628
 ℹ   data                         |        |          |         | 
 ℹ    index.js                    |  98.87 |    96.36 |  100.00 | 151 233-234
 ℹ   date                         |        |          |         | 
@@ -190,7 +190,7 @@
 ℹ    index.js                    |  97.81 |    90.91 |   90.48 | 83-84 186-188 214 531-533 603-606 674-676
 ℹ    match.js                    | 100.00 |   100.00 |  100.00 | 
 ℹ   git                          |        |          |         | 
-ℹ    index.js                    |  88.18 |    65.98 |   84.14 | 352-354 407-408 421-424 509-511 543-544 595 613-618 710-711 716-724 770-772 803-804 836-838 904-907 923-926 949-955 989 991-995 997-1000 1012-1016 1062-1066 1100-1102 1136-1145 1147-1150 1158-1164 1187-1192 1194-1200 1202-1211 1213-1223 1225-1228 1235-1239 1249-1256 1304-1305 1307-1312 1404-1405 1427-1428 1436-1437 1444-1445 1447-1453 1475 1479-1481 1486-1489 1541-1548 1552-1560 1563-1566 1568-1571 1777-1782
+ℹ    index.js                    |  88.18 |    66.09 |   84.14 | 352-354 407-408 421-424 509-511 543-544 595 613-618 710-711 716-724 770-772 803-804 836-838 904-907 923-926 949-955 989 991-995 997-1000 1012-1016 1062-1066 1100-1102 1136-1145 1147-1150 1158-1164 1187-1192 1194-1200 1202-1211 1213-1223 1225-1228 1235-1239 1249-1256 1304-1305 1307-1312 1404-1405 1427-1428 1436-1437 1444-1445 1447-1453 1475 1479-1481 1486-1489 1541-1548 1552-1560 1563-1566 1568-1571 1777-1782
 ℹ   graphql                      |        |          |         | 
 ℹ    index.js                    |  98.03 |    97.25 |  100.00 | 58-68
 ℹ   image                        |        |          |         | 
@@ -202,7 +202,7 @@
 ℹ    index.js                    |  99.58 |    95.52 |  100.00 | 207
 ℹ   mcp                          |        |          |         | 
 ℹ    authPoll.js                 |  94.03 |    86.36 |  100.00 | 33-34 117-122
-ℹ    authProvider.js             |  98.16 |    87.72 |   94.44 | 120-124 385 467 573-574 593-594 624-625
+ℹ    authProvider.js             |  98.16 |    87.93 |   94.44 | 120-124 385 467 573-574 593-594 624-625
 ℹ    index.js                    |  84.85 |    79.49 |   81.25 | 23-27 158-192 232-236 246-250 254-255 419-437 448 450 452 454
 ℹ    tokenStore.js               |  94.03 |   100.00 |   80.00 | 64-67
 ℹ   memory                       |        |          |         | 
@@ -239,7 +239,7 @@
 ℹ   process                      |        |          |         | 
 ℹ    index.js                    |  95.74 |    85.00 |   90.00 | 110 134-135 223-225 236-237 246-248 254-255
 ℹ   restrictedProcess            |        |          |         | 
-ℹ    index.js                    |  91.57 |    68.89 |   87.50 | 57-59 127-132 178-180 213 217-226 250-252 272-273
+ℹ    index.js                    |  91.74 |    68.09 |   87.50 | 57-59 134-139 185-187 220 224-233 257-259 279-280
 ℹ   sampling                     |        |          |         | 
 ℹ    index.js                    |  99.52 |    83.33 |  100.00 | 27
 ℹ   session                      |        |          |         | 
@@ -333,6 +333,83 @@
 ℹ   loadAgents.js                |  74.29 |    78.57 |   50.00 | 25-26 41 56-70
 ℹ   project.js                   | 100.00 |   100.00 |  100.00 | 
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ all files                      |  92.14 |    85.29 |   87.12 | 
+ℹ all files                      |  92.12 |    85.25 |   87.08 | 
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ end of coverage report
+
+✖ failing tests:
+
+test at tests/unit/scheduler/cron.test.js:230:2
+✖ writes .env.cron with all env variables (1.426042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/restrictedprocess-network-share-net/tests/unit/scheduler/cron.test.js:232:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/unit/scheduler/cron.test.js:248:2
+✖ escapes single quotes in values (0.18775ms)
+  Error: ENOENT: no such file or directory, open '/app/projects/madz.worktrees/restrictedprocess-network-share-net/.env.cron'
+      at readFileSync (node:fs:627:20)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/restrictedprocess-network-share-net/tests/unit/scheduler/cron.test.js:251:19)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/app/projects/madz.worktrees/restrictedprocess-network-share-net/.env.cron'
+  }
+
+test at tests/unit/scheduler/cron.test.js:255:2
+✖ is idempotent — overwrites on second call without duplication (0.174ms)
+  Error: ENOENT: no such file or directory, open '/app/projects/madz.worktrees/restrictedprocess-network-share-net/.env.cron'
+      at readFileSync (node:fs:627:20)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/restrictedprocess-network-share-net/tests/unit/scheduler/cron.test.js:258:19)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/app/projects/madz.worktrees/restrictedprocess-network-share-net/.env.cron'
+  }
+
+test at tests/unit/scheduler/cron.test.js:263:2
+✖ returns error when writeFile fails (invalid path) (2.04875ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(result.error)
+  
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/restrictedprocess-network-share-net/tests/unit/scheduler/cron.test.js:266:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests/unit/scheduler/cron.test.js:1585:2
+✖ skips variables whose names are not valid shell identifiers (0.446458ms)
+  Error: ENOENT: no such file or directory, open '/app/projects/madz.worktrees/restrictedprocess-network-share-net/memory/__test_env_cron__/.env.cron'
+      at readFileSync (node:fs:627:20)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/restrictedprocess-network-share-net/tests/unit/scheduler/cron.test.js:1588:19)
+      at async Test.run (node:internal/test_runner/test:1453:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/app/projects/madz.worktrees/restrictedprocess-network-share-net/memory/__test_env_cron__/.env.cron'
+  }
