@@ -52,13 +52,13 @@ The skill determines the target repository from the git remote — never hardcod
 
 ### 3. Approve the issues
 
-`scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. Rather than labeling each issue by hand, prompt madz to approve them:
+`scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. The `approved` label is **not** applied automatically — you must specify it. Rather than labeling each issue by hand, prompt madz to approve them:
 
 ```
 Approve the issues
 ```
 
-madz applies the `approved` label to the issues you're ready to have worked. You can also approve a single issue by name or number.
+madz applies the `approved` label to the issues you're ready to have worked. You can also approve a single issue by name or number. If you want the issues a skill creates to be picked up automatically, tell madz to add the `approved` label when it creates them.
 
 ### 4. Run the scan
 
@@ -69,6 +69,44 @@ madz applies the `approved` label to the issues you're ready to have worked. You
 ```
 
 Each run processes the oldest `MAX_ISSUES` approved issues (default 5). It sets squash auto-merge only when the audit passes, checks out `main` and pulls after each merge, and recovers incomplete subagent runs in-line rather than re-dispatching them.
+
+---
+
+## Feed the Factory with Scheduled Code Reviews
+
+The factory isn't only driven by issues you write by hand. `review-code` audits a directory tree for bugs, security vulnerabilities, and performance issues, and files a consolidated issue per target via `create-issue`. Schedule it on your projects — or specific directories inside them — and the issues it creates become the input to a scheduled `scan-issues`.
+
+### Schedule a review of a project
+
+Prompt madz to run `review-code` on a project on a schedule:
+
+```
+Set a daily job to run review-code in the X project
+```
+
+### Schedule a review of a specific directory
+
+`review-code` accepts a named path — a single file or directory. Prompt madz to target a specific directory inside a project:
+
+```
+Set a daily job to run review-code on src/ in the X project
+```
+
+```
+Set a weekly job to run review-code on the auth module in project x
+```
+
+### Wire the issues into the pipeline
+
+`review-code` files issues via `create-issue`, but those issues are **not** auto-approved. To have them picked up by your scheduled `scan-issues`, prompt madz to add the `approved` label to the issues it creates:
+
+```
+When review-code creates issues, add the approved label
+```
+
+Then the loop closes: `review-code` finds problems and files them, the `approved` label marks them for work, and the scheduled `scan-issues` picks them up and drives them through the pipeline.
+
+> **Note:** `review-code` requires the `gh` CLI for issue creation and the `decision` tool for grade assignment. It audits the languages installed in the project's Dockerfile.
 
 ---
 
@@ -163,9 +201,9 @@ A complete self-running factory looks like this:
 
 1. **Mount your projects** — bind `~/Projects` to `/app/projects`.
 2. **One-time setup** — prompt madz to add the labels the skills need.
-3. **Create issues** — describe work with `/create-issue`.
-4. **Approve them** — prompt madz to approve the issues you're ready to have worked.
+3. **Create issues** — describe work with `/create-issue`, or schedule `review-code` to find problems and file them.
+4. **Approve them** — prompt madz to approve the issues you're ready to have worked (the `approved` label is not automatic).
 5. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
 6. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
 
-The factory runs end to end inside the container, on your data, without leaving your environment.
+You set up the machinery once — the labels, the scheduled reviews, and the scheduled scans. After that, the factory runs end to end inside the container, on your data, without leaving your environment.
