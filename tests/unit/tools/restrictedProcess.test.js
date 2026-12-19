@@ -1,5 +1,7 @@
-import { describe, it } from "node:test";
+import { describe, it, before } from "node:test";
 import assert from "node:assert";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 import {
 	restrictedProcessImpl,
 	killProcessGroup,
@@ -8,6 +10,16 @@ import {
 	hasBinary,
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
+import { loadConfig } from "../../../src/config/loader.js";
+
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+before(() => {
+	// The tool resolves the seccomp filter path from config.appPath, which is
+	// normally pinned at bootstrap. Tests must set it so buildBwrapArgs emits a
+	// valid absolute path.
+	loadConfig().appPath = PROJECT_ROOT;
+});
 
 describe("restrictedProcess tool - restrictedProcessImpl", () => {
 	it("returns error when command is missing", async () => {
@@ -103,6 +115,10 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 			"--new-session",
 			"--unshare-net",
 			"--seccomp",
+			"3",
+			"--add-seccomp-fd",
+			"3",
+			`3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf`,
 			"sh",
 			"-c",
 			"echo hi",
