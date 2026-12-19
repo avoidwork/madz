@@ -268,4 +268,14 @@ describe("config.yaml completeness", () => {
 		assert.strictEqual(config.memory.ephemeralLimit, 5);
 		assert.strictEqual(config.memory.maxEntries, 100);
 	});
+
+	it("appends /home/madz to the end of sandbox.paths", () => {
+		assert.ok(Array.isArray(config.sandbox.paths), "sandbox.paths must be an array");
+		assert.strictEqual(
+			config.sandbox.paths.at(-1),
+			"/home/madz",
+			"/home/madz must be the last entry",
+		);
+		assert.deepStrictEqual(config.sandbox.paths, ["/tmp", "/home/madz"]);
+	});
 });
