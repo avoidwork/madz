@@ -519,10 +519,21 @@ export async function buildToolConfig(options) {
 		const hasAllPerms = requiredPerms.every((perm) => enabledSet.has(perm));
 
 		switch (toolName) {
-			case "clarify":
+			case "clarify": {
+				tools.push(TOOLS[toolName]);
+				continue;
+			}
 			case "process":
 			case "restrictedProcess": {
-				tools.push(TOOLS[toolName]);
+				// Load exactly one process tool: restrictedProcess (sandboxed) when
+				// sandbox.restrictedProcess is true (default), else process (unrestricted).
+				// They are never both loaded — the harness has no choice at runtime.
+				const useRestricted = config?.sandbox?.restrictedProcess !== false;
+				if (toolName === "restrictedProcess" && useRestricted) {
+					tools.push(TOOLS[toolName]);
+				} else if (toolName === "process" && !useRestricted) {
+					tools.push(TOOLS[toolName]);
+				}
 				continue;
 			}
 
