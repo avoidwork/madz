@@ -28,7 +28,19 @@ The factory is **self-contained** because every stage runs on the toolchain that
 
 The entry point is a GitHub issue. You describe the work, `create-issue` turns it into a proper issue, and `scan-issues` drives it through the pipeline.
 
-### 1. Create the issue
+Everything in this workflow is driven through the prompt interface — you describe what you want and madz does the rest. There is no CLI to operate.
+
+### 1. One-time setup: add the labels
+
+The pipeline relies on a set of GitHub labels: `approved`, `in progress`, `bug`, `feature`, `chore`, `docs`, and `test`. Set them up once per repository by prompting madz:
+
+```
+Add the labels needed for the skills we have
+```
+
+madz creates the labels the bundled skills expect. This is a one-time setup per repo.
+
+### 2. Create the issue
 
 Describe the work in plain language. The `create-issue` skill synthesizes a title and description, categorizes it, creates the issue on GitHub, and appends audit findings and fix steps:
 
@@ -36,17 +48,19 @@ Describe the work in plain language. The `create-issue` skill synthesizes a titl
 /create-issue add a file upload endpoint with whitelist validation
 ```
 
-The skill determines the target repository from the git remote — never hardcode a repo name. It requires the `gh` CLI to be authenticated (`gh auth login`) and must be run from the project root.
+The skill determines the target repository from the git remote — never hardcode a repo name. It requires the `gh` CLI to be authenticated and must be run from the project root.
 
-### 2. Approve the issue
+### 3. Approve the issues
 
-`scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. Label the issue `approved` once you're ready for it to be worked:
+`scan-issues` only processes issues labeled `approved` that are **not** labeled `in progress`. Rather than labeling each issue by hand, prompt madz to approve them:
 
-```bash
-gh issue edit <NUMBER> --add-label approved
+```
+Approve the issues
 ```
 
-### 3. Run the scan
+madz applies the `approved` label to the issues you're ready to have worked. You can also approve a single issue by name or number.
+
+### 4. Run the scan
 
 `scan-issues` finds the oldest approved, unassigned issues, processes them sequentially through `fix-issue` → `create-feature`, and reports the outcome:
 
@@ -148,8 +162,10 @@ You can pause, resume, or remove a job by prompting madz — e.g. "pause the hou
 A complete self-running factory looks like this:
 
 1. **Mount your projects** — bind `~/Projects` to `/app/projects`.
-2. **Create issues** — describe work with `/create-issue`; label them `approved`.
-3. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
-4. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
+2. **One-time setup** — prompt madz to add the labels the skills need.
+3. **Create issues** — describe work with `/create-issue`.
+4. **Approve them** — prompt madz to approve the issues you're ready to have worked.
+5. **Schedule the scan** — prompt madz to run `scan-issues` on your project hourly (or every 5–10 minutes).
+6. **Let it run** — `scan-issues` drives approved issues through `fix-issue` → `create-feature` → `commit-push` → `update-semver` → `git-tag`, opening and auto-merging PRs on audit pass.
 
 The factory runs end to end inside the container, on your data, without leaving your environment.
