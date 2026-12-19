@@ -10,6 +10,9 @@ const bytes = (n) => z.number().int().positive().default(n);
 export const SandboxScopeSchema = z.object({
 	paths: z.array(z.string()).default(["./", "!node_modules/", "/tmp"]),
 	permissions: z.array(z.string()).default([]),
+	// Process execution mode: true = load restrictedProcess (sandboxed), false = load process (unrestricted).
+	// Default true — a user must opt in to looser security by setting this to false.
+	restrictedProcess: z.boolean().default(true),
 	// Skill discovery settings
 	skillScanPaths: z.array(z.string()).default([".skills/", "skills/"]),
 	// --- Size limits, in bytes ---

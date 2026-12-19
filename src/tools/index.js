@@ -7,6 +7,7 @@ import { memory } from "./memory/index.js";
 import { sampling } from "./sampling/index.js";
 import { session } from "./session/index.js";
 import { processTool } from "./process/index.js";
+import { restrictedProcessTool } from "./restrictedProcess/index.js";
 import { skill, skillImpl } from "./skills/index.js";
 import { mcp } from "./mcp/index.js";
 import { audio, audioImpl } from "./audio/index.js";
@@ -70,6 +71,7 @@ export const TOOL_PERMISSIONS = {
 	nosql: ["network:outbound", "filesystem:read", "filesystem:write"],
 	env: ["env:read"],
 	process: ["filesystem:exec", "process:spawn"],
+	restrictedProcess: ["filesystem:exec", "process:spawn"],
 	sampling: ["filesystem:write"],
 	agents: ["filesystem:read"],
 	session: ["filesystem:read"],
@@ -208,6 +210,7 @@ export const TOOL_CLASSIFICATIONS = {
 		"translator",
 	],
 	process: ["debug", "performance", "coding", "code-review", "testing", "security-audit"],
+	restrictedProcess: ["debug", "performance", "coding", "code-review", "testing", "security-audit"],
 	git: ["coding", "debug", "code-review", "performance", "testing", "security-audit"],
 	archive: ["search", "research", "coding", "documentation", "debug"],
 	diagram: ["search", "research", "coding", "documentation", "debug"],
@@ -370,6 +373,7 @@ export const ORCHESTRATOR_TOOLS = [
 	"memory",
 	"mcp",
 	"process",
+	"restrictedProcess",
 	"poppy",
 	"notify",
 	"image",
@@ -400,6 +404,7 @@ export const TOOLS = {
 	nosql,
 	env,
 	process: processTool,
+	restrictedProcess: restrictedProcessTool,
 	poppy,
 	sampling,
 	agents,
@@ -514,9 +519,21 @@ export async function buildToolConfig(options) {
 		const hasAllPerms = requiredPerms.every((perm) => enabledSet.has(perm));
 
 		switch (toolName) {
-			case "clarify":
-			case "process": {
+			case "clarify": {
 				tools.push(TOOLS[toolName]);
+				continue;
+			}
+			case "process":
+			case "restrictedProcess": {
+				// Load exactly one process tool: restrictedProcess (sandboxed) when
+				// sandbox.restrictedProcess is true (default), else process (unrestricted).
+				// They are never both loaded — the harness has no choice at runtime.
+				const useRestricted = config?.sandbox?.restrictedProcess !== false;
+				if (toolName === "restrictedProcess" && useRestricted) {
+					tools.push(TOOLS[toolName]);
+				} else if (toolName === "process" && !useRestricted) {
+					tools.push(TOOLS[toolName]);
+				}
 				continue;
 			}
 

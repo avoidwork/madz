@@ -6,6 +6,7 @@ describe("tools - buildToolConfig", () => {
 		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
 		const expectedTools = [
 			"process",
+			"restrictedProcess",
 			"session",
 			"clarify",
 			"web",
@@ -37,6 +38,14 @@ describe("tools - buildToolConfig", () => {
 	it("process requires both filesystem:exec and process:spawn", async () => {
 		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
 		assert.deepStrictEqual(TOOL_PERMISSIONS.process, ["filesystem:exec", "process:spawn"]);
+	});
+
+	it("restrictedProcess requires both filesystem:exec and process:spawn", async () => {
+		const { TOOL_PERMISSIONS } = await import("../../src/tools/index.js");
+		assert.deepStrictEqual(TOOL_PERMISSIONS.restrictedProcess, [
+			"filesystem:exec",
+			"process:spawn",
+		]);
 	});
 
 	it("all tools have permission arrays", async () => {
@@ -81,11 +90,18 @@ describe("tools - buildToolConfig", () => {
 			maxReadSize: 1024 * 1024,
 		});
 		const toolNames = tools.map((t) => t.name);
-		// filesystem:read enables: clarify, sampling, process (exempt), agents,
+		// filesystem:read enables: clarify, sampling, restrictedProcess (exempt), agents,
 		// session, date
 		assert.ok(toolNames.includes("clarify"));
 		assert.ok(toolNames.includes("sampling"));
-		assert.ok(toolNames.includes("process"), "process should register (exempt)");
+		assert.ok(
+			toolNames.includes("restrictedProcess"),
+			"restrictedProcess should register (exempt, default)",
+		);
+		assert.ok(
+			!toolNames.includes("process"),
+			"process should NOT register when restrictedProcess is enabled",
+		);
 		assert.ok(toolNames.includes("date"));
 		assert.ok(toolNames.includes("agents"));
 		assert.ok(toolNames.includes("session"));
@@ -105,7 +121,14 @@ describe("tools - buildToolConfig", () => {
 		);
 		assert.ok(toolNames.includes("session"), "session should register with filesystem:read");
 		assert.ok(toolNames.includes("sampling"), "sampling should register (no perms needed)");
-		assert.ok(toolNames.includes("process"), "process should register (exempt)");
+		assert.ok(
+			toolNames.includes("restrictedProcess"),
+			"restrictedProcess should register (exempt, default)",
+		);
+		assert.ok(
+			!toolNames.includes("process"),
+			"process should NOT register when restrictedProcess is enabled",
+		);
 	});
 
 	it("returns all tier 1 + tier 2 tools when all permissions enabled", async () => {
@@ -125,8 +148,47 @@ describe("tools - buildToolConfig", () => {
 		// Tier 2: cronJob, sampling, date (no perms or network:outbound)
 		// No API keys: web won't register (image registers with filesystem:read)
 		assert.ok(toolNames.length >= 9, "All tier 1 + tier 2 tools should register");
-		assert.ok(toolNames.includes("process"), "process should register");
+		assert.ok(
+			toolNames.includes("restrictedProcess"),
+			"restrictedProcess should register (default)",
+		);
+		assert.ok(
+			!toolNames.includes("process"),
+			"process should NOT register when restrictedProcess is enabled",
+		);
 		assert.ok(toolNames.includes("cronJob"), "cronJob should register");
+	});
+
+	it("loads process (not restrictedProcess) when sandbox.restrictedProcess is false", async () => {
+		const { buildToolConfig } = await import("../../src/tools/index.js");
+		const tools = await buildToolConfig({
+			permissions: ["filesystem:read", "filesystem:exec", "process:spawn"],
+			maxReadSize: 1024 * 1024,
+			config: { sandbox: { restrictedProcess: false } },
+		});
+		const toolNames = tools.map((t) => t.name);
+		assert.ok(
+			toolNames.includes("process"),
+			"process should register when restrictedProcess is disabled",
+		);
+		assert.ok(
+			!toolNames.includes("restrictedProcess"),
+			"restrictedProcess should NOT register when disabled",
+		);
+	});
+
+	it("loads restrictedProcess (not process) by default when config is absent", async () => {
+		const { buildToolConfig } = await import("../../src/tools/index.js");
+		const tools = await buildToolConfig({
+			permissions: ["filesystem:read", "filesystem:exec", "process:spawn"],
+			maxReadSize: 1024 * 1024,
+		});
+		const toolNames = tools.map((t) => t.name);
+		assert.ok(
+			toolNames.includes("restrictedProcess"),
+			"restrictedProcess should register by default",
+		);
+		assert.ok(!toolNames.includes("process"), "process should NOT register by default");
 	});
 
 	it("returns clarify and session with filesystem:read-only", async () => {
