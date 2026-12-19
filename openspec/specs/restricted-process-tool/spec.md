@@ -62,7 +62,7 @@ The system SHALL expose a config-driven network allowlist for the sandboxed comm
 - **THEN** the tool reports `network: "allowed"` and the command runs normally
 
 ### Requirement: bubblewrap namespace isolation with graceful degradation
-The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not.
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--unshare-net` in the bubblewrap argument list only when network egress is denied, and SHALL omit it when network egress is allowed.
 
 #### Scenario: bubblewrap available
 - **WHEN** the `bwrap` binary is present on PATH
@@ -71,6 +71,14 @@ The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binar
 #### Scenario: bubblewrap unavailable
 - **WHEN** the `bwrap` binary is not present
 - **THEN** the tool runs the command without bubblewrap and reports `bwrap: "unavailable"`
+
+#### Scenario: network denied includes unshare-net
+- **WHEN** a command is run under bubblewrap with network egress denied
+- **THEN** the bubblewrap argument list includes `--unshare-net`
+
+#### Scenario: network allowed omits unshare-net
+- **WHEN** a command is run under bubblewrap with network egress allowed
+- **THEN** the bubblewrap argument list omits `--unshare-net`
 
 ### Requirement: Working directory resolution from active project cwd
 The system SHALL resolve the `restrictedProcess` tool's working directory from the active project cwd via `getProjectCwd()` from `src/workspace/project.js` when spawning commands, with the resolution order `getProjectCwd() || config.cwd || process.cwd()`.

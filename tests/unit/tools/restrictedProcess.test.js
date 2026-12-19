@@ -4,6 +4,7 @@ import {
 	restrictedProcessImpl,
 	killProcessGroup,
 	buildPrlimitArgs,
+	buildBwrapArgs,
 	hasBinary,
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
@@ -62,6 +63,34 @@ describe("restrictedProcess tool - buildPrlimitArgs", () => {
 	it("omits unset limits", () => {
 		const args = buildPrlimitArgs({ cpu: 60 });
 		assert.deepStrictEqual(args, ["--cpu=60"]);
+	});
+});
+
+describe("restrictedProcess tool - buildBwrapArgs", () => {
+	it("includes --unshare-net when network is denied", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(args.includes("--unshare-net"));
+	});
+
+	it("omits --unshare-net when network is allowed", () => {
+		const args = buildBwrapArgs("echo hi", true);
+		assert.ok(!args.includes("--unshare-net"));
+	});
+
+	it("preserves the bwrap flag set and command", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		assert.deepStrictEqual(args, [
+			"--unshare-all",
+			"--cap-drop",
+			"ALL",
+			"--die-with-parent",
+			"--new-session",
+			"--unshare-net",
+			"--seccomp",
+			"sh",
+			"-c",
+			"echo hi",
+		]);
 	});
 });
 
