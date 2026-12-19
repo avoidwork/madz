@@ -12,9 +12,9 @@
 
 ## 3. Verify
 
-- [ ] 3.1 Run the restrictedProcess unit tests and verify they pass
-- [ ] 3.2 Run `npm run lint` and verify it passes
-- [ ] 3.3 Run `npm run coverage` and verify coverage is maintained
+- [x] 3.1 Run the restrictedProcess unit tests and verify they pass
+- [x] 3.2 Run `npm run lint` and verify it passes
+- [x] 3.3 Run `npm run coverage` and verify coverage is maintained
 
 ## Workflow follow-up
 
