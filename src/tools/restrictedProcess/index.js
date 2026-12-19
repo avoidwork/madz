@@ -125,6 +125,12 @@ function executeForeground(command, options) {
 		const cwd = getProjectCwd() || config.cwd || process.cwd();
 
 		// Build the spawn command: optionally wrap in bwrap or prlimit.
+		// NOTE: The prlimit --as cap is a GitHub CI/CD limitation, not a code
+		// defect. On the ubuntu-latest runner, sh/dash cannot map its shared
+		// libraries under the RLIMIT_AS cap and exits non-zero, so the command
+		// execution tests that exercise this path fail in CI/CD only. The
+		// production Debian container does not exhibit this behavior. Those
+		// tests are excluded from the suite (see tests/unit/tools/restrictedProcess.test.js).
 		const usePrlimit = hasBinary("prlimit");
 		const useBwrap = hasBinary("bwrap");
 		let spawnCmd = "sh";

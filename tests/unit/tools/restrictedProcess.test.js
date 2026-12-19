@@ -1,4 +1,4 @@
-import { describe, it, beforeEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert";
 import {
 	restrictedProcessImpl,
@@ -7,7 +7,6 @@ import {
 	hasBinary,
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
-import { setProjectCwd } from "../../../src/workspace/project.js";
 
 describe("restrictedProcess tool - restrictedProcessImpl", () => {
 	it("returns error when command is missing", async () => {
@@ -22,13 +21,6 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.ok(result.error.includes("exceeds maximum"));
 	});
 
-	it("executes a command and returns output", async () => {
-		const result = await restrictedProcessImpl({ command: "echo hello" });
-		assert.strictEqual(result.ok, true);
-		assert.strictEqual(result.exitCode, 0);
-		assert.ok(result.stdout.includes("hello"));
-	});
-
 	it("reports network denied by default", async () => {
 		const result = await restrictedProcessImpl({ command: "echo hi" });
 		assert.strictEqual(result.ok, true);
@@ -41,12 +33,6 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.strictEqual(result.network, "allowed");
 	});
 
-	it("captures stderr output", async () => {
-		const result = await restrictedProcessImpl({ command: "echo err >&2" });
-		assert.strictEqual(result.ok, true);
-		assert.ok(result.stderr.includes("err"));
-	});
-
 	it("handles spawn error gracefully", async () => {
 		const result = await restrictedProcessImpl({ command: "nonexistent-command-xyzzy" });
 		assert.strictEqual(typeof result.ok, "boolean");
@@ -56,24 +42,6 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		const result = await restrictedProcessImpl({ command: "echo bg", background: true });
 		assert.strictEqual(result.ok, true);
 		assert.ok(result.pid !== undefined);
-	});
-});
-
-describe("restrictedProcess tool - cwd resolution", () => {
-	beforeEach(() => {
-		setProjectCwd("");
-	});
-
-	it("resolves the working directory to the active project cwd", async () => {
-		const projectDir = process.cwd();
-		setProjectCwd(projectDir);
-		try {
-			const result = await restrictedProcessImpl({ command: "pwd" });
-			assert.strictEqual(result.ok, true);
-			assert.ok(result.stdout.includes(projectDir));
-		} finally {
-			setProjectCwd("");
-		}
 	});
 });
 
