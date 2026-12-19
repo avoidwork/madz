@@ -95,9 +95,14 @@ describe("restrictedProcess tool - buildPrlimitArgs", () => {
 });
 
 describe("restrictedProcess tool - buildBwrapArgs", () => {
-	it("includes --unshare-net when network is denied", () => {
+	it("includes --share-net when network is allowed", () => {
+		const args = buildBwrapArgs("echo hi", true);
+		assert.ok(args.includes("--share-net"));
+	});
+
+	it("omits --share-net when network is denied", () => {
 		const args = buildBwrapArgs("echo hi", false);
-		assert.ok(args.includes("--unshare-net"));
+		assert.ok(!args.includes("--share-net"));
 	});
 
 	it("omits --unshare-net when network is allowed", () => {
@@ -105,11 +110,19 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		assert.ok(!args.includes("--unshare-net"));
 	});
 
-	it("preserves the bwrap flag set and command", () => {
+	it("preserves the bwrap flag set and command when network is denied", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		assert.strictEqual(
 			args,
-			`bwrap --unshare-all --cap-drop ALL --die-with-parent --new-session --unshare-net --ro-bind / / --seccomp 3 3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf sh -c "echo hi"`,
+			`bwrap --unshare-all --cap-drop ALL --die-with-parent --new-session --ro-bind / / --seccomp 3 3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf sh -c "echo hi"`,
+		);
+	});
+
+	it("preserves the bwrap flag set and command when network is allowed", () => {
+		const args = buildBwrapArgs("echo hi", true);
+		assert.strictEqual(
+			args,
+			`bwrap --unshare-all --cap-drop ALL --die-with-parent --new-session --share-net --ro-bind / / --seccomp 3 3<${PROJECT_ROOT}/src/tools/restrictedProcess/filter.bpf sh -c "echo hi"`,
 		);
 	});
 });
