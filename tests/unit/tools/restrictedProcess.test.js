@@ -44,6 +44,12 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.strictEqual(result.ok, true);
 		assert.ok(result.pid !== undefined);
 	});
+
+	it("runs a trivial command with default rlimits without Cannot fork", async () => {
+		const result = await restrictedProcessImpl({ command: "echo hi" });
+		assert.strictEqual(result.ok, true);
+		assert.ok(!result.error || !result.error.includes("Cannot fork"));
+	});
 });
 
 describe("restrictedProcess tool - killProcessGroup", () => {
@@ -63,6 +69,16 @@ describe("restrictedProcess tool - buildPrlimitArgs", () => {
 	it("omits unset limits", () => {
 		const args = buildPrlimitArgs({ cpu: 60 });
 		assert.deepStrictEqual(args, ["--cpu=60"]);
+	});
+
+	it("omits nproc by default", () => {
+		const args = buildPrlimitArgs({ cpu: 60, as: 1024, nofile: 100 });
+		assert.deepStrictEqual(args, ["--cpu=60", "--as=1024", "--nofile=100"]);
+	});
+
+	it("includes nproc only when explicitly provided", () => {
+		const args = buildPrlimitArgs({ cpu: 60, nproc: 50 });
+		assert.deepStrictEqual(args, ["--cpu=60", "--nproc=50"]);
 	});
 });
 

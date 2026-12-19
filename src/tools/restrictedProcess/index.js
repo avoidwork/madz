@@ -21,8 +21,16 @@ const DEFAULT_RLIMITS = {
 	// shells — sh/dash fails to map its shared libraries (libc.so.6) and exits
 	// non-zero. Use a generous ceiling that still bounds runaway memory.
 	as: 2 * 1024 * 1024 * 1024,
-	nofile: 1024,
-	nproc: 512,
+	// RLIMIT_NOFILE caps open file descriptors. 1024 is too low for build/test
+	// runners that open many descriptors; use a generous ceiling that still
+	// stays well under the system hard limit.
+	nofile: 4096,
+	// RLIMIT_NPROC is a per-UID aggregate process/thread cap across the whole
+	// system, not a per-process cap. Setting it at all causes legitimate
+	// commands (builds, npm, test runners that spawn workers) to fail with
+	// "Cannot fork" once the user's aggregate process count crosses the
+	// threshold. It is intentionally not set by default; callers may still
+	// provide an explicit nproc via the rlimits option.
 };
 
 /**
