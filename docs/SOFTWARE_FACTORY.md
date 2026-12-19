@@ -179,12 +179,6 @@ To run `scan-issues` on a specific project every hour, prompt madz in plain lang
 Set an hourly job to run scan-issues in project X
 ```
 
-or, for a different project:
-
-```
-Set an hourly job to run scan-issues in project X
-```
-
 The agent resolves the project name to its directory under `/app/projects/`, creates a cron job with the `scan-issues` skill, and scopes it to that project via the job's `input`. The job is persisted to `memory/schedules/<name>.json` and installed into the system crontab, so it survives container restarts.
 
 ### Tune the frequency
