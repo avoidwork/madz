@@ -11,6 +11,7 @@ import {
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
 import { loadConfig } from "../../../src/config/loader.js";
+import { setWorktreeCwd, setProjectCwd } from "../../../src/workspace/project.js";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -158,6 +159,15 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		assert.ok(args.includes("--dev-bind"));
 		assert.ok(args.includes("/dev/urandom"));
+	});
+
+	it("prefers the worktree cwd in the bind and chdir args", () => {
+		setProjectCwd(PROJECT_ROOT);
+		setWorktreeCwd("/tmp");
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(args.includes("--bind /tmp /tmp"));
+		assert.ok(args.includes("--chdir /tmp"));
+		setWorktreeCwd("");
 	});
 
 	/**it("binds each configured sandbox.paths entry writable", () => {
