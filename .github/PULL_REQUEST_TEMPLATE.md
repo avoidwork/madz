@@ -2,6 +2,10 @@
 
 Describe the changes in 1-3 sentences. Use "N/A" if not applicable.
 
+## Related Issues
+
+Closes #<issue>
+
 ## Type of Change
 
 - [ ] Bugfix (non-breaking change which fixes an issue)
