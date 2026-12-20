@@ -11,8 +11,8 @@ export const SandboxScopeSchema = z.object({
 	paths: z.array(z.string()).default(["./", "!node_modules/", "/tmp"]),
 	permissions: z.array(z.string()).default([]),
 	// Process execution mode: true = load restrictedProcess (sandboxed), false = load process (unrestricted).
-	// Default true — a user must opt in to looser security by setting this to false.
-	restrictedProcess: z.boolean().default(true),
+	// Default false — a user must opt in to the sandboxed restrictedProcess by setting this to true.
+	restrictedProcess: z.boolean().default(false),
 	// Skill discovery settings
 	skillScanPaths: z.array(z.string()).default([".skills/", "skills/"]),
 	// --- Size limits, in bytes ---
