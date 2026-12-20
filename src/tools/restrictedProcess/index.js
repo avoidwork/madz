@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, openSync, closeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { logger } from "../../shared/logger.js";
@@ -179,10 +179,44 @@ export function buildBwrapArgs(command, network) {
 	args.push("--bind", cwd, cwd);
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
-	// The `3<file` redirection is shell syntax, so the whole bwrap invocation
-	// must run through a shell. Build the full command string here; callers
-	// spawn it via `sh -c`.
-	return `bwrap ${args.join(" ")} 3<${SECCOMP_FILTER_PATH} sh -c ${JSON.stringify(command)}`;
+	// The command is passed as a separate argv element to the inner `sh -c`,
+	// not embedded in a shell string. Embedding via JSON.stringify collapses
+	// newlines into literal `\n`, which breaks multi-line commands (e.g. the
+	// create-feature session-ID block). The seccomp filter is opened by the
+	// caller and passed as fd 3 via the spawn stdio, so no `3<file` shell
+	// redirection is needed.
+	args.push("sh", "-c", command);
+	return args;
+}
+
+/**
+ * Build the spawn argv for the sandboxed command.
+ * @param {string} command - Shell command to execute
+ * @param {boolean} network - Whether network egress is allowed
+ * @param {object} rlimits - Resource limits to apply via prlimit
+ * @returns {{cmd: string, args: string[], filterFd: number|null}} The spawn command, argv, and seccomp filter fd
+ */
+export function buildSpawnArgs(command, network, rlimits) {
+	const usePrlimit = hasBinary("prlimit");
+	const useBwrap = hasBinary("bwrap");
+
+	if (useBwrap) {
+		// Open the seccomp filter and pass it as fd 3 to bwrap, which reads it
+		// for the --seccomp 3 argument. The fd must be closed by the caller
+		// after the child exits.
+		const filterFd = openSync(SECCOMP_FILTER_PATH, "r");
+		return { cmd: "bwrap", args: buildBwrapArgs(command, network), filterFd };
+	}
+
+	if (usePrlimit) {
+		return {
+			cmd: "prlimit",
+			args: [...buildPrlimitArgs(rlimits), "sh", "-c", command],
+			filterFd: null,
+		};
+	}
+
+	return { cmd: "sh", args: ["-c", command], filterFd: null };
 }
 
 /**
@@ -252,21 +286,12 @@ function executeForeground(command, options) {
 		// tests are excluded from the suite (see tests/unit/tools/restrictedProcess.test.js).
 		const usePrlimit = hasBinary("prlimit");
 		const useBwrap = hasBinary("bwrap");
-		let spawnCmd = "sh";
-		let spawnArgs = ["-c", command];
-
-		if (useBwrap) {
-			spawnCmd = "sh";
-			spawnArgs = ["-c", buildBwrapArgs(command, network)];
-		} else if (usePrlimit) {
-			spawnCmd = "prlimit";
-			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
-		}
+		const { cmd: spawnCmd, args: spawnArgs, filterFd } = buildSpawnArgs(command, network, rlimits);
 
 		child = spawn(spawnCmd, spawnArgs, {
 			cwd,
 			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: ["ignore", "pipe", "pipe", filterFd ?? "ignore"],
 		});
 
 		child.stdout.on("data", (data) => {
@@ -282,6 +307,9 @@ function executeForeground(command, options) {
 		});
 
 		child.on("close", () => {
+			if (filterFd !== null) {
+				closeSync(filterFd);
+			}
 			finish({
 				ok: true,
 				exitCode,
@@ -324,25 +352,19 @@ function executeBackground(command, options) {
 		const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 		const usePrlimit = hasBinary("prlimit");
 		const useBwrap = hasBinary("bwrap");
-		let spawnCmd = "sh";
-		let spawnArgs = ["-c", command];
-
-		if (useBwrap) {
-			spawnCmd = "sh";
-			spawnArgs = ["-c", buildBwrapArgs(command, network)];
-		} else if (usePrlimit) {
-			spawnCmd = "prlimit";
-			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
-		}
+		const { cmd: spawnCmd, args: spawnArgs, filterFd } = buildSpawnArgs(command, network, rlimits);
 
 		const child = spawn(spawnCmd, spawnArgs, {
 			cwd,
 			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: ["ignore", "pipe", "pipe", filterFd ?? "ignore"],
 		});
 
 		const pid = child.pid;
 		child.unref();
+		if (filterFd !== null) {
+			closeSync(filterFd);
+		}
 
 		return {
 			ok: true,

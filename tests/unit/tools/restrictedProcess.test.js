@@ -75,6 +75,19 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.strictEqual(result.ok, true);
 		assert.ok(!result.error || !result.error.includes("Permission denied"));
 	});
+
+	it("runs a multi-line command without collapsing newlines", async () => {
+		// Regression: the command was previously embedded via JSON.stringify,
+		// which collapsed newlines into literal `\n` and broke multi-line
+		// commands (e.g. the create-feature session-ID block).
+		const result = await restrictedProcessImpl({
+			command: 'A=1\necho "A=$A"\nB=2\necho "B=$B"',
+		});
+		assert.strictEqual(result.ok, true);
+		assert.strictEqual(result.exitCode, 0);
+		assert.ok(result.stdout.includes("A=1"));
+		assert.ok(result.stdout.includes("B=2"));
+	});
 });
 
 describe("restrictedProcess tool - killProcessGroup", () => {
@@ -165,8 +178,9 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		setProjectCwd(PROJECT_ROOT);
 		setWorktreeCwd("/tmp");
 		const args = buildBwrapArgs("echo hi", false);
-		assert.ok(args.includes("--bind /tmp /tmp"));
-		assert.ok(args.includes("--chdir /tmp"));
+		assert.ok(args.includes("--bind"));
+		assert.ok(args.includes("/tmp"));
+		assert.ok(args.includes("--chdir"));
 		setWorktreeCwd("");
 	});
 
