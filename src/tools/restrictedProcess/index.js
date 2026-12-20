@@ -9,7 +9,7 @@ import { loadConfig } from "../../config/loader.js";
 import { getProjectCwd } from "../../workspace/project.js";
 
 const config = loadConfig();
-const hasLib64 = fs.existsSync("/lib64");
+const hasLib64 = existsSync("/lib64");
 
 // The seccomp BPF filter is colocated with this module. Resolve it from the
 // module location rather than config.appPath, which is empty until setAppPath()
