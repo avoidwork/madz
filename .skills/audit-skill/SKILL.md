@@ -183,8 +183,11 @@ Check usage of optional directories:
    sed '1,/^---$/d' "$SKILL_PATH/SKILL.md" | wc -l
    # Count subheadings
    grep -c '^## ' "$SKILL_PATH/SKILL.md" || true
-   # Count code blocks (opening ``` lines, divide by 2 for block count)
-   BLOCK_COUNT=$(grep -c '^```' "$SKILL_PATH/SKILL.md" 2>/dev/null || echo 0)
+   # Count code blocks (opening ``` lines, divide by 2 for block count).
+   # grep -c prints "0" and exits 1 when no matches; use || true so BLOCK_COUNT
+   # stays a single integer, and guard the arithmetic against a zero/empty count.
+   BLOCK_COUNT=$(grep -c '^```' "$SKILL_PATH/SKILL.md" 2>/dev/null || true)
+   BLOCK_COUNT=${BLOCK_COUNT:-0}
    echo "Code blocks: $((BLOCK_COUNT / 2))"
    ```
 4. **Check for optional directories** — list `scripts/`, `references/`, `assets/` if they exist:
@@ -199,8 +202,10 @@ Check usage of optional directories:
    ```
 5. **Validate file references** — check that referenced files exist:
    ```bash
-   # Extract file paths from markdown links and code references
-   grep -oE '\[[^]]*\]\([^)]*\)' "$SKILL_PATH/SKILL.md" | sed 's/.*(\([^)]*\))/\1/' | while read ref; do
+   # Extract file paths from markdown links and code references.
+   # Only validate references into the skill's own directories (references/, assets/, scripts/);
+   # example/illustrative links (e.g. the literal [text](path) in the body) are skipped.
+   grep -oE '\[[^]]*\]\([^)]*\)' "$SKILL_PATH/SKILL.md" | sed 's/.*(\([^)]*\))/\1/' | grep -E '^(references|assets|scripts)/' | while read ref; do
      if [ ! -f "$SKILL_PATH/$ref" ]; then
        echo "BROKEN: $ref"
      fi
