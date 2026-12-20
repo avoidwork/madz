@@ -21,7 +21,6 @@ const SECCOMP_FILTER_PATH = join(dirname(fileURLToPath(import.meta.url)), "filte
 // colocated with the module, so re-reading it on every command is wasteful.
 // It is read lazily on first use and memoized thereafter.
 let seccompFilter = null;
-let seccompFilterPromise = null;
 
 /**
  * Read the seccomp filter bytes, caching the result after the first read.
@@ -29,10 +28,7 @@ let seccompFilterPromise = null;
  */
 export async function getSeccompFilter() {
 	if (seccompFilter === null) {
-		if (seccompFilterPromise === null) {
-			seccompFilterPromise = readFile(SECCOMP_FILTER_PATH);
-		}
-		seccompFilter = await seccompFilterPromise;
+		seccompFilter = await readFile(SECCOMP_FILTER_PATH);
 	}
 	return seccompFilter;
 }
