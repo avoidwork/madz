@@ -28,16 +28,13 @@ let seccompFilterPromise = null;
  * @returns {Promise<Buffer>} The seccomp filter bytes
  */
 export async function getSeccompFilter() {
-	if (seccompFilter !== null) {
-		return seccompFilter;
+	if (seccompFilter === null) {
+		if (seccompFilterPromise === null) {
+			seccompFilterPromise = readFile(SECCOMP_FILTER_PATH);
+		}
+		seccompFilter = await seccompFilterPromise;
 	}
-	if (seccompFilterPromise === null) {
-		seccompFilterPromise = readFile(SECCOMP_FILTER_PATH).then((buf) => {
-			seccompFilter = buf;
-			return buf;
-		});
-	}
-	return seccompFilterPromise;
+	return seccompFilter;
 }
 
 /** Maximum command length accepted by the restrictedProcess tool. */
