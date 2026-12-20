@@ -94,13 +94,22 @@ export function buildBwrapArgs(command, network) {
 		// only flag that retains it when network egress is allowed.
 		args.push("--share-net");
 	}
-	args.push("--ro-bind", "/", "/");
+	// Bind the system directories read-only so the sandboxed shell can resolve
+	// its shared libraries and binaries, then mount a writable /dev and /proc.
+	args.push("--ro-bind", "/usr", "/usr");
+	args.push("--ro-bind", "/lib", "/lib");
+	args.push("--ro-bind", "/lib64", "/lib64");
+	args.push("--ro-bind", "/bin", "/bin");
+	args.push("--dev", "/dev");
+	args.push("--proc", "/proc");
 	// Bind the configured sandbox.paths writable so the sandboxed shell can
 	// write to allowlisted paths while the rest of the filesystem stays
 	// read-only, preserving isolation.
 	for (const path of config.sandbox?.paths ?? []) {
 		args.push("--bind", path, path);
 	}
+	args.push("--bind", config.cwd, config.cwd);
+	args.push("--chdir", config.cwd);
 	args.push("--seccomp", "3");
 	// The `3<file` redirection is shell syntax, so the whole bwrap invocation
 	// must run through a shell. Build the full command string here; callers
