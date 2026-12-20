@@ -135,7 +135,7 @@ export function buildBwrapArgs(command, network) {
 		"HOME",
 		"/tmp",
 	];
-	const cwd = config.cwd;
+	const cwd = getProjectCwd() || config.cwd || process.cwd();
 
 	if (network) {
 		// --unshare-all unshares the network namespace, so --share-net is the
