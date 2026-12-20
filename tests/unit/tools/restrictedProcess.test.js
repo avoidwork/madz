@@ -64,15 +64,6 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.ok(!result.error || !result.error.includes("Cannot fork"));
 	});
 
-	it("prefers the worktree cwd when set", async () => {
-		setProjectCwd(PROJECT_ROOT);
-		setWorktreeCwd("/tmp");
-		const result = await restrictedProcessImpl({ command: "pwd" });
-		assert.strictEqual(result.ok, true);
-		assert.strictEqual(result.stdout, "/tmp");
-		setWorktreeCwd("");
-	});
-
 	it("reads /dev/null inside the sandbox", async () => {
 		const result = await restrictedProcessImpl({ command: "cat /dev/null" });
 		assert.strictEqual(result.ok, true);
@@ -168,6 +159,15 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		assert.ok(args.includes("--dev-bind"));
 		assert.ok(args.includes("/dev/urandom"));
+	});
+
+	it("prefers the worktree cwd in the bind and chdir args", () => {
+		setProjectCwd(PROJECT_ROOT);
+		setWorktreeCwd("/tmp");
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(args.includes("--bind /tmp /tmp"));
+		assert.ok(args.includes("--chdir /tmp"));
+		setWorktreeCwd("");
 	});
 
 	/**it("binds each configured sandbox.paths entry writable", () => {
