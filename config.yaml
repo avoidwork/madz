@@ -204,6 +204,7 @@ sandbox:
     - "/tmp"
     - "/home/madz"
     - "/dev/null"
+    - "/dev/urandom"
   pdf:
     maxFileSize: 52428800
   permissions:

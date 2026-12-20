@@ -268,4 +268,13 @@ describe("config.yaml completeness", () => {
 		assert.strictEqual(config.memory.ephemeralLimit, 5);
 		assert.strictEqual(config.memory.maxEntries, 100);
 	});
+
+	it("includes /dev/urandom as the last sandbox.paths entry", () => {
+		assert.ok(Array.isArray(config.sandbox.paths), "sandbox.paths must be an array");
+		assert.strictEqual(
+			config.sandbox.paths[config.sandbox.paths.length - 1],
+			"/dev/urandom",
+			"/dev/urandom must be the last entry of sandbox.paths",
+		);
+	});
 });
