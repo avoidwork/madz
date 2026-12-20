@@ -63,7 +63,7 @@ The system SHALL expose a config-driven network allowlist for the sandboxed comm
 
 ### Requirement: bubblewrap namespace isolation with graceful degradation
 
-The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null` and `/dev/urandom`. The system SHALL expose `/dev/urandom` to the sandboxed command via an explicit read-only bind so random reads succeed regardless of the device nodes produced by the `--dev` flag.
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null` and `/dev/urandom`.
 
 #### Scenario: bubblewrap available
 - **WHEN** the `bwrap` binary is present on PATH
@@ -116,14 +116,6 @@ The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binar
 #### Scenario: /dev/urandom is bound writable
 - **WHEN** the bubblewrap argument list is built from `config.sandbox.paths`
 - **THEN** the argument list includes `--bind /dev/urandom /dev/urandom`
-
-#### Scenario: buildBwrapArgs includes an explicit /dev/urandom bind
-- **WHEN** `buildBwrapArgs()` is invoked
-- **THEN** the generated bubblewrap argument list includes an explicit read-only bind of `/dev/urandom`
-
-#### Scenario: standard device nodes remain available
-- **WHEN** a command reads from `/dev/null` or `/dev/zero` inside the sandbox
-- **THEN** the command succeeds
 
 ### Requirement: Working directory resolution from active project cwd
 The system SHALL resolve the `restrictedProcess` tool's working directory from the active project cwd via `getProjectCwd()` from `src/workspace/project.js` when spawning commands, with the resolution order `getProjectCwd() || config.cwd || process.cwd()`.
