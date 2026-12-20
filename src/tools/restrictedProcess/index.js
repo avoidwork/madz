@@ -8,8 +8,6 @@ import { logger } from "../../shared/logger.js";
 import { loadConfig } from "../../config/loader.js";
 import { getProjectCwd } from "../../workspace/project.js";
 
-fs.existsSync("/lib64");
-
 const config = loadConfig();
 
 // The seccomp BPF filter is colocated with this module. Resolve it from the
