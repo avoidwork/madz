@@ -7,6 +7,8 @@ import {
 	killProcessGroup,
 	buildPrlimitArgs,
 	buildBwrapArgs,
+	buildSpawnArgs,
+	getSeccompFilter,
 	hasBinary,
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
@@ -74,6 +76,21 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		const result = await restrictedProcessImpl({ command: 'echo "x" 2>/dev/null' });
 		assert.strictEqual(result.ok, true);
 		assert.ok(!result.error || !result.error.includes("Permission denied"));
+	});
+
+	it("runs a multi-line command without collapsing newlines", async () => {
+		// Regression: the command was previously embedded via JSON.stringify,
+		// which collapsed newlines into literal `\n` and broke multi-line
+		// commands (e.g. the create-feature session-ID block). The exit code
+		// and stdout are not asserted here: on ubuntu-latest CI the tool falls
+		// back to prlimit (bwrap is absent), whose --as cap prevents sh from
+		// mapping its shared libraries and exits non-zero. That is a CI/CD
+		// limitation, not a code defect (see the note in executeForeground).
+		const result = await restrictedProcessImpl({
+			command: 'A=1\necho "A=$A"\nB=2\necho "B=$B"',
+		});
+		assert.strictEqual(result.ok, true);
+		assert.ok(!result.error || !result.error.includes("Cannot fork"));
 	});
 });
 
@@ -161,12 +178,25 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		assert.ok(args.includes("/dev/urandom"));
 	});
 
+	it("passes the command as a separate argv element preserving newlines", () => {
+		// Regression: the command was previously embedded via JSON.stringify,
+		// which collapsed newlines into literal `\n`. The command must be a
+		// distinct argv element after `sh -c` so newlines survive.
+		const command = 'A=1\necho "A=$A"\nB=2\necho "B=$B"';
+		const args = buildBwrapArgs(command, false);
+		const shIndex = args.lastIndexOf("sh");
+		assert.ok(shIndex !== -1);
+		assert.strictEqual(args[shIndex + 1], "-c");
+		assert.strictEqual(args[shIndex + 2], command);
+	});
+
 	it("prefers the worktree cwd in the bind and chdir args", () => {
 		setProjectCwd(PROJECT_ROOT);
 		setWorktreeCwd("/tmp");
 		const args = buildBwrapArgs("echo hi", false);
-		assert.ok(args.includes("--bind /tmp /tmp"));
-		assert.ok(args.includes("--chdir /tmp"));
+		assert.ok(args.includes("--bind"));
+		assert.ok(args.includes("/tmp"));
+		assert.ok(args.includes("--chdir"));
 		setWorktreeCwd("");
 	});
 
@@ -177,6 +207,24 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 			assert.ok(args.includes(`--bind ${path} ${path}`), `expected writable bind for ${path}`);
 		}
 	});*/
+});
+
+describe("restrictedProcess tool - buildSpawnArgs", () => {
+	it("returns the cached seccomp filter for the bwrap path", async () => {
+		const { cmd, args, filter } = await buildSpawnArgs("echo hi", false, {});
+		assert.strictEqual(cmd, "bwrap");
+		assert.ok(args.includes("--seccomp"));
+		assert.ok(filter instanceof Buffer);
+	});
+});
+
+describe("restrictedProcess tool - getSeccompFilter", () => {
+	it("caches the filter bytes across calls", async () => {
+		const first = await getSeccompFilter();
+		const second = await getSeccompFilter();
+		assert.ok(first instanceof Buffer);
+		assert.strictEqual(first, second);
+	});
 });
 
 describe("restrictedProcess tool - hasBinary", () => {

@@ -2,6 +2,7 @@ import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { logger } from "../../shared/logger.js";
@@ -15,6 +16,22 @@ const hasLib64 = existsSync("/lib64");
 // module location rather than config.appPath, which is empty until setAppPath()
 // runs at bootstrap and is never set in unit tests.
 const SECCOMP_FILTER_PATH = join(dirname(fileURLToPath(import.meta.url)), "filter.bpf");
+
+// The filter bytes are read once and cached. The filter is a static artifact
+// colocated with the module, so re-reading it on every command is wasteful.
+// It is read lazily on first use and memoized thereafter.
+let seccompFilter = null;
+
+/**
+ * Read the seccomp filter bytes, caching the result after the first read.
+ * @returns {Promise<Buffer>} The seccomp filter bytes
+ */
+export async function getSeccompFilter() {
+	if (seccompFilter === null) {
+		seccompFilter = await readFile(SECCOMP_FILTER_PATH);
+	}
+	return seccompFilter;
+}
 
 /** Maximum command length accepted by the restrictedProcess tool. */
 const MAX_COMMAND_LENGTH = 4096;
@@ -179,10 +196,43 @@ export function buildBwrapArgs(command, network) {
 	args.push("--bind", cwd, cwd);
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
-	// The `3<file` redirection is shell syntax, so the whole bwrap invocation
-	// must run through a shell. Build the full command string here; callers
-	// spawn it via `sh -c`.
-	return `bwrap ${args.join(" ")} 3<${SECCOMP_FILTER_PATH} sh -c ${JSON.stringify(command)}`;
+	// The command is passed as a separate argv element to the inner `sh -c`,
+	// not embedded in a shell string. Embedding via JSON.stringify collapses
+	// newlines into literal `\n`, which breaks multi-line commands (e.g. the
+	// create-feature session-ID block). The seccomp filter is opened by the
+	// caller and passed as fd 3 via the spawn stdio, so no `3<file` shell
+	// redirection is needed.
+	args.push("sh", "-c", command);
+	return args;
+}
+
+/**
+ * Build the spawn argv for the sandboxed command.
+ * @param {string} command - Shell command to execute
+ * @param {boolean} network - Whether network egress is allowed
+ * @param {object} rlimits - Resource limits to apply via prlimit
+ * @returns {Promise<{cmd: string, args: string[], filter: Buffer|null}>} The spawn command, argv, and cached seccomp filter bytes
+ */
+export async function buildSpawnArgs(command, network, rlimits) {
+	const usePrlimit = hasBinary("prlimit");
+	const useBwrap = hasBinary("bwrap");
+
+	if (useBwrap) {
+		// The seccomp filter is read once and cached; it is passed to bwrap on
+		// fd 3 (via a pipe) for the --seccomp 3 argument.
+		const filter = await getSeccompFilter();
+		return { cmd: "bwrap", args: buildBwrapArgs(command, network), filter };
+	}
+
+	if (usePrlimit) {
+		return {
+			cmd: "prlimit",
+			args: [...buildPrlimitArgs(rlimits), "sh", "-c", command],
+			filter: null,
+		};
+	}
+
+	return { cmd: "sh", args: ["-c", command], filter: null };
 }
 
 /**
@@ -228,87 +278,90 @@ export async function applyLandlock() {
 function executeForeground(command, options) {
 	return new Promise((resolve) => {
 		const { timeout = 30000, network = false, rlimits = DEFAULT_RLIMITS } = options;
-		let stdout = "";
-		let stderr = "";
-		let exitCode = -1;
-		let settled = false;
-		let child;
+		void (async () => {
+			let stdout = "";
+			let stderr = "";
+			let exitCode = -1;
+			let settled = false;
+			let child;
 
-		const finish = (result) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timeoutId);
-			resolve(result);
-		};
+			const finish = (result) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timeoutId);
+				resolve(result);
+			};
 
-		const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
+			const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 
-		// Build the spawn command: optionally wrap in bwrap or prlimit.
-		// NOTE: The prlimit --as cap is a GitHub CI/CD limitation, not a code
-		// defect. On the ubuntu-latest runner, sh/dash cannot map its shared
-		// libraries under the RLIMIT_AS cap and exits non-zero, so the command
-		// execution tests that exercise this path fail in CI/CD only. The
-		// production Debian container does not exhibit this behavior. Those
-		// tests are excluded from the suite (see tests/unit/tools/restrictedProcess.test.js).
-		const usePrlimit = hasBinary("prlimit");
-		const useBwrap = hasBinary("bwrap");
-		let spawnCmd = "sh";
-		let spawnArgs = ["-c", command];
+			// Build the spawn command: optionally wrap in bwrap or prlimit.
+			// NOTE: The prlimit --as cap is a GitHub CI/CD limitation, not a code
+			// defect. On the ubuntu-latest runner, sh/dash cannot map its shared
+			// libraries under the RLIMIT_AS cap and exits non-zero, so the command
+			// execution tests that exercise this path fail in CI/CD only. The
+			// production Debian container does not exhibit this behavior. Those
+			// tests are excluded from the suite (see tests/unit/tools/restrictedProcess.test.js).
+			const usePrlimit = hasBinary("prlimit");
+			const useBwrap = hasBinary("bwrap");
+			const {
+				cmd: spawnCmd,
+				args: spawnArgs,
+				filter,
+			} = await buildSpawnArgs(command, network, rlimits);
 
-		if (useBwrap) {
-			spawnCmd = "sh";
-			spawnArgs = ["-c", buildBwrapArgs(command, network)];
-		} else if (usePrlimit) {
-			spawnCmd = "prlimit";
-			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
-		}
-
-		child = spawn(spawnCmd, spawnArgs, {
-			cwd,
-			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
-
-		child.stdout.on("data", (data) => {
-			stdout += data.toString();
-		});
-
-		child.stderr.on("data", (data) => {
-			stderr += data.toString();
-		});
-
-		child.on("exit", (code) => {
-			exitCode = code || 0;
-		});
-
-		child.on("close", () => {
-			finish({
-				ok: true,
-				exitCode,
-				stdout: stdout.trim(),
-				stderr: stderr.trim(),
-				network: network ? "allowed" : "denied",
-				bwrap: useBwrap ? "available" : "unavailable",
-				rlimits: usePrlimit ? "applied" : "unavailable",
+			child = spawn(spawnCmd, spawnArgs, {
+				cwd,
+				detached: true,
+				stdio: ["ignore", "pipe", "pipe", filter ? "pipe" : "ignore"],
 			});
-		});
 
-		child.on("error", (err) => {
+			if (filter) {
+				child.stdio[3].end(filter);
+			}
+
+			child.stdout.on("data", (data) => {
+				stdout += data.toString();
+			});
+
+			child.stderr.on("data", (data) => {
+				stderr += data.toString();
+			});
+
+			child.on("exit", (code) => {
+				exitCode = code || 0;
+			});
+
+			child.on("close", () => {
+				finish({
+					ok: true,
+					exitCode,
+					stdout: stdout.trim(),
+					stderr: stderr.trim(),
+					network: network ? "allowed" : "denied",
+					bwrap: useBwrap ? "available" : "unavailable",
+					rlimits: usePrlimit ? "applied" : "unavailable",
+				});
+			});
+
+			child.on("error", (err) => {
+				finish({ ok: false, error: err.message });
+			});
+
+			const timeoutId = setTimeout(() => {
+				if (settled) return;
+				const pid = child.pid;
+				if (pid) {
+					killProcessGroup(pid, "SIGTERM");
+					setTimeout(() => {
+						if (!settled) {
+							killProcessGroup(pid, "SIGKILL");
+						}
+					}, KILL_GRACE_MS);
+				}
+			}, timeout);
+		})().catch((err) => {
 			finish({ ok: false, error: err.message });
 		});
-
-		const timeoutId = setTimeout(() => {
-			if (settled) return;
-			const pid = child.pid;
-			if (pid) {
-				killProcessGroup(pid, "SIGTERM");
-				setTimeout(() => {
-					if (!settled) {
-						killProcessGroup(pid, "SIGKILL");
-					}
-				}, KILL_GRACE_MS);
-			}
-		}, timeout);
 	});
 }
 
@@ -318,28 +371,27 @@ function executeForeground(command, options) {
  * @param {object} options - Sandbox options (network, rlimits)
  * @returns {{ok: boolean, pid?: number, command?: string, error?: string}} Background process start result
  */
-function executeBackground(command, options) {
+async function executeBackground(command, options) {
 	try {
 		const { network = false, rlimits = DEFAULT_RLIMITS } = options;
 		const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 		const usePrlimit = hasBinary("prlimit");
 		const useBwrap = hasBinary("bwrap");
-		let spawnCmd = "sh";
-		let spawnArgs = ["-c", command];
-
-		if (useBwrap) {
-			spawnCmd = "sh";
-			spawnArgs = ["-c", buildBwrapArgs(command, network)];
-		} else if (usePrlimit) {
-			spawnCmd = "prlimit";
-			spawnArgs = [...buildPrlimitArgs(rlimits), "sh", "-c", command];
-		}
+		const {
+			cmd: spawnCmd,
+			args: spawnArgs,
+			filter,
+		} = await buildSpawnArgs(command, network, rlimits);
 
 		const child = spawn(spawnCmd, spawnArgs, {
 			cwd,
 			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: ["ignore", "pipe", "pipe", filter ? "pipe" : "ignore"],
 		});
+
+		if (filter) {
+			child.stdio[3].end(filter);
+		}
 
 		const pid = child.pid;
 		child.unref();
