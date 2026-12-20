@@ -9,6 +9,7 @@ import { loadConfig } from "../../config/loader.js";
 import { getProjectCwd } from "../../workspace/project.js";
 
 const config = loadConfig();
+const hasLib64 = fs.existsSync("/lib64")
 
 // The seccomp BPF filter is colocated with this module. Resolve it from the
 // module location rather than config.appPath, which is empty until setAppPath()
@@ -143,7 +144,7 @@ export function buildBwrapArgs(command, network) {
 	}
 
 	// x64 requires /lib64 for ld-linux-x86-64.so.2; arm64 typically uses /lib/ld-linux-aarch64.so.1
-	if (process.arch === "x64" || fs.existsSync("/lib64")) {
+	if (process.arch === "x64" || hasLib64) {
 		args.push("--symlink", "usr/lib64", "/lib64");
 	}
 
