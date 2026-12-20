@@ -203,8 +203,7 @@ sandbox:
   paths:
     - "/tmp"
     - "/home/madz"
-    - "/dev/null"
-    - "/dev/urandom"
+    - "/dev"
   pdf:
     maxFileSize: 52428800
   permissions:
