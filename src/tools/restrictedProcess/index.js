@@ -94,7 +94,7 @@ export function buildBwrapArgs(command, network) {
 		"--unshare-all",
 		"--cap-drop", "ALL",
 		"--die-with-parent",
-		"--new-session"
+		"--new-session",
 		"--ro-bind", "/usr", "/usr",
 		"--symlink", "usr/bin", "/bin",
 		"--symlink", "usr/sbin", "/sbin",
@@ -129,8 +129,8 @@ export function buildBwrapArgs(command, network) {
 		...commandArgs
 	);
 
-	args.push("--bind", config.cwd, config.cwd);
-	args.push("--chdir", config.cwd);
+	args.push("--bind", cwd, cwd);
+	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
 	// The `3<file` redirection is shell syntax, so the whole bwrap invocation
 	// must run through a shell. Build the full command string here; callers
