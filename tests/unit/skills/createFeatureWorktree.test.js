@@ -86,4 +86,21 @@ describe("create-feature worktree decoupling (issue 2522)", () => {
 			"commit-push must declare it is not worktree-aware",
 		);
 	});
+
+	it("appends a Closes line to the PR body when ISSUE_ID is set", () => {
+		// Regression guard for issue 2686. The worktree-aware commit-push
+		// reference previously dropped the `Closes #<issue>` line entirely, so
+		// PRs created via the create-feature pipeline left the source issue
+		// open after merge. It must mirror the standalone commit-push/SKILL.md
+		// logic: when ISSUE_ID is set, append `Closes #$ISSUE_ID` to the body
+		// file before creating the PR.
+		assert.ok(
+			/if \[ -n "\$ISSUE_ID" \]/.test(createFeatureCommitPush),
+			"create-feature commit-push reference must guard on ISSUE_ID",
+		);
+		assert.ok(
+			/Closes #\$ISSUE_ID/.test(createFeatureCommitPush),
+			"create-feature commit-push reference must append 'Closes #$ISSUE_ID'",
+		);
+	});
 });

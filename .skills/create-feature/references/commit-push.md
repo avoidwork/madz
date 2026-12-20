@@ -33,6 +33,12 @@ if [ -n "$EXISTING_PR" ]; then
 else
   # Create the PR with the project template (Rule 5.4). Fill the template body
   # per the project rules, then create the PR scoped to the feature branch.
+  # If ISSUE_ID is set, append a Closes line so the source issue auto-closes
+  # when the PR merges (mirrors commit-push/SKILL.md).
+  if [ -n "$ISSUE_ID" ]; then
+    echo "" >> "$BODY_FILE"
+    echo "Closes #$ISSUE_ID" >> "$BODY_FILE"
+  fi
   PR_URL=$(gh pr create --title "docs: add $CHANGE_NAME proposal" --body-file "$BODY_FILE" --base main --head "${BRANCH_TYPE}/${BRANCH_NAME}" --repo "$GH_REPO")
   PR_NUMBER=$(echo "$PR_URL" | sed 's/.*\/pull\///')
 fi
