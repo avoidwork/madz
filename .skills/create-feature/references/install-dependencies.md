@@ -1,5 +1,7 @@
 # Install Dependencies
 
+> **Network egress required:** The package-manager install commands in this reference fetch from package registries and require network egress. The `restrictedProcess` tool denies network by default, so these installs must be executed with `network: true` or they will fail with a connection error.
+
 After the worktree is created, install the project dependencies before any tests run. Detect the project's language and package manager from the files present in the worktree, then run the appropriate install command. Do not assume npm — support any project and language loaded into madz.
 
 ```bash
