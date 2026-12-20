@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { logger } from "../../shared/logger.js";
 import { loadConfig } from "../../config/loader.js";
-import { getProjectCwd } from "../../workspace/project.js";
+import { getProjectCwd, getWorktreeCwd } from "../../workspace/project.js";
 
 const config = loadConfig();
 const hasLib64 = existsSync("/lib64");
@@ -160,7 +160,7 @@ export function buildBwrapArgs(command, network) {
 		"HOME",
 		"/home/madz",
 	];
-	const cwd = getProjectCwd() || config.cwd || process.cwd();
+	const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 
 	if (network) {
 		// The network namespace is not unshared in this configuration, so
@@ -241,7 +241,7 @@ function executeForeground(command, options) {
 			resolve(result);
 		};
 
-		const cwd = getProjectCwd() || config.cwd || process.cwd();
+		const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 
 		// Build the spawn command: optionally wrap in bwrap or prlimit.
 		// NOTE: The prlimit --as cap is a GitHub CI/CD limitation, not a code
@@ -321,7 +321,7 @@ function executeForeground(command, options) {
 function executeBackground(command, options) {
 	try {
 		const { network = false, rlimits = DEFAULT_RLIMITS } = options;
-		const cwd = getProjectCwd() || config.cwd || process.cwd();
+		const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 		const usePrlimit = hasBinary("prlimit");
 		const useBwrap = hasBinary("bwrap");
 		let spawnCmd = "sh";

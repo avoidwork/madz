@@ -11,6 +11,7 @@ import {
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
 import { loadConfig } from "../../../src/config/loader.js";
+import { setWorktreeCwd, setProjectCwd } from "../../../src/workspace/project.js";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -61,6 +62,15 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		const result = await restrictedProcessImpl({ command: "echo hi" });
 		assert.strictEqual(result.ok, true);
 		assert.ok(!result.error || !result.error.includes("Cannot fork"));
+	});
+
+	it("prefers the worktree cwd when set", async () => {
+		setProjectCwd(PROJECT_ROOT);
+		setWorktreeCwd("/tmp");
+		const result = await restrictedProcessImpl({ command: "pwd" });
+		assert.strictEqual(result.ok, true);
+		assert.strictEqual(result.stdout, "/tmp");
+		setWorktreeCwd("");
 	});
 
 	it("reads /dev/null inside the sandbox", async () => {
