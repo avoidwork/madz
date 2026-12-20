@@ -154,6 +154,12 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		assert.ok(args.includes("/proc"));
 	});
 
+	it("binds /dev/urandom with --dev-bind", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(args.includes("--dev-bind"));
+		assert.ok(args.includes("/dev/urandom"));
+	});
+
 	/**it("binds each configured sandbox.paths entry writable", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		const paths = loadConfig().sandbox.paths;
