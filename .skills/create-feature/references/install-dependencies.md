@@ -29,17 +29,31 @@ elif [ -f "yarn.lock" ]; then
   yarn install
 elif [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then
   PKG_MANAGER="bun"
-  TEST_CMD="bun test"
-  START_CMD="bun start"
-  bun install
+  # `bun` is not installed in the container. Detect availability; if absent,
+  # note it as unavailable rather than invoking a non-existent binary.
+  if command -v bun >/dev/null 2>&1; then
+    TEST_CMD="bun test"
+    START_CMD="bun start"
+    bun install
+  else
+    TEST_CMD=""
+    START_CMD=""
+    echo "WARNING: bun is not installed in the container. Install bun manually to use this project."
+  fi
 elif [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "Pipfile" ]; then
-  PKG_MANAGER="python"
-  TEST_CMD="python -m pytest"
-  START_CMD="python -m <module>"
+  PKG_MANAGER="python3"
+  # The container has python3 at /usr/bin/python3; `python` is not present.
+  # Detect the test runner: prefer pytest if importable, else fall back to unittest.
+  if python3 -c "import pytest" 2>/dev/null; then
+    TEST_CMD="python3 -m pytest"
+  else
+    TEST_CMD="python3 -m unittest"
+  fi
+  START_CMD="python3 -m <module>"
   # Do NOT swallow install failures with `|| true`. If the install fails,
   # abort the pipeline so a broken dependency state is not committed.
-  if ! python -m pip install -e . 2>/dev/null; then
-    if ! pip install -r requirements.txt 2>/dev/null; then
+  if ! python3 -m pip install -e . 2>/dev/null; then
+    if ! python3 -m pip install -r requirements.txt 2>/dev/null; then
       echo "ERROR: Python dependency install failed."
       exit 1
     fi
@@ -56,13 +70,26 @@ elif [ -f "go.mod" ]; then
   go mod download
 elif [ -f "Gemfile" ]; then
   PKG_MANAGER="bundle"
-  TEST_CMD="bundle exec rspec"
-  START_CMD="bundle exec <command>"
-  bundle install
+  # `bundle` is not in PATH in the container; resolve it via ruby -S bundle.
+  # Detect the test runner: prefer rspec if present, else fall back to a Ruby default.
+  if command -v rspec >/dev/null 2>&1; then
+    TEST_CMD="ruby -S bundle exec rspec"
+  else
+    TEST_CMD="ruby -S bundle exec rake test"
+  fi
+  START_CMD="ruby -S bundle exec <command>"
+  ruby -S bundle install
 elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
   PKG_MANAGER="gradle"
-  TEST_CMD="./gradlew test"
-  START_CMD="./gradlew run"
+  # The container installs gradle globally (/usr/bin/gradle); projects may not
+  # ship a gradlew wrapper. Use gradle when no wrapper is present.
+  if [ -f "gradlew" ]; then
+    TEST_CMD="./gradlew test"
+    START_CMD="./gradlew run"
+  else
+    TEST_CMD="gradle test"
+    START_CMD="gradle run"
+  fi
   echo "Java/Gradle project detected — run the project's build/install command."
 else
   echo "WARNING: No recognized package manager detected. Install dependencies manually if required."

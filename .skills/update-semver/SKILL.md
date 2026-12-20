@@ -258,7 +258,8 @@ cd "$WORKTREE_PATH" && jq -r '.version' package.json
 PKG_MANAGER="npm"
 if [ -f "pnpm-lock.yaml" ]; then PKG_MANAGER="pnpm"; fi
 if [ -f "yarn.lock" ]; then PKG_MANAGER="yarn"; fi
-if [ -f "bun.lockb" ] || [ -f "bun.lock" ]; then PKG_MANAGER="bun"; fi
+# bun is not installed in the container; only select it if the binary is present.
+if { [ -f "bun.lockb" ] || [ -f "bun.lock" ]; } && command -v bun >/dev/null 2>&1; then PKG_MANAGER="bun"; fi
 
 cd "$WORKTREE_PATH" && "$PKG_MANAGER" install --ignore-scripts
 if [ $? -ne 0 ]; then
