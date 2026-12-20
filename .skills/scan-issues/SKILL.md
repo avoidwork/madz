@@ -11,6 +11,8 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
+> **⚠️ NETWORK EGRESS RULE:** Shell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.
+
 > **⚠️ WORKTREE SCOPING RULE (CRITICAL):** Each code block in this skill runs in a **fresh shell invocation**. A `cd` in one block does **NOT** persist to the next. Never assume you are still in the worktree. Every command that touches a worktree (git, openspec, npm) MUST be explicitly scoped to `$WORKTREE_PATH`:
 > - **Worktree create & remove MUST go through the `git` tool's `worktree` action** (`action: "worktree"`, `sub: "add"` / `sub: "remove"`), never through a raw shell command via the `process` tool. The `git` tool is what sets and clears the worktree-scoped cwd; bypassing it via `process` leaves the cwd pointing at the main repo and every subsequent path resolves wrong.
 > - **All git operations in the worktree MUST go through the `git` tool** (e.g. `git` tool with `action: "add"`, `action: "commit"`, `action: "push"`, `action: "status"`, `action: "rev-parse"`, `action: "branch"`, `action: "log"`). The git tool resolves the worktree-scoped cwd automatically via `getWorktreeCwd()`. Do NOT use raw shell `git -C "$WORKTREE_PATH"` commands — they bypass the tool's invariant guard and the worktree-scoped cwd resolution.
