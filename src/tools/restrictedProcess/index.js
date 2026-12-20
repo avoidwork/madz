@@ -99,6 +99,16 @@ export function buildBwrapArgs(command, network) {
 		"--symlink", "usr/bin", "/bin",
 		"--symlink", "usr/sbin", "/sbin",
 		"--symlink", "usr/lib", "/lib",
+               	"--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
+		"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+		"--ro-bind-try", "/etc/ld.so.conf", "/etc/ld.so.conf",
+		"--ro-bind-try", "/etc/ld.so.conf.d", "/etc/ld.so.conf.d",
+		"--ro-bind-try", "/etc/ssl", "/etc/ssl",
+		"--ro-bind-try", "/usr/share/ca-certificates", "/usr/share/ca-certificates",
+		"--dev", "/dev",
+		"--proc", "/proc",
+		"--tmpfs", "/tmp",
+		"--setenv", "HOME", "/tmp",
 	];
 	const cwd = config.cwd;
 	
@@ -115,37 +125,10 @@ export function buildBwrapArgs(command, network) {
 	}
 
 	args.push(
-		"--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
-		"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
-		"--ro-bind-try", "/etc/ld.so.conf", "/etc/ld.so.conf",
-		"--ro-bind-try", "/etc/ld.so.conf.d", "/etc/ld.so.conf.d",
-		"--ro-bind-try", "/etc/ssl", "/etc/ssl",
-		"--ro-bind-try", "/usr/share/ca-certificates", "/usr/share/ca-certificates",
-		"--dev", "/dev",
-		"--proc", "/proc",
-		"--tmpfs", "/tmp",
-		"--setenv", "HOME", "/tmp",
-		"--bind", workspaceDir, workspaceDir,
 		"--chdir", workspaceDir,
 		...commandArgs
 	);
 
-
-
-	// Bind the system directories read-only so the sandboxed shell can resolve
-	// its shared libraries and binaries, then mount a writable /dev and /proc.
-	args.push("--ro-bind", "/usr", "/usr");
-	args.push("--ro-bind", "/lib", "/lib");
-	args.push("--ro-bind", "/lib64", "/lib64");
-	args.push("--ro-bind", "/bin", "/bin");
-	args.push("--dev", "/dev");
-	args.push("--proc", "/proc");
-	// Bind the configured sandbox.paths writable so the sandboxed shell can
-	// write to allowlisted paths while the rest of the filesystem stays
-	// read-only, preserving isolation.
-	for (const path of config.sandbox?.paths ?? []) {
-		args.push("--bind", path, path);
-	}
 	args.push("--bind", config.cwd, config.cwd);
 	args.push("--chdir", config.cwd);
 	args.push("--seccomp", "3");
