@@ -107,17 +107,20 @@
      ! -path './test*' \
      ! -path './tmp*' \
      ! -path './memory*' \
-     ! -path './.github*' \
-     -type d | sort | while read dir; do
-       if find "$dir" -maxdepth 1 -type f \
-         \( -name '*.js' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mjs' -o -name '*.cjs' \
-            -o -name '*.py' -o -name '*.pyi' \
-            -o -name '*.rb' \
-            -o -name '*.go' \
-            -o -name '*.java' \
-            -o -name '*.rs' \
-            -o -name '*.tf' -o -name '*.hcl' \
-            -o -name '*.sh' -o -name '*.bash' \) | grep -q .; then
+    ! -path './.github*' \
+    ! -path './.venv*' \
+    ! -path './.venv-filter*' \
+    ! -path './.husky*' \
+    -type d | sort | while read dir; do
+      if find "$dir" -maxdepth 1 -type f \
+        \( -name '*.js' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mjs' -o -name '*.cjs' \
+           -o -name '*.py' -o -name '*.pyi' \
+           -o -name '*.rb' \
+           -o -name '*.go' \
+           -o -name '*.java' \
+           -o -name '*.rs' \
+           -o -name '*.tf' -o -name '*.hcl' \
+           -o -name '*.sh' -o -name '*.bash' \) | grep -q .; then
          echo "$dir"
        fi
      done
@@ -150,17 +153,20 @@
      ! -path './test*' \
      ! -path './tmp*' \
      ! -path './memory*' \
-     ! -path './.github*' \
-     -type d | sort | while read dir; do
-       if find "$dir" -maxdepth 1 -type f \
-         \( -name '*.js' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mjs' -o -name '*.cjs' \
-            -o -name '*.py' -o -name '*.pyi' \
-            -o -name '*.rb' \
-            -o -name '*.go' \
-            -o -name '*.java' \
-            -o -name '*.rs' \
-            -o -name '*.tf' -o -name '*.hcl' \
-            -o -name '*.sh' -o -name '*.bash' \) | grep -q .; then
+    ! -path './.github*' \
+    ! -path './.venv*' \
+    ! -path './.venv-filter*' \
+    ! -path './.husky*' \
+    -type d | sort | while read dir; do
+      if find "$dir" -maxdepth 1 -type f \
+        \( -name '*.js' -o -name '*.jsx' -o -name '*.ts' -o -name '*.tsx' -o -name '*.mjs' -o -name '*.cjs' \
+           -o -name '*.py' -o -name '*.pyi' \
+           -o -name '*.rb' \
+           -o -name '*.go' \
+           -o -name '*.java' \
+           -o -name '*.rs' \
+           -o -name '*.tf' -o -name '*.hcl' \
+           -o -name '*.sh' -o -name '*.bash' \) | grep -q .; then
          echo "- [ ] $dir" >> "$STATE_FILE"
        fi
      done
