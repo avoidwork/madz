@@ -140,13 +140,6 @@ export function buildBwrapArgs(command, network) {
 		"/etc/resolv.conf",
 		"--dev",
 		"/dev",
-		// The --dev flag creates a minimal devtmpfs whose device-node set varies
-		// by bwrap version and host /dev contents, so /dev/urandom is not
-		// reliably carried over. Bind it explicitly read-only so commands that
-		// read random bytes (e.g. token generation) succeed.
-		"--ro-bind",
-		"/dev/urandom",
-		"/dev/urandom",
 		// Bind the host /proc read-only rather than mounting a fresh one, which
 		// is not permitted without a PID namespace.
 		"--ro-bind",
