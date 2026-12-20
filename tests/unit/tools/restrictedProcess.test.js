@@ -124,14 +124,34 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 
 	it("preserves the bwrap flag set", () => {
 		const args = buildBwrapArgs("echo hi", false);
-		assert.ok(args.includes("--unshare-all"));
+		// --unshare-all is avoided because it unshares the PID namespace, which
+		// forces bwrap to mount a fresh /proc that fails in restricted
+		// environments. The individual namespaces are unshared instead.
+		assert.ok(!args.includes("--unshare-all"));
+		assert.ok(args.includes("--unshare-user"));
+		assert.ok(args.includes("--unshare-ipc"));
+		assert.ok(args.includes("--unshare-uts"));
+		assert.ok(args.includes("--unshare-cgroup"));
 		assert.ok(args.includes("--cap-drop"));
 		assert.ok(args.includes("ALL"));
 		assert.ok(args.includes("--die-with-parent"));
 		assert.ok(args.includes("--new-session"));
-		//assert.ok(args.includes("--unshare-net"));
 		assert.ok(args.includes("--ro-bind"));
 		assert.ok(args.includes("--seccomp"));
+	});
+
+	it("unshares the network namespace when network is denied", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(args.includes("--unshare-net"));
+	});
+
+	it("binds /proc read-only instead of mounting it", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		// The host /proc is bound read-only; a fresh mount is not permitted
+		// without a PID namespace.
+		assert.ok(!args.includes("--proc"));
+		assert.ok(args.includes("--ro-bind"));
+		assert.ok(args.includes("/proc"));
 	});
 
 	/**it("binds each configured sandbox.paths entry writable", () => {

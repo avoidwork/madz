@@ -90,7 +90,15 @@ export function buildPrlimitArgs(rlimits) {
  */
 export function buildBwrapArgs(command, network) {
 	const args = [
-		"--unshare-all",
+		// --unshare-all unshares the PID namespace, which forces bwrap to mount
+		// a fresh /proc. In restricted environments (containers without the
+		// privilege to mount procfs) that mount fails with "Operation not
+		// permitted", so every command dies before it runs. Unshare everything
+		// except PID and bind the host /proc read-only instead.
+		"--unshare-user",
+		"--unshare-ipc",
+		"--unshare-uts",
+		"--unshare-cgroup",
 		"--cap-drop",
 		"ALL",
 		"--die-with-parent",
@@ -125,9 +133,17 @@ export function buildBwrapArgs(command, network) {
 		"--ro-bind-try",
 		"/usr/share/ca-certificates",
 		"/usr/share/ca-certificates",
+		// DNS resolution needs the host resolver config when network egress is
+		// allowed; without it git/gh cannot resolve hostnames.
+		"--ro-bind-try",
+		"/etc/resolv.conf",
+		"/etc/resolv.conf",
 		"--dev",
 		"/dev",
-		"--proc",
+		// Bind the host /proc read-only rather than mounting a fresh one, which
+		// is not permitted without a PID namespace.
+		"--ro-bind",
+		"/proc",
 		"/proc",
 		"--tmpfs",
 		"/tmp",
@@ -138,9 +154,12 @@ export function buildBwrapArgs(command, network) {
 	const cwd = getProjectCwd() || config.cwd || process.cwd();
 
 	if (network) {
-		// --unshare-all unshares the network namespace, so --share-net is the
-		// only flag that retains it when network egress is allowed.
+		// The network namespace is not unshared in this configuration, so
+		// --share-net documents the intent; without it egress is already shared.
 		args.push("--share-net");
+	} else {
+		// Default-deny: unshare the network namespace so egress is blocked.
+		args.push("--unshare-net");
 	}
 
 	// x64 requires /lib64 for ld-linux-x86-64.so.2; arm64 typically uses /lib/ld-linux-aarch64.so.1
