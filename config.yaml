@@ -214,8 +214,8 @@ sandbox:
     - network:outbound
     - env:read
   # Process execution mode: true = load restrictedProcess (sandboxed), false = load process (unrestricted).
-  # Default false — a user must opt in to the sandboxed restrictedProcess by setting this to true.
-  restrictedProcess: false
+  # Default true — a user must opt in to looser security by setting this to false.
+  restrictedProcess: true
   skillScanPaths:
     - "skills/"
     - ".skills/"
