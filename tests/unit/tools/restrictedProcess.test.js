@@ -7,6 +7,8 @@ import {
 	killProcessGroup,
 	buildPrlimitArgs,
 	buildBwrapArgs,
+	buildSpawnArgs,
+	getSeccompFilter,
 	hasBinary,
 	applyLandlock,
 } from "../../../src/tools/restrictedProcess/index.js";
@@ -205,6 +207,24 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 			assert.ok(args.includes(`--bind ${path} ${path}`), `expected writable bind for ${path}`);
 		}
 	});*/
+});
+
+describe("restrictedProcess tool - buildSpawnArgs", () => {
+	it("returns the cached seccomp filter for the bwrap path", async () => {
+		const { cmd, args, filter } = await buildSpawnArgs("echo hi", false, {});
+		assert.strictEqual(cmd, "bwrap");
+		assert.ok(args.includes("--seccomp"));
+		assert.ok(filter instanceof Buffer);
+	});
+});
+
+describe("restrictedProcess tool - getSeccompFilter", () => {
+	it("caches the filter bytes across calls", async () => {
+		const first = await getSeccompFilter();
+		const second = await getSeccompFilter();
+		assert.ok(first instanceof Buffer);
+		assert.strictEqual(first, second);
+	});
 });
 
 describe("restrictedProcess tool - hasBinary", () => {
