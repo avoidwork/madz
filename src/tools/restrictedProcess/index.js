@@ -8,6 +8,8 @@ import { logger } from "../../shared/logger.js";
 import { loadConfig } from "../../config/loader.js";
 import { getProjectCwd } from "../../workspace/project.js";
 
+fs.existsSync("/lib64")
+
 const config = loadConfig();
 
 // The seccomp BPF filter is colocated with this module. Resolve it from the
@@ -88,12 +90,48 @@ export function buildPrlimitArgs(rlimits) {
  * @returns {string[]} The bwrap flag arguments
  */
 export function buildBwrapArgs(command, network) {
-	const args = ["--unshare-all", "--cap-drop", "ALL", "--die-with-parent", "--new-session"];
+	const args = [
+		"--unshare-all",
+		"--cap-drop", "ALL",
+		"--die-with-parent",
+		"--new-session"
+		"--ro-bind", "/usr", "/usr",
+		"--symlink", "usr/bin", "/bin",
+		"--symlink", "usr/sbin", "/sbin",
+		"--symlink", "usr/lib", "/lib",
+	];
+	const cwd = config.cwd;
+	
+
 	if (network) {
-		// --unshare-all unshares the network namespace, so --share-net is the
-		// only flag that retains it when network egress is allowed.
-		args.push("--share-net");
+            // --unshare-all unshares the network namespace, so --share-net is the
+            // only flag that retains it when network egress is allowed.
+            args.push("--share-net");
 	}
+
+	// x64 requires /lib64 for ld-linux-x86-64.so.2; arm64 typically uses /lib/ld-linux-aarch64.so.1
+	if (process.arch === "x64" || fs.existsSync("/lib64")) {
+		args.push("--symlink", "usr/lib64", "/lib64");
+	}
+
+	args.push(
+		"--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
+		"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+		"--ro-bind-try", "/etc/ld.so.conf", "/etc/ld.so.conf",
+		"--ro-bind-try", "/etc/ld.so.conf.d", "/etc/ld.so.conf.d",
+		"--ro-bind-try", "/etc/ssl", "/etc/ssl",
+		"--ro-bind-try", "/usr/share/ca-certificates", "/usr/share/ca-certificates",
+		"--dev", "/dev",
+		"--proc", "/proc",
+		"--tmpfs", "/tmp",
+		"--setenv", "HOME", "/tmp",
+		"--bind", workspaceDir, workspaceDir,
+		"--chdir", workspaceDir,
+		...commandArgs
+	);
+
+
+
 	// Bind the system directories read-only so the sandboxed shell can resolve
 	// its shared libraries and binaries, then mount a writable /dev and /proc.
 	args.push("--ro-bind", "/usr", "/usr");
