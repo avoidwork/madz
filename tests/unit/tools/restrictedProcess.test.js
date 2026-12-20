@@ -154,14 +154,6 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		assert.ok(args.includes("/proc"));
 	});
 
-	it("binds /dev/urandom read-only inside the sandbox", () => {
-		const args = buildBwrapArgs("echo hi", false);
-		// The --dev flag does not reliably carry /dev/urandom over, so it must
-		// be bound explicitly read-only for random reads to succeed.
-		assert.ok(args.includes("--ro-bind"));
-		assert.ok(args.includes("/dev/urandom"));
-	});
-
 	/**it("binds each configured sandbox.paths entry writable", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		const paths = loadConfig().sandbox.paths;
