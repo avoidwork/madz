@@ -133,7 +133,7 @@ export function buildBwrapArgs(command, network) {
 		"/tmp",
 		"--setenv",
 		"HOME",
-		"/tmp",
+		"/home/madz",
 	];
 	const cwd = getProjectCwd() || config.cwd || process.cwd();
 
