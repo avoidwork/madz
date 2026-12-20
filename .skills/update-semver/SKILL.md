@@ -283,7 +283,13 @@ if cd "$WORKTREE_PATH" && jq -e '.scripts.build' package.json > /dev/null 2>&1; 
 fi
 
 # Generate the changelog using the package manager's changelog script.
-cd "$WORKTREE_PATH" && "$PKG_MANAGER" run changelog
+# auto-changelog resolves the repo's compare/PR links via the `origin` git remote
+# (`git config --get remote.origin.url`). In an isolated worktree that remote is
+# not reliably resolvable, so it would emit `Warning: Git remote origin was not
+# found` and write a near-empty CHANGELOG.md. Pass explicit URL templates derived
+# from the repository's origin remote (GH_REPO) so the changelog is always full,
+# independent of the worktree's git remote.
+cd "$WORKTREE_PATH" && "$PKG_MANAGER" run changelog -- --commit-url "https://github.com/${GH_REPO}/commit/{id}" --issue-url "https://github.com/${GH_REPO}/issues/{id}" --merge-url "https://github.com/${GH_REPO}/pull/{id}" --compare-url "https://github.com/${GH_REPO}/compare/{from}...{to}"
 if [ $? -ne 0 ]; then
   echo "WARNING: changelog generation failed. Continuing without changelog update."
 fi
