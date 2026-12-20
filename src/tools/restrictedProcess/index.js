@@ -149,8 +149,6 @@ export function buildBwrapArgs(command, network) {
 		args.push("--symlink", "usr/lib64", "/lib64");
 	}
 
-	args.push("--chdir", workspaceDir, ...commandArgs);
-
 	args.push("--bind", cwd, cwd);
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
