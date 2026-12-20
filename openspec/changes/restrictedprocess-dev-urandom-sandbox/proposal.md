@@ -6,8 +6,8 @@
 
 ## What Changes
 
-- Bind `/dev/urandom` read-only inside the bubblewrap sandbox by adding an explicit `--ro-bind /dev/urandom /dev/urandom` to the argument list in `buildBwrapArgs()`.
-- Update the `restricted-process-tool` spec to reflect that `/dev/urandom` is bound read-only (not writable via `config.sandbox.paths`), aligning the spec with the actual implementation.
+- Bind `/dev/urandom` inside the bubblewrap sandbox by adding an explicit `--dev-bind /dev/urandom /dev/urandom` to the argument list in `buildBwrapArgs()`.
+- Update the `restricted-process-tool` spec to reflect that `/dev/urandom` is bound via `--dev-bind` (not writable via `config.sandbox.paths`), aligning the spec with the actual implementation.
 - Verify the fix inside an actual bubblewrap execution, not just by modifying `config.yaml`.
 
 ## Capabilities

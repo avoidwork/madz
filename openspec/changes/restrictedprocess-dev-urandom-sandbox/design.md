@@ -16,9 +16,10 @@ See proposal.md - Why. The `restrictedProcess` tool builds bubblewrap arguments 
 
 ## Decisions
 
-**Bind `/dev/urandom` read-only explicitly.** Add `--ro-bind /dev/urandom /dev/urandom` to the argument list in `buildBwrapArgs()`, immediately after the `--dev /dev` mount. This guarantees the device node is present regardless of what `--dev` produces, and read-only is sufficient because `/dev/urandom` is only ever read, never written.
+**Bind `/dev/urandom` explicitly with `--dev-bind`.** Add `--dev-bind /dev/urandom /dev/urandom` to the argument list in `buildBwrapArgs()`, immediately after the `--dev /dev` mount. This guarantees the device node is present regardless of what `--dev` produces.
 
-- **Alternative considered:** Adding `/dev/urandom` to `config.sandbox.paths` (bound writable). Rejected because that path is used by the path-validation layer and binds writable, which is unnecessary for a read-only device and does not address the `--dev` variability.
+- **Why `--dev-bind`, not `--ro-bind`:** A plain `--ro-bind` of a device node fails with "Permission denied" inside the sandbox because the device is not re-created in the sandbox's devtmpfs. `--dev-bind` re-creates the device node, so reads succeed. This was verified empirically inside an actual bubblewrap execution.
+- **Alternative considered:** Adding `/dev/urandom` to `config.sandbox.paths` (bound writable). Rejected because that path is used by the path-validation layer and does not address the `--dev` variability.
 
 ## Risks / Trade-offs
 

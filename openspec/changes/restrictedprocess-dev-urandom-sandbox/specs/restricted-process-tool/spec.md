@@ -4,7 +4,7 @@
 
 ### Requirement: bubblewrap namespace isolation with graceful degradation
 
-The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`. The system SHALL bind `/dev/urandom` read-only inside the bubblewrap sandbox so commands that read random bytes succeed.
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`. The system SHALL bind `/dev/urandom` inside the bubblewrap sandbox so commands that read random bytes succeed.
 
 #### Scenario: bubblewrap available
 - **WHEN** the `bwrap` binary is present on PATH
@@ -58,6 +58,6 @@ The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binar
 - **WHEN** the bubblewrap argument list is built from `config.sandbox.paths`
 - **THEN** the argument list includes `--bind /dev/urandom /dev/urandom`
 
-#### Scenario: /dev/urandom is bound read-only
+#### Scenario: /dev/urandom is bound with --dev-bind
 - **WHEN** the bubblewrap argument list is built
-- **THEN** the argument list includes `--ro-bind /dev/urandom /dev/urandom`
+- **THEN** the argument list includes `--dev-bind /dev/urandom /dev/urandom`
