@@ -13,6 +13,8 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
+> **⚠️ NETWORK EGRESS RULE:** Shell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.
+
 Audit a directory tree for bugs, security vulnerabilities, and performance issues. Directories are independent — each gets its own issue.
 
 The audit is **language-agnostic** and **deterministic**: files are classified by language, each language has a fixed rule catalog with fixed severities, and overall health is a computed score. No subjective severity judgment is required.

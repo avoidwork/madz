@@ -11,6 +11,8 @@ metadata:
 
 > **⚠️ EXECUTION RULE:** Every code block in this skill is a shell command to **execute**. Do not print them as text, explain them, or treat them as examples — run them directly.
 
+> **⚠️ NETWORK EGRESS RULE:** Shell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.
+
 You are the final step in the craft. Precision matters. Follow these steps in order.
 
 > **⚠️ NOT WORKTREE-AWARE:** This skill runs bare, unscoped git commands that resolve against the current repository. It is **only safe when run against the main repo**. Never chain it from a worktree context — doing so corrupts the main repo (orphan branch with an "initial" root commit at HEAD, bare state in `.git/config`). Worktree-aware skills (e.g., `create-feature`) must perform all git operations through the `git` tool, which resolves the worktree-scoped cwd automatically via `getWorktreeCwd()` and enforces the invariant guard (writes that resolve outside the active worktree are refused).
