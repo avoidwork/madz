@@ -62,7 +62,8 @@ The system SHALL expose a config-driven network allowlist for the sandboxed comm
 - **THEN** the tool reports `network: "allowed"` and the command runs normally
 
 ### Requirement: bubblewrap namespace isolation with graceful degradation
-The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only.
+
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`.
 
 #### Scenario: bubblewrap available
 - **WHEN** the `bwrap` binary is present on PATH
@@ -95,6 +96,18 @@ The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binar
 #### Scenario: no sandbox paths configured
 - **WHEN** a command is run under bubblewrap and `config.sandbox.paths` is empty or undefined
 - **THEN** the bubblewrap argument list contains no writable binds and the filesystem remains read-only
+
+#### Scenario: /dev/null is readable inside the sandbox
+- **WHEN** a command reads from `/dev/null` (e.g. `cat /dev/null`) inside the sandbox
+- **THEN** the command succeeds without a permission error
+
+#### Scenario: /dev/null is writable for redirects inside the sandbox
+- **WHEN** a command redirects output to `/dev/null` (e.g. `echo "x" 2>/dev/null`) inside the sandbox
+- **THEN** the command succeeds without a permission error
+
+#### Scenario: /dev/null is bound writable
+- **WHEN** the bubblewrap argument list is built from `config.sandbox.paths`
+- **THEN** the argument list includes `--bind /dev/null /dev/null`
 
 ### Requirement: Working directory resolution from active project cwd
 The system SHALL resolve the `restrictedProcess` tool's working directory from the active project cwd via `getProjectCwd()` from `src/workspace/project.js` when spawning commands, with the resolution order `getProjectCwd() || config.cwd || process.cwd()`.
