@@ -30,14 +30,14 @@ export function isOriginAllowed(origin, allowedOrigins) {
  * is the primary defense against cross-site WebSocket hijacking (CSWSH).
  *
  * @param {Object} opts
- * @param {Object} opts.config - The resolved config (uses `config.web`).
+ * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
  * @param {Object} opts.logger - The structured logger.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
  * @param {Object} [opts.ssh] - ssh2 module (injectable for tests).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
 export function createSshWebServer({ config, logger, pty = ptyModule, ssh = sshModule }) {
-	const web = config?.web ?? {};
+	const web = config?.webRelay ?? {};
 	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
 	const maxSessions = web.maxSessions ?? 5;
 	const idleTimeoutMs = web.idleTimeoutMs ?? 300000;

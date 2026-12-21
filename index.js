@@ -815,8 +815,8 @@ async function main() {
 
 	if (mode === "web") {
 		const { server } = createSshWebServer({ config, logger });
-		server.listen(config.web.port, config.web.host, () => {
-			logger.info(`Web SSH terminal listening on ${config.web.host}:${config.web.port}`);
+		server.listen(config.webRelay.port, config.webRelay.host, () => {
+			logger.info(`Web SSH terminal listening on ${config.webRelay.host}:${config.webRelay.port}`);
 		});
 		return;
 	}

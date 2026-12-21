@@ -43,7 +43,7 @@ describe("web SSH server integration", () => {
 		ptyMock = makePtyMock();
 		const created = createSshWebServer({
 			config: {
-				web: {
+				webRelay: {
 					allowedOrigins: ["http://localhost:3000"],
 					mode: "local",
 					maxSessions: 5,
