@@ -19,9 +19,15 @@ function makePtyMock() {
 		close: () => {
 			shell._closed = true;
 		},
+		resize: (cols, rows) => {
+			shell._resized = { cols, rows };
+		},
 	};
 	return {
-		spawn: () => shell,
+		spawn: (cmd, args) => {
+			shell._spawned = { cmd, args };
+			return shell;
+		},
 		_shell: shell,
 	};
 }
@@ -115,7 +121,7 @@ describe("createSshWebServer", () => {
 
 		const ws = {
 			send: (data) => {
-				ws._sent = (ws._sent || "") + data;
+				ws._sent = data;
 			},
 			on: (event, fn) => {
 				ws._handlers = ws._handlers || {};
@@ -128,12 +134,43 @@ describe("createSshWebServer", () => {
 		wss.emit("connection", ws);
 
 		assert.ok(ptyMock._shell, "PTY shell should be spawned");
+		// The shell must be a login shell so it sources the profile that
+		// launches the Ink TUI.
+		assert.strictEqual(ptyMock._shell._spawned.cmd, "/bin/bash");
+		assert.deepStrictEqual(ptyMock._shell._spawned.args, ["-l"]);
 		// Simulate terminal input flowing to the shell.
 		ws._handlers.message("hello");
 		assert.strictEqual(ptyMock._shell._written, "hello");
-		// Simulate shell output flowing to the browser.
+		// Simulate shell output flowing to the browser as a binary frame.
 		ptyMock._shell._onData("world");
-		assert.strictEqual(ws._sent, "world");
+		assert.ok(Buffer.isBuffer(ws._sent), "output should be sent as a binary frame");
+		assert.strictEqual(ws._sent.toString(), "world");
+	});
+
+	it("handles a resize control message without writing it to the shell", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws);
+		assert.ok(ptyMock._shell);
+
+		ws._handlers.message(JSON.stringify({ type: "resize", cols: 120, rows: 40 }));
+		assert.deepStrictEqual(ptyMock._shell._resized, { cols: 120, rows: 40 });
+		assert.strictEqual(ptyMock._shell._written, undefined, "resize frame must not reach the shell");
 	});
 
 	it("tears down the session on socket close", async () => {
