@@ -20,6 +20,4 @@ export const WebRelaySchema = z.object({
 	allowedOrigins: z.array(z.string()).default(["http://localhost:3000"]),
 	/** Max concurrent terminal sessions. */
 	maxSessions: z.number().int().positive().default(5),
-	/** Idle time in milliseconds after which a session is closed. */
-	idleTimeoutMs: z.number().int().positive().default(300000),
 });
