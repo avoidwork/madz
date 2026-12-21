@@ -2,13 +2,6 @@ import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
 import { createSshWebServer, isOriginAllowed } from "../../../src/web/sshServer.js";
 
-const silentLogger = {
-	info: () => {},
-	warn: () => {},
-	error: () => {},
-	debug: () => {},
-};
-
 function makePtyMock() {
 	const shell = {
 		onData: (fn) => {
@@ -69,7 +62,6 @@ describe("createSshWebServer", () => {
 	it("rejects a WebSocket upgrade with a disallowed origin", async () => {
 		const { server: srv } = createSshWebServer({
 			config: { web: { allowedOrigins: ["http://localhost:3000"] } },
-			logger: silentLogger,
 			pty: ptyMock,
 		});
 		server = srv;
@@ -88,7 +80,6 @@ describe("createSshWebServer", () => {
 	it("opens a local PTY session on an allowed origin and pipes bytes", async () => {
 		const { server: srv, wss } = createSshWebServer({
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
-			logger: silentLogger,
 			pty: ptyMock,
 		});
 		server = srv;
@@ -120,7 +111,6 @@ describe("createSshWebServer", () => {
 	it("tears down the session on socket close", async () => {
 		const { server: srv, wss } = createSshWebServer({
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
-			logger: silentLogger,
 			pty: ptyMock,
 		});
 		server = srv;

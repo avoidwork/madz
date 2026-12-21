@@ -15,7 +15,7 @@ import { createSshWebServer } from "./sshServer.js";
  */
 async function main() {
 	const config = loadConfig();
-	const { server } = createSshWebServer({ config, logger });
+	const { server } = createSshWebServer({ config });
 	server.listen(config.webRelay.port, config.webRelay.host, () => {
 		logger.info(`Web SSH terminal listening on ${config.webRelay.host}:${config.webRelay.port}`);
 	});

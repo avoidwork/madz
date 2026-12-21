@@ -4,7 +4,7 @@
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>madz terminal</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css" />
+	<link rel="stylesheet" href="/vendor/xterm.css" />
 	<style>
 		html, body { margin: 0; height: 100%; background: #000; }
 		#terminal { width: 100%; height: 100%; }
@@ -13,8 +13,8 @@
 <body>
 	<div id="terminal"></div>
 	<script type="module">
-		import { Terminal } from "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.mjs";
-		import { FitAddon } from "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.mjs";
+		import { Terminal } from "/vendor/xterm.mjs";
+		import { FitAddon } from "/vendor/addon-fit.mjs";
 
 		const term = new Terminal({ cursorBlink: true });
 		const fit = new FitAddon();

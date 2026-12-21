@@ -3,13 +3,6 @@ import assert from "node:assert";
 import { WebSocket } from "ws";
 import { createSshWebServer } from "../../../src/web/sshServer.js";
 
-const silentLogger = {
-	info: () => {},
-	warn: () => {},
-	error: () => {},
-	debug: () => {},
-};
-
 function makePtyMock() {
 	const shell = {
 		onData: (fn) => {
@@ -49,7 +42,6 @@ describe("web SSH server integration", () => {
 					idleTimeoutMs: 60000,
 				},
 			},
-			logger: silentLogger,
 			pty: ptyMock,
 		});
 		server = created.server;

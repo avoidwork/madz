@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
+import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -23,41 +23,29 @@ export function isOriginAllowed(origin, allowedOrigins) {
 /**
  * Create the browser-based SSH terminal relay server.
  *
- * Serves the static terminal frontend at `GET /` and a WebSocket relay at
- * `GET /ws`. On connection it opens a local PTY (the container's shell) and
- * pipes bytes bidirectionally. Origin validation on every upgrade is the
- * primary defense against cross-site WebSocket hijacking (CSWSH).
+ * Woodland serves the static terminal frontend (air-gapped: the assets are
+ * bundled locally under `web/`, no CDN). A WebSocket relay at `GET /ws` opens
+ * a local PTY (the container's shell) and pipes bytes bidirectionally. Origin
+ * validation on every upgrade is the primary defense against cross-site
+ * WebSocket hijacking (CSWSH).
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
- * @param {Object} opts.logger - The structured logger.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
-export function createSshWebServer({ config, logger, pty = ptyModule }) {
+export function createSshWebServer({ config, pty = ptyModule }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
 	const maxSessions = web.maxSessions ?? 5;
 	const idleTimeoutMs = web.idleTimeoutMs ?? 300000;
 	let sessionCount = 0;
 
-	const server = createServer(async (req, res) => {
-		if (req.url === "/" || req.url === "/index.html") {
-			try {
-				const html = await readFile(join(WEB_DIR, "index.html"), "utf-8");
-				res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-				res.end(html);
-			} catch (err) {
-				logger.error(`Web frontend not found: ${err.message}`);
-				res.writeHead(500);
-				res.end("terminal frontend not found");
-			}
-			return;
-		}
-		res.writeHead(404);
-		res.end();
-	});
+	// Woodland serves the static frontend from `web/`. It is the web server.
+	const app = woodland({ autoIndex: true });
+	app.files("/", WEB_DIR);
 
+	const server = createServer(app.route);
 	const wss = new WebSocketServer({ noServer: true });
 
 	server.on("upgrade", (req, socket, head) => {
