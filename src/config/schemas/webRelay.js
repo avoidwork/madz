@@ -16,16 +16,6 @@ export const WebRelaySchema = z.object({
 	host: z.string().default("0.0.0.0"),
 	/** Web server port. */
 	port: z.number().int().positive().default(3000),
-	/** Relay mode: "local" (container PTY) or "remote" (outbound ssh2). */
-	mode: z.enum(["local", "remote"]).default("local"),
-	/** Remote SSH connection settings (used only when mode === "remote"). */
-	remote: z
-		.object({
-			host: z.string().default(""),
-			port: z.number().int().positive().default(22),
-			username: z.string().default(""),
-		})
-		.default({}),
 	/** Allowed Origin values for WebSocket upgrades. Primary CSWSH defense. */
 	allowedOrigins: z.array(z.string()).default(["http://localhost:3000"]),
 	/** Max concurrent terminal sessions. */

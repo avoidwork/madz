@@ -153,7 +153,7 @@ The config SHALL include a top-level `appPath` field (string, default `""`) repr
 - **AND** only `config.cwd` changes to reflect the selected project
 
 ### Requirement: Web relay config section
-The system SHALL include a `webRelay` section at the top level of the config schema, with fields for enabled, host, port, mode, remote host/port/username, allowedOrigins, maxSessions, and idleTimeoutMs, and SHALL surface it in `config.yaml`.
+The system SHALL include a `webRelay` section at the top level of the config schema, with fields for enabled, host, port, allowedOrigins, maxSessions, and idleTimeoutMs, and SHALL surface it in `config.yaml`.
 
 #### Scenario: Web relay config validated
 - **WHEN** the config is loaded with a `webRelay` section
@@ -161,4 +161,4 @@ The system SHALL include a `webRelay` section at the top level of the config sch
 
 #### Scenario: Web relay config defaults applied
 - **WHEN** the config is loaded without a `webRelay` section
-- **THEN** the system applies the default `webRelay` values (enabled false, host 0.0.0.0, port 3000, mode local, allowedOrigins http://localhost:3000)
+- **THEN** the system applies the default `webRelay` values (enabled false, host 0.0.0.0, port 3000, allowedOrigins http://localhost:3000)

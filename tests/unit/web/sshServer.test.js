@@ -87,7 +87,7 @@ describe("createSshWebServer", () => {
 
 	it("opens a local PTY session on an allowed origin and pipes bytes", async () => {
 		const { server: srv, wss } = createSshWebServer({
-			config: { web: { allowedOrigins: ["http://localhost:3000"], mode: "local" } },
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			logger: silentLogger,
 			pty: ptyMock,
 		});
@@ -119,7 +119,7 @@ describe("createSshWebServer", () => {
 
 	it("tears down the session on socket close", async () => {
 		const { server: srv, wss } = createSshWebServer({
-			config: { web: { allowedOrigins: ["http://localhost:3000"], mode: "local" } },
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			logger: silentLogger,
 			pty: ptyMock,
 		});

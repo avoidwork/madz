@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
 import * as ptyModule from "node-pty";
-import * as sshModule from "ssh2";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // The static frontend lives at the project root under `web/`.
@@ -25,23 +24,21 @@ export function isOriginAllowed(origin, allowedOrigins) {
  * Create the browser-based SSH terminal relay server.
  *
  * Serves the static terminal frontend at `GET /` and a WebSocket relay at
- * `GET /ws`. On connection it opens a local PTY (default) or an outbound SSH
- * session and pipes bytes bidirectionally. Origin validation on every upgrade
- * is the primary defense against cross-site WebSocket hijacking (CSWSH).
+ * `GET /ws`. On connection it opens a local PTY (the container's shell) and
+ * pipes bytes bidirectionally. Origin validation on every upgrade is the
+ * primary defense against cross-site WebSocket hijacking (CSWSH).
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
  * @param {Object} opts.logger - The structured logger.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
- * @param {Object} [opts.ssh] - ssh2 module (injectable for tests).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
-export function createSshWebServer({ config, logger, pty = ptyModule, ssh = sshModule }) {
+export function createSshWebServer({ config, logger, pty = ptyModule }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
 	const maxSessions = web.maxSessions ?? 5;
 	const idleTimeoutMs = web.idleTimeoutMs ?? 300000;
-	const mode = web.mode ?? "local";
 	let sessionCount = 0;
 
 	const server = createServer(async (req, res) => {
@@ -110,56 +107,23 @@ export function createSshWebServer({ config, logger, pty = ptyModule, ssh = sshM
 			}, idleTimeoutMs);
 		};
 
-		const openSession = () => {
-			if (mode === "remote") {
-				const remote = web.remote ?? {};
-				const client = new ssh.Client();
-				client
-					.on("ready", () => {
-						client.shell({ term: "xterm-256color" }, (err, stream) => {
-							if (err) {
-								logger.error(`Web SSH shell failed: ${err.message}`);
-								ws.close();
-								return;
-							}
-							session = stream;
-							stream.on("data", (data) => ws.send(data));
-							stream.on("close", () => ws.close());
-							ws.on("message", (data) => stream.write(data));
-							ws.on("close", () => stream.end());
-							resetIdle();
-						});
-					})
-					.on("error", (err) => {
-						logger.error(`Web SSH connect failed: ${err.message}`);
-						ws.close();
-					})
-					.connect({
-						host: remote.host,
-						port: remote.port ?? 22,
-						username: remote.username,
-						password: process.env.WEB_SSH_PASSWORD,
-						privateKey: process.env.WEB_SSH_PRIVATE_KEY,
-					});
-				return;
-			}
-			// Local PTY mode (default).
-			const shell = pty.spawn("/bin/bash", [], {
-				name: "xterm-256color",
-				cols: 80,
-				rows: 24,
-			});
-			session = shell;
-			shell.onData((data) => ws.send(data));
-			shell.onExit(() => ws.close());
-			ws.on("message", (data) => shell.write(data));
-			ws.on("close", () => shell.kill());
-			resetIdle();
-		};
-
 		ws.on("message", resetIdle);
 		ws.on("close", teardown);
-		openSession();
+
+		// Open the container's shell as a local PTY and pipe bytes both ways.
+		// The shell's message/close handlers are registered last so they take
+		// precedence over the idle/teardown handlers.
+		const shell = pty.spawn("/bin/bash", [], {
+			name: "xterm-256color",
+			cols: 80,
+			rows: 24,
+		});
+		session = shell;
+		shell.onData((data) => ws.send(data));
+		shell.onExit(() => ws.close());
+		ws.on("message", (data) => shell.write(data));
+		ws.on("close", () => shell.kill());
+		resetIdle();
 	});
 
 	/**

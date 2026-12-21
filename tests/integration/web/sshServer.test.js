@@ -45,7 +45,6 @@ describe("web SSH server integration", () => {
 			config: {
 				webRelay: {
 					allowedOrigins: ["http://localhost:3000"],
-					mode: "local",
 					maxSessions: 5,
 					idleTimeoutMs: 60000,
 				},
