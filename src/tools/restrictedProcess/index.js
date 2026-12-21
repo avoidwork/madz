@@ -178,6 +178,12 @@ export function buildBwrapArgs(command, network) {
 		"/home/madz",
 	];
 	const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
+	// The application root (config.appPath) is the main repo checkout. A git
+	// worktree's gitdir lives at <appPath>/.git/worktrees/<id>, outside the
+	// worktree cwd. Bind the app root so git can resolve a worktree's repository
+	// metadata, and bind the resolved cwd so the command's working files remain
+	// accessible (the worktree is a sibling of the app root, not a subdirectory).
+	const appRoot = config.appPath || cwd;
 
 	if (network) {
 		// The network namespace is not unshared in this configuration, so
@@ -193,7 +199,10 @@ export function buildBwrapArgs(command, network) {
 		args.push("--symlink", "usr/lib64", "/lib64");
 	}
 
-	args.push("--bind", cwd, cwd);
+	args.push("--bind", appRoot, appRoot);
+	if (cwd !== appRoot) {
+		args.push("--bind", cwd, cwd);
+	}
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
 	// The command is passed as a separate argv element to the inner `sh -c`,

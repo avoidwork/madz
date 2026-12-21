@@ -63,7 +63,7 @@ The system SHALL expose a config-driven network allowlist for the sandboxed comm
 
 ### Requirement: bubblewrap namespace isolation with graceful degradation
 
-The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`. The system SHALL bind `/dev/urandom` inside the bubblewrap sandbox so commands that read random bytes succeed. The system SHALL pass the command to the inner shell as a separate argv element rather than embedding it in a shell string, so that newlines in multi-line commands are preserved. The system SHALL pass the seccomp filter to bubblewrap as a file descriptor via the spawn stdio rather than a shell redirection.
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`. The system SHALL bind `/dev/urandom` inside the bubblewrap sandbox so commands that read random bytes succeed. The system SHALL pass the command to the inner shell as a separate argv element rather than embedding it in a shell string, so that newlines in multi-line commands are preserved. The system SHALL pass the seccomp filter to bubblewrap as a file descriptor via the spawn stdio rather than a shell redirection. The system SHALL bind the application root (`config.appPath`) inside the bubblewrap sandbox so that git commands can resolve a worktree's git directory, and SHALL bind the resolved command cwd so the command's working files remain accessible, and SHALL set the working directory (`--chdir`) to the resolved command cwd.
 
 #### Scenario: bubblewrap available
 - **WHEN** the `bwrap` binary is present on PATH
@@ -128,6 +128,18 @@ The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binar
 #### Scenario: seccomp filter passed via stdio
 - **WHEN** the bubblewrap argument list is built
 - **THEN** the seccomp filter is passed to bubblewrap as a file descriptor via the spawn stdio, not a shell redirection
+
+#### Scenario: application root bound for worktree git resolution
+- **WHEN** a command is run under bubblewrap and the resolved cwd is a git worktree
+- **THEN** the bubblewrap argument list binds `config.appPath` so git can resolve the worktree's git directory
+
+#### Scenario: resolved cwd bound for working files
+- **WHEN** the bubblewrap argument list is built
+- **THEN** the argument list binds the resolved command cwd so the command's working files remain accessible
+
+#### Scenario: working directory set to resolved cwd
+- **WHEN** the bubblewrap argument list is built
+- **THEN** the argument list sets `--chdir` to the resolved command cwd
 
 ### Requirement: Working directory resolution from active project cwd
 The system SHALL resolve the `restrictedProcess` tool's working directory when spawning commands, preferring the worktree-scoped cwd when set, with the resolution order `getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd()`.
