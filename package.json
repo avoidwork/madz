@@ -134,7 +134,7 @@
     "puppeteer": "^26.0.0",
     "puppeteer-core": "^26.0.0",
     "sharp": "^0.35.6",
-    "supports-hyperlinks": "^5.0.0",
+    "supports-hyperlinks": "^5.1.0",
     "tar": "^8.1.10",
     "tiny-lru": "^13.1.1",
     "unzipper": "^0.12.5",
