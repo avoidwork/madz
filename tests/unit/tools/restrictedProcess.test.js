@@ -200,6 +200,36 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		setWorktreeCwd("");
 	});
 
+	it("binds the application root so git can resolve a worktree gitdir", () => {
+		setProjectCwd(PROJECT_ROOT);
+		setWorktreeCwd("/tmp");
+		const args = buildBwrapArgs("echo hi", false);
+		// The app root (main repo) is bound so a worktree's gitdir at
+		// <appPath>/.git/worktrees/<id> is visible inside the sandbox.
+		assert.ok(args.includes("--bind"));
+		assert.ok(args.includes(PROJECT_ROOT));
+		setWorktreeCwd("");
+	});
+
+	it("binds the resolved cwd for working files when it differs from the app root", () => {
+		setProjectCwd(PROJECT_ROOT);
+		setWorktreeCwd("/tmp");
+		const args = buildBwrapArgs("echo hi", false);
+		// The worktree cwd is a sibling of the app root, so it is bound too.
+		assert.ok(args.includes("--bind"));
+		assert.ok(args.includes("/tmp"));
+		setWorktreeCwd("");
+	});
+
+	it("binds the app root once when the cwd equals the app root", () => {
+		setProjectCwd(PROJECT_ROOT);
+		setWorktreeCwd("");
+		const args = buildBwrapArgs("echo hi", false);
+		// When no worktree is active, the cwd is the app root; bind it once.
+		const bindCount = args.filter((a) => a === "--bind").length;
+		assert.strictEqual(bindCount, 1);
+	});
+
 	/**it("binds each configured sandbox.paths entry writable", () => {
 		const args = buildBwrapArgs("echo hi", false);
 		const paths = loadConfig().sandbox.paths;

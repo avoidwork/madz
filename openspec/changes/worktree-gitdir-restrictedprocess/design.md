@@ -17,16 +17,17 @@ See proposal.md - Why. The `restrictedProcess` tool builds a bwrap sandbox in `b
 
 ## Decisions
 
-**Decision: Bind `config.appPath` (the main repo root) instead of the resolved cwd for the `--bind` source.**
+**Decision: Bind `config.appPath` (the main repo root) in addition to the resolved cwd.**
 
-The worktree's gitdir is `<config.appPath>/.git/worktrees/<id>`. Binding `config.appPath` makes the entire main repo (including `.git`) visible inside the sandbox, so git can resolve the worktree's repository metadata. This is the minimal bind that satisfies git's needs.
+The worktree's gitdir is `<config.appPath>/.git/worktrees/<id>`. Binding `config.appPath` makes the main repo (including `.git`) visible inside the sandbox, so git can resolve the worktree's repository metadata. The resolved cwd (the worktree) is also bound so the command's working files remain accessible — the worktree is a sibling of the app root, not a subdirectory, so binding the app root alone does not expose the worktree.
 
 - **Alternative considered:** Bind only the gitdir (`<appPath>/.git/worktrees/<id>`). Rejected because git also needs the common git dir (`<appPath>/.git`) for shared objects/refs, and the worktree's `.git` file references the gitdir path — binding just the gitdir is fragile and incomplete.
 - **Alternative considered:** Derive the gitdir dynamically via `git rev-parse --git-dir`. Rejected because that requires running git before the sandbox exists, and the app root bind is simpler and covers the common-dir case.
+- **Alternative considered:** Bind only the app root and drop the worktree bind. Rejected because the worktree is a sibling of the app root, so its files would not be visible to the command.
 
 **Decision: Keep `--chdir` set to the resolved cwd.**
 
-The command must run from the worktree (or project cwd), not from the app root. The `--bind` source and the `--chdir` target are now distinct: bind the app root, chdir to the resolved cwd.
+The command must run from the worktree (or project cwd), not from the app root. The `--bind` sources and the `--chdir` target are now distinct: bind the app root and the resolved cwd, chdir to the resolved cwd.
 
 ## Risks / Trade-offs
 
