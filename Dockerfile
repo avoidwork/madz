@@ -63,6 +63,12 @@ WORKDIR /app
 RUN chown -R madz:node /app /home/madz && \
     chmod -R g+rwX /app /home/madz
 
+# Explicitly create and own the relay's log directory so the madz user can
+# write logs when the web relay runs as madz (not root).
+RUN mkdir -p /home/madz/.local/share/madz/logs && \
+    chown -R madz:node /home/madz/.local/share/madz/logs && \
+    chmod -R g+rwX /home/madz/.local/share/madz/logs
+
 # Symlink /large_tool_results to /tmp so large tool outputs stay off the writable layer
 RUN ln -s /tmp /large_tool_results
 
