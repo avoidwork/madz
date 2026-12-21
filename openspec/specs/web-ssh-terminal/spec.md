@@ -46,16 +46,20 @@ The system SHALL cap the number of concurrent terminal sessions, and SHALL rejec
 - **WHEN** the number of active sessions equals the configured maximum
 - **THEN** the server rejects additional session requests
 
-### Requirement: Idle session timeout
-The system SHALL close terminal sessions that have been idle for longer than the configured idle timeout.
-
-#### Scenario: Idle session closed
-- **WHEN** a session has no activity for longer than the configured idle timeout
-- **THEN** the server closes the session and tears down the PTY connection
-
 ### Requirement: No secrets in the web layer
 The system SHALL NOT expose configuration, environment variables, or credentials over any web endpoint.
 
 #### Scenario: Credentials not exposed
 - **WHEN** a client queries any web endpoint
 - **THEN** the response contains no configuration, environment, or credential data
+
+### Requirement: Client auto-reconnect
+The browser client SHALL re-establish the WebSocket connection with a small backoff when the connection closes, instead of terminating the session.
+
+#### Scenario: Transient close triggers reconnect
+- **WHEN** the WebSocket connection closes unexpectedly
+- **THEN** the client re-establishes the WebSocket connection with a small backoff
+
+#### Scenario: Reconnect backoff is bounded
+- **WHEN** the client repeatedly fails to reconnect
+- **THEN** the client backs off with a capped delay rather than hammering the server
