@@ -109,15 +109,39 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 		// Open the container's shell as a local PTY and pipe bytes both ways.
 		// The shell's message/close handlers are registered last so they take
 		// precedence over the idle/teardown handlers.
-		const shell = pty.spawn("/bin/bash", [], {
+		//
+		// Spawn a login shell (`-l`) so it sources /etc/profile.d/madz-app.sh,
+		// which launches the Ink TUI. A bare `/bin/bash` is not a login shell
+		// and would give a plain prompt without the app.
+		const shell = pty.spawn("/bin/bash", ["-l"], {
 			name: "xterm-256color",
 			cols: 80,
 			rows: 24,
 		});
 		session = shell;
-		shell.onData((data) => ws.send(data));
+		// Send shell output as a binary frame. The browser client sets
+		// `binaryType = "arraybuffer"` and decodes with `new Uint8Array(...)`,
+		// which yields an empty buffer for a text frame — so text frames would
+		// render nothing.
+		shell.onData((data) => ws.send(Buffer.from(data)));
 		shell.onExit(() => ws.close());
-		ws.on("message", (data) => shell.write(data));
+		ws.on("message", (data) => {
+			// The client sends a JSON resize control message; everything else is
+			// raw terminal input. Distinguish them so control frames are not
+			// written to the shell as literal text.
+			if (typeof data === "string" && data.startsWith("{")) {
+				try {
+					const msg = JSON.parse(data);
+					if (msg.type === "resize" && typeof shell.resize === "function") {
+						shell.resize(msg.cols, msg.rows);
+						return;
+					}
+				} catch {
+					// Not JSON — fall through and treat as raw input.
+				}
+			}
+			shell.write(data);
+		});
 		ws.on("close", () => shell.kill());
 		resetIdle();
 	});
