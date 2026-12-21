@@ -91,6 +91,7 @@ COPY --from=builder --chown=madz:node /app/package*.json ./
 COPY --chown=madz:node LICENSE index.js config.yaml ./
 COPY --chown=madz:node src/ ./src/
 COPY --chown=madz:node prompts/ ./prompts/
+COPY --chown=madz:node web/ ./web/
 COPY --chown=madz:node .skills/ ./.skills/
 # release-madz and audit-sys-prompt are part of the code repo, not the release image — remove them after copy
 RUN rm -rf ./.skills/release-madz/ ./.skills/audit-sys-prompt/
