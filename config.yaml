@@ -334,6 +334,19 @@ tui:
     tokens: true
     version: true
   toolCallCollapsed: true
+web:
+  enabled: false
+  host: 0.0.0.0
+  port: 3000
+  mode: local
+  remote:
+    host: ""
+    port: 22
+    username: ""
+  allowedOrigins:
+    - http://localhost:3000
+  maxSessions: 5
+  idleTimeoutMs: 300000
 vector:
   ftsTokenize: "porter unicode61"
   fulltext: true

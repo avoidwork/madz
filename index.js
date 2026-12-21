@@ -19,6 +19,7 @@ import {
 import { getEffectiveMessages } from "./src/agent/effectiveMessages.js";
 import { resumeSession } from "./src/session/resume.js";
 import { logger, flush as flushLogger } from "./src/shared/logger.js";
+import { createSshWebServer } from "./src/web/sshServer.js";
 import { consumeStream } from "./src/stream/consume.js";
 import {
 	createSegmentLoopDetector,
@@ -808,9 +809,17 @@ async function main() {
 
 	await bootstrap();
 
-	const mode = args.mode === "interactive" ? "interactive" : "chat";
+	const mode = args.mode === "interactive" ? "interactive" : args.mode === "web" ? "web" : "chat";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
+
+	if (mode === "web") {
+		const { server } = createSshWebServer({ config, logger });
+		server.listen(config.web.port, config.web.host, () => {
+			logger.info(`Web SSH terminal listening on ${config.web.host}:${config.web.port}`);
+		});
+		return;
+	}
 
 	if (mode === "chat") {
 		let exitCode = 0;

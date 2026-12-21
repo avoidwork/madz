@@ -13,6 +13,7 @@ export { MemorySchema, MemoryGcSchema } from "./memory.js";
 export { TelemetrySchema, TelemetryExporterSchema } from "./telemetry.js";
 export { SchedulesSchema, ScheduleEntrySchema } from "./schedules.js";
 export { TuiSchema } from "./tui.js";
+export { WebSchema } from "./web.js";
 export { AgentSchema } from "./agent.js";
 export { PersistenceSchema } from "./persistence.js";
 export { SubAgentsTemperatureSchema } from "./subAgentsTemperature.js";

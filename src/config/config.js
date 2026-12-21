@@ -14,6 +14,7 @@ import { MemorySchema } from "./schemas/memory.js";
 import { TelemetrySchema } from "./schemas/telemetry.js";
 import { SchedulesSchema } from "./schemas/schedules.js";
 import { TuiSchema } from "./schemas/tui.js";
+import { WebSchema } from "./schemas/web.js";
 import { AgentSchema } from "./schemas/agent.js";
 import { PersistenceSchema } from "./schemas/persistence.js";
 import { SkillAgentMapSchema } from "./schemas/skillAgentMap.js";
@@ -86,6 +87,7 @@ export const ConfigSchema = z.object({
 	}),
 	schedules: SchedulesSchema.default({}),
 	tui: TuiSchema.default({}),
+	web: WebSchema.default({}),
 	agent: AgentSchema.default({}),
 	persistence: PersistenceSchema.default({}),
 	skillAgentMap: SkillAgentMapSchema,

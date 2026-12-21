@@ -26,5 +26,10 @@ chmod -R u+rwX /app/memory/checkpoints /app/memory/vectorSearch
 # Start the cron daemon so scheduled jobs execute
 cron -f &
 
+# Start the web SSH terminal server when MADZ_MODE=web
+if [ "$MADZ_MODE" = "web" ]; then
+  cd /app && exec node --expose-gc index.js --mode web
+fi
+
 # Run the CMD (e.g. sleep infinity)
 exec "$@"
