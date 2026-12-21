@@ -49,6 +49,14 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 	const wss = new WebSocketServer({ noServer: true });
 
 	server.on("upgrade", (req, socket, head) => {
+		// Only the /ws route is upgradeable. Any other path (/, /vendor/*, etc.)
+		// is a plain HTTP request and must not be hijacked into a WebSocket.
+		const pathname = req.url?.split("?")[0] ?? "";
+		if (pathname !== "/ws") {
+			socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+			socket.destroy();
+			return;
+		}
 		const origin = req.headers.origin;
 		if (!isOriginAllowed(origin, allowedOrigins)) {
 			socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");

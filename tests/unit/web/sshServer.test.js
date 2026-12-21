@@ -59,6 +59,29 @@ describe("createSshWebServer", () => {
 		assert.strictEqual(typeof createSshWebServer, "function");
 	});
 
+	it("rejects a WebSocket upgrade on a non-/ws path", async () => {
+		const { server: srv } = createSshWebServer({
+			config: { web: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const status = await new Promise((resolve) => {
+			const socket = {
+				write: (data) => resolve(data),
+				destroy: () => {},
+			};
+			srv.emit(
+				"upgrade",
+				{ url: "/", headers: { origin: "http://localhost:3000" } },
+				socket,
+				Buffer.alloc(0),
+			);
+		});
+		assert.match(status, /404/);
+	});
+
 	it("rejects a WebSocket upgrade with a disallowed origin", async () => {
 		const { server: srv } = createSshWebServer({
 			config: { web: { allowedOrigins: ["http://localhost:3000"] } },
@@ -72,7 +95,12 @@ describe("createSshWebServer", () => {
 				write: (data) => resolve(data),
 				destroy: () => {},
 			};
-			srv.emit("upgrade", { headers: { origin: "http://evil.com" } }, socket, Buffer.alloc(0));
+			srv.emit(
+				"upgrade",
+				{ url: "/ws", headers: { origin: "http://evil.com" } },
+				socket,
+				Buffer.alloc(0),
+			);
 		});
 		assert.match(status, /403/);
 	});
