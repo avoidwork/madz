@@ -11,7 +11,7 @@ import { createSshWebServer } from "./sshServer.js";
  * It does NOT bootstrap the agent engine — no LLM provider, orchestrator,
  * skills, memory, scheduler, or checkpointer.
  *
- * Run with: node --expose-gc src/web/relay.js
+ * Run with: node src/web/relay.js
  */
 async function main() {
 	const config = loadConfig();
