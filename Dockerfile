@@ -98,6 +98,5 @@ RUN mkdir -p ./projects && chown madz:node ./projects
 COPY --chown=madz:node docker-entrypoint.sh /docker-entrypoint.sh
 
 RUN chmod +x /docker-entrypoint.sh
-EXPOSE 3000
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["sleep", "infinity"]
