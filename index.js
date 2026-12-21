@@ -807,19 +807,25 @@ async function main() {
 		process.exit(code);
 	}
 
-	await bootstrap();
-
 	const mode = args.mode === "interactive" ? "interactive" : args.mode === "web" ? "web" : "chat";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
 
+	// The web SSH terminal relay is a standalone SSH tunnel/session relay. It is
+	// completely disconnected from the core agent engine — it only needs the
+	// resolved config (port/host/allowedOrigins) and the logger. Do NOT run the
+	// full bootstrap() here: that boots the LLM provider, orchestrator, skills,
+	// memory, scheduler, and checkpointer, none of which the relay uses.
 	if (mode === "web") {
+		config = loadConfig();
 		const { server } = createSshWebServer({ config, logger });
 		server.listen(config.webRelay.port, config.webRelay.host, () => {
 			logger.info(`Web SSH terminal listening on ${config.webRelay.host}:${config.webRelay.port}`);
 		});
 		return;
 	}
+
+	await bootstrap();
 
 	if (mode === "chat") {
 		let exitCode = 0;
