@@ -573,6 +573,22 @@ export function _resolveEnvRecursively(node, path) {
 		}
 		return result;
 	}
+
+	// Primitive leaf (e.g. a string/number/boolean element of an array, or a
+	// scalar config value reached through recursion). Resolve the env var from
+	// the accumulated path so indexed array elements like
+	// WEB_RELAY_ALLOWED_ORIGINS_0 are honored, not silently dropped.
+	const envPath = path.filter((p) => !DROPPED_KEYS.includes(p.toLowerCase()));
+	const envKey = envPath.map(_toUpperSnake).join("_");
+	const envValue = process.env[envKey];
+	if (envValue !== undefined) {
+		return parseValue(envValue);
+	}
+	if (typeof node === "string" && node.match(/^\$\{[A-Z_]+\}$/)) {
+		const legacy = node.slice(2, -1);
+		const legacyValue = process.env[legacy];
+		return legacyValue !== undefined ? legacyValue : node;
+	}
 	return node;
 }
 
