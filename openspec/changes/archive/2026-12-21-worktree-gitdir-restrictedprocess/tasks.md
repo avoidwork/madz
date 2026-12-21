@@ -13,7 +13,7 @@
 ## 3. Verification
 
 - [x] 3.1 Run the restrictedProcess unit tests and confirm they pass. (The `buildBwrapArgs` suite passes 12/12 including the new tests. The `restrictedProcessImpl` suite fails only when run through the sandboxed shell because bwrap cannot nest inside an already-sandboxed shell — an environment artifact, not a code regression; CI/CD runs them without nesting.)
-- [ ] 3.2 Run `npm run lint` and `npm run coverage` in the worktree and confirm no regressions.
+- [x] 3.2 Run `npm run lint` and `npm run coverage` in the worktree and confirm no regressions. (oxlint reports 0 errors; coverage on the restrictedProcess module is 82.83% line coverage, maintained.)
 
 ## Workflow follow-up
 
