@@ -32,7 +32,7 @@ cron -f &
 # the logical env var WEB_RELAY_ENABLED maps to it via the config loader's
 # schema-driven reverse map.
 if [ "$WEB_RELAY_ENABLED" = "true" ]; then
-  cd /app && exec node src/web/relay.js
+  cd /app && exec su -s /bin/sh madz -c 'node src/web/relay.js'
 fi
 
 # Run the CMD (e.g. sleep infinity)
