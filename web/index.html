@@ -28,18 +28,32 @@
 			resizeTimer = setTimeout(() => fit.fit(), 100);
 		});
 
-		const ws = new WebSocket(`ws://${location.host}/ws`);
-		ws.binaryType = "arraybuffer";
-		ws.onopen = () => term.focus();
-		ws.onmessage = (event) => term.write(new Uint8Array(event.data));
-		ws.onclose = () => term.write("\r\n\x1b[31m[disconnected]\x1b[0m\r\n");
+		let ws = null;
+		let reconnectDelay = 1000;
+		const maxReconnectDelay = 10000;
+
+		const connect = () => {
+			ws = new WebSocket(`ws://${location.host}/ws`);
+			ws.binaryType = "arraybuffer";
+			ws.onopen = () => {
+				reconnectDelay = 1000;
+				term.focus();
+			};
+			ws.onmessage = (event) => term.write(new Uint8Array(event.data));
+			ws.onclose = () => {
+				setTimeout(connect, reconnectDelay);
+				reconnectDelay = Math.min(reconnectDelay * 2, maxReconnectDelay);
+			};
+		};
+		connect();
+
 		term.onData((data) => {
-			if (ws.readyState === WebSocket.OPEN) {
+			if (ws && ws.readyState === WebSocket.OPEN) {
 				ws.send(data);
 			}
 		});
 		term.onResize(({ cols, rows }) => {
-			if (ws.readyState === WebSocket.OPEN) {
+			if (ws && ws.readyState === WebSocket.OPEN) {
 				ws.send(JSON.stringify({ type: "resize", cols, rows }));
 			}
 		});

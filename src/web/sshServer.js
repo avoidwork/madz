@@ -38,7 +38,6 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
 	const maxSessions = web.maxSessions ?? 5;
-	const idleTimeoutMs = web.idleTimeoutMs ?? 300000;
 	let sessionCount = 0;
 
 	// Woodland serves the static frontend from `web/`. It is the web server.
@@ -76,13 +75,8 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 	wss.on("connection", (ws) => {
 		sessionCount += 1;
 		let session = null;
-		let idleTimer = null;
 
 		const teardown = () => {
-			if (idleTimer) {
-				clearTimeout(idleTimer);
-				idleTimer = null;
-			}
 			if (session) {
 				try {
 					session.close();
@@ -94,16 +88,6 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 			sessionCount = Math.max(0, sessionCount - 1);
 		};
 
-		const resetIdle = () => {
-			if (idleTimer) {
-				clearTimeout(idleTimer);
-			}
-			idleTimer = setTimeout(() => {
-				ws.close();
-			}, idleTimeoutMs);
-		};
-
-		ws.on("message", resetIdle);
 		ws.on("close", teardown);
 
 		// Open the container's shell as a local PTY and pipe bytes both ways.
@@ -143,7 +127,6 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 			shell.write(data);
 		});
 		ws.on("close", () => shell.kill());
-		resetIdle();
 	});
 
 	/**

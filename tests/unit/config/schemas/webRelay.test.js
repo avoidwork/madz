@@ -32,9 +32,4 @@ describe("WebRelaySchema", () => {
 		const result = WebRelaySchema.parse({});
 		assert.strictEqual(result.maxSessions, 5);
 	});
-
-	it("defaults idleTimeoutMs to 300000", () => {
-		const result = WebRelaySchema.parse({});
-		assert.strictEqual(result.idleTimeoutMs, 300000);
-	});
 });
