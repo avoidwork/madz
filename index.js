@@ -806,11 +806,11 @@ async function main() {
 		process.exit(code);
 	}
 
+	await bootstrap();
+
 	const mode = args.mode === "interactive" ? "interactive" : "chat";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
-
-	await bootstrap();
 
 	if (mode === "chat") {
 		let exitCode = 0;
