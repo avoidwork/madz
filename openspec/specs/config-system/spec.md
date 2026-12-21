@@ -151,3 +151,14 @@ The config SHALL include a top-level `appPath` field (string, default `""`) repr
 - **WHEN** the user switches projects after bootstrap
 - **THEN** `config.appPath` retains its bootstrap-time value
 - **AND** only `config.cwd` changes to reflect the selected project
+
+### Requirement: Web relay config section
+The system SHALL include a `webRelay` section at the top level of the config schema, with fields for enabled, host, port, allowedOrigins, maxSessions, and idleTimeoutMs, and SHALL surface it in `config.yaml`.
+
+#### Scenario: Web relay config validated
+- **WHEN** the config is loaded with a `webRelay` section
+- **THEN** the system validates it against the `webRelay` Zod schema and applies the configured defaults
+
+#### Scenario: Web relay config defaults applied
+- **WHEN** the config is loaded without a `webRelay` section
+- **THEN** the system applies the default `webRelay` values (enabled false, host 0.0.0.0, port 3000, allowedOrigins http://localhost:3000)

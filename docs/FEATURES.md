@@ -390,3 +390,11 @@ Semantic code search using local vector embeddings and SQLite-based KNN retrieva
 Recurring job definitions in `config.yaml`. Scheduling is delegated to the system crontab — there is no in-process clock tick loop. Each invocation inherits the current session's memory context and sandbox permissions.
 
 On first onboarding completion, `madz` automatically installs a `reflection-daily` cron job (`30 23 * * *`) into the system crontab. Job definitions are persisted as JSON in `memory/schedules/` and managed under the `madz-schedules` block.
+
+### Web SSH Terminal Relay
+
+The browser-based SSH terminal relay is a standalone service (`src/web/relay.js`) that serves a terminal frontend and relays bytes between a browser terminal (xterm.js) and the container's shell, so the user can drive the container's shell / Ink TUI from a browser. It is completely disconnected from the core agent engine — it does not bootstrap the LLM provider, orchestrator, skills, memory, scheduler, or checkpointer.
+
+The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves the static assets, and the xterm.js assets are bundled locally under `web/vendor/` with no CDN dependency. The WebSocket relay is attached to the underlying http server's `upgrade` event, restricted to the `/ws` route only, with Origin validation as the primary defense against cross-site WebSocket hijacking (CSWSH).
+
+The relay is opt-in via the `WEB_RELAY_ENABLED=true` env var, which maps to `config.webRelay.enabled` through the config loader's schema-driven reverse map. The user specifies the exposed port and does port mapping by config — the Dockerfile does not hardcode EXPOSE.

@@ -26,5 +26,14 @@ chmod -R u+rwX /app/memory/checkpoints /app/memory/vectorSearch
 # Start the cron daemon so scheduled jobs execute
 cron -f &
 
+# Start the web SSH terminal relay when the user opts in via WEB_RELAY_ENABLED=true.
+# The relay is a standalone service (src/web/relay.js), completely disconnected
+# from the core agent engine. It is gated by config.yaml (webRelay.enabled) and
+# the logical env var WEB_RELAY_ENABLED maps to it via the config loader's
+# schema-driven reverse map.
+if [ "$WEB_RELAY_ENABLED" = "true" ]; then
+  cd /app && exec node src/web/relay.js
+fi
+
 # Run the CMD (e.g. sleep infinity)
 exec "$@"

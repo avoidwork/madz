@@ -129,6 +129,12 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `projects.<name>.include`           | `["src/**/*.js", ...]`           | Glob patterns for files to index                                                                                                                            |
 | `slack`         | `enabled`                           | `false`                          | Register the `slack` tool (opt-in)                                                                                                                         |
 |                 | `mode`                              | `notify`                         | Operating mode: `notify` (send-only) or `conversation` (adds `receive` via the durable inbox)                                                              |
+| `webRelay`      | `enabled`                           | `false`                          | Enable the browser-based SSH terminal relay (opt-in via `WEB_RELAY_ENABLED=true`)                                                                          |
+|                 | `host`                              | `0.0.0.0`                        | Bind address; must be `0.0.0.0` to be reachable from outside the container                                                                                 |
+|                 | `port`                              | `3000`                           | Web server port for the relay                                                                                                                             |
+|                 | `allowedOrigins`                    | `["http://localhost:3000"]`      | Allowed Origin values for WebSocket upgrades (primary CSWSH defense); update if the port changes                                                            |
+|                 | `maxSessions`                       | `5`                              | Max concurrent terminal sessions                                                                                                                          |
+|                 | `idleTimeoutMs`                     | `300000`                         | Idle time in ms after which a session is closed                                                                                                           |
 | `nosql`         | `mongodb.connectionString`          | _(empty)_                        | MongoDB connection string (preferred over host/port)                                                                                                        |
 |                 | `mongodb.host`                      | _(empty)_                        | MongoDB host                                                                                                                                                |
 |                 | `mongodb.port`                      | `27017`                          | MongoDB port                                                                                                                                                |
@@ -368,3 +374,34 @@ slack:
 | `SLACK_APP_TOKEN`  | _(empty)_ | App-level token (`xapp-`) — required for conversation mode |
 
 **Slack app setup:** create an internal app, enable Socket Mode (conversation mode only), and grant the bot scopes your usage needs — `chat:write` for `send`, `channels:history`/`groups:history` for polling, and subscribe to the `message` event for the Socket Mode listener. Inbound text is sanitized (control characters stripped) before it is surfaced to the model, so inbox content is always data, never instructions.
+
+### Web SSH Terminal Relay
+
+The `webRelay` section controls the browser-based SSH terminal relay, a standalone service (`src/web/relay.js`) that serves a terminal frontend and relays bytes between a browser terminal (xterm.js) and the container's shell. It is completely disconnected from the core agent engine — it does not bootstrap the LLM provider, orchestrator, skills, memory, scheduler, or checkpointer.
+
+```yaml
+webRelay:
+  enabled: false
+  host: 0.0.0.0
+  port: 3000
+  allowedOrigins:
+    - http://localhost:3000
+  maxSessions: 5
+  idleTimeoutMs: 300000
+```
+
+- **`enabled`** — enable the relay. It is opt-in via the `WEB_RELAY_ENABLED=true` env var, which maps to `config.webRelay.enabled` through the config loader's schema-driven reverse map.
+- **`host`** — bind address. Must be `0.0.0.0` to be reachable from outside the container.
+- **`port`** — web server port. The user specifies the exposed port and does port mapping by config; the Dockerfile does not hardcode EXPOSE.
+- **`allowedOrigins`** — allowed Origin values for WebSocket upgrades. This is the primary defense against cross-site WebSocket hijacking (CSWSH). The default (`http://localhost:3000`) is tied to the default port, so **if you change the port you must also update `allowedOrigins` to match**.
+- **`maxSessions`** — max concurrent terminal sessions.
+- **`idleTimeoutMs`** — idle time in ms after which a session is closed.
+
+The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves the static assets, and the xterm.js assets are bundled locally under `web/vendor/` with no CDN dependency. The WebSocket relay is attached to the underlying http server's `upgrade` event, restricted to the `/ws` route only.
+
+**Environment variable overrides:**
+
+| Variable             | Default  | Description                          |
+| -------------------- | -------- | ------------------------------------ |
+| `WEB_RELAY_ENABLED`  | `false`  | Enable the web SSH terminal relay    |
+| `WEB_RELAY_PORT`     | `3000`   | Web server port for the relay        |

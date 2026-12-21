@@ -235,6 +235,28 @@ The active provider is selected by the `enabled` flag, not by config position or
 | `TUI_STATUS_BAR_VERSION`  | `true`  | Show the version in the status bar                                |
 | `TUI_STATUS_BAR_PROJECT`  | `true`  | Show the active project in the status bar                         |
 
+### Web Relay
+
+The browser-based SSH terminal relay is a standalone service (`src/web/relay.js`) served from the container. It is opt-in: set `WEB_RELAY_ENABLED=true` to start it, and map the relay port (default `3000`) to a host port. The user specifies the exposed port and does port mapping by config — the Dockerfile does not hardcode EXPOSE.
+
+| Variable            | Default  | Description                          |
+| ------------------- | -------- | ------------------------------------ |
+| `WEB_RELAY_ENABLED` | `false`  | Start the web SSH terminal relay     |
+| `WEB_RELAY_PORT`    | `3000`   | Web server port for the relay        |
+
+To enable the relay, run the container with the relay port mapped and the env var set:
+
+```bash
+docker run -d \
+  --name madz \
+  -p 2222:22 \
+  -p 3000:3000 \
+  -e WEB_RELAY_ENABLED=true \
+  avoidwork/madz:latest
+```
+
+The relay serves the terminal frontend at `http://<host>:3000/`. If you change the relay port, you must also update `webRelay.allowedOrigins` (in `config.yaml`) to match, since the default (`http://localhost:3000`) is tied to the default port.
+
 ### Timezone
 
 | Variable | Default | Description                                                                                                                                                                                                 |
