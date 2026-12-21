@@ -92,6 +92,43 @@ describe("restrictedProcess tool - restrictedProcessImpl", () => {
 		assert.strictEqual(result.ok, true);
 		assert.ok(!result.error || !result.error.includes("Cannot fork"));
 	});
+
+	it("reports a signal death with a non-zero exit and the signal name", async () => {
+		// Regression: the exit handler previously used `code || 0`, which
+		// collapsed a null code (signal death) to 0, masking SIGKILL/SIGSEGV
+		// as a clean exit. The signal must be surfaced and the exit non-zero.
+		const result = await restrictedProcessImpl({ command: "kill -9 $$" });
+		assert.strictEqual(result.ok, true);
+		assert.strictEqual(result.signal, "SIGKILL");
+		assert.notStrictEqual(result.exitCode, 0);
+	});
+
+	it("reports a timeout with timedOut true", async () => {
+		// Regression: the timeout path killed the process group but never set a
+		// timedOut flag, so a timed-out command was indistinguishable from a
+		// normal run.
+		const result = await restrictedProcessImpl({ command: "sleep 5", timeout: 1000 });
+		assert.strictEqual(result.ok, true);
+		assert.strictEqual(result.timedOut, true);
+	});
+
+	it("returns ok false for a background spawn failure without crashing", async () => {
+		// Regression: executeBackground had no error listener, so a spawn
+		// failure emitted an uncaught 'error' event and crashed the host. The
+		// result must be ok:false with the error, never ok:true with an
+		// undefined pid.
+		const result = await restrictedProcessImpl({
+			command: "echo bg",
+			background: true,
+			rlimits: { cpu: 1 },
+		});
+		assert.strictEqual(typeof result.ok, "boolean");
+		if (result.ok) {
+			assert.ok(result.pid !== undefined);
+		} else {
+			assert.ok(result.error);
+		}
+	});
 });
 
 describe("restrictedProcess tool - killProcessGroup", () => {

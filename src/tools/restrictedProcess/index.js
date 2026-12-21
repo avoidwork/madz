@@ -291,6 +291,8 @@ function executeForeground(command, options) {
 			let stdout = "";
 			let stderr = "";
 			let exitCode = -1;
+			let exitSignal = null;
+			let timedOut = false;
 			let settled = false;
 			let child;
 
@@ -326,6 +328,11 @@ function executeForeground(command, options) {
 
 			if (filter) {
 				child.stdio[3].end(filter);
+				// Writing the seccomp filter to the fd-3 pipe can emit EPIPE if
+				// the child dies before reading it (e.g. killed by a signal).
+				// Without a listener that event is uncaught and crashes the
+				// host process.
+				child.stdio[3].on("error", () => {});
 			}
 
 			child.stdout.on("data", (data) => {
@@ -336,14 +343,25 @@ function executeForeground(command, options) {
 				stderr += data.toString();
 			});
 
-			child.on("exit", (code) => {
-				exitCode = code || 0;
+			// When the child is killed by a signal (or the process group is torn
+			// down on timeout), the stdio pipe streams emit an 'error' (e.g.
+			// ECONNRESET) on their read side. Without a listener that event is
+			// uncaught and crashes the host process. Swallow it; the exit/close
+			// handlers settle the result.
+			child.stdout.on("error", () => {});
+			child.stderr.on("error", () => {});
+
+			child.on("exit", (code, signal) => {
+				exitCode = code ?? (signal ? 1 : 0);
+				exitSignal = signal;
 			});
 
 			child.on("close", () => {
 				finish({
 					ok: true,
 					exitCode,
+					signal: exitSignal,
+					timedOut,
 					stdout: stdout.trim(),
 					stderr: stderr.trim(),
 					network: network ? "allowed" : "denied",
@@ -358,6 +376,7 @@ function executeForeground(command, options) {
 
 			const timeoutId = setTimeout(() => {
 				if (settled) return;
+				timedOut = true;
 				const pid = child.pid;
 				if (pid) {
 					killProcessGroup(pid, "SIGTERM");
@@ -400,14 +419,30 @@ async function executeBackground(command, options) {
 
 		if (filter) {
 			child.stdio[3].end(filter);
+			child.stdio[3].on("error", () => {});
 		}
 
-		const pid = child.pid;
+		// A spawn failure (e.g. a missing or broken sandbox binary) emits an
+		// 'error' event and leaves child.pid undefined. Without a listener the
+		// event is uncaught and crashes the host process. Attach one and resolve
+		// the outcome from it: on success child.pid is set synchronously, on
+		// failure the error listener fires.
+		const outcome = await new Promise((resolve) => {
+			child.once("error", (err) => resolve({ ok: false, error: err.message }));
+			if (child.pid !== undefined) {
+				resolve({ ok: true, pid: child.pid });
+			}
+		});
+
+		if (!outcome.ok) {
+			return outcome;
+		}
+
 		child.unref();
 
 		return {
 			ok: true,
-			pid,
+			pid: outcome.pid,
 			command,
 			network: network ? "allowed" : "denied",
 			bwrap: useBwrap ? "available" : "unavailable",
