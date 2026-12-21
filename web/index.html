@@ -22,6 +22,12 @@
 		term.open(document.getElementById("terminal"));
 		fit.fit();
 
+		let resizeTimer;
+		window.addEventListener("resize", () => {
+			clearTimeout(resizeTimer);
+			resizeTimer = setTimeout(() => fit.fit(), 100);
+		});
+
 		const ws = new WebSocket(`ws://${location.host}/ws`);
 		ws.binaryType = "arraybuffer";
 		ws.onopen = () => term.focus();
