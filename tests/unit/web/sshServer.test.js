@@ -19,9 +19,6 @@ function makePtyMock() {
 		close: () => {
 			shell._closed = true;
 		},
-		resize: (cols, rows) => {
-			shell._resized = { cols, rows };
-		},
 	};
 	return {
 		spawn: (cmd, args) => {
@@ -147,7 +144,7 @@ describe("createSshWebServer", () => {
 		assert.strictEqual(ws._sent.toString(), "world");
 	});
 
-	it("handles a resize control message without writing it to the shell", async () => {
+	it("writes a JSON resize frame to the shell as raw input", async () => {
 		const { server: srv, wss } = createSshWebServer({
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
@@ -169,8 +166,11 @@ describe("createSshWebServer", () => {
 		assert.ok(ptyMock._shell);
 
 		ws._handlers.message(JSON.stringify({ type: "resize", cols: 120, rows: 40 }));
-		assert.deepStrictEqual(ptyMock._shell._resized, { cols: 120, rows: 40 });
-		assert.strictEqual(ptyMock._shell._written, undefined, "resize frame must not reach the shell");
+		assert.strictEqual(
+			ptyMock._shell._written,
+			JSON.stringify({ type: "resize", cols: 120, rows: 40 }),
+			"resize frame must be written to the shell as raw input",
+		);
 	});
 
 	it("tears down the session on socket close", async () => {
