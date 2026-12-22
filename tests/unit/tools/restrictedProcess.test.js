@@ -1,7 +1,9 @@
 import { describe, it, before } from "node:test";
 import assert from "node:assert";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
 	restrictedProcessImpl,
 	killProcessGroup,
@@ -16,6 +18,45 @@ import { loadConfig } from "../../../src/config/loader.js";
 import { setWorktreeCwd, setProjectCwd } from "../../../src/workspace/project.js";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+/**
+ * Create a temporary directory inside the sandbox allowlist and point HOME at it.
+ *
+ * The ambient HOME cannot be used: inside the restrictedProcess sandbox it does
+ * not exist, which is the defect under test. And an existing allowlisted path
+ * cannot be used either — `/tmp` is bound as a tmpfs and the app root is bound
+ * writable, so a bare `args.includes(home)` assertion would pass even with the
+ * home bind removed. A fresh directory that appears in no other bind is the only
+ * way to make the assertion bite.
+ * @returns {string} The home path the tests assert against
+ */
+function withExistingHome() {
+	const allowed = loadConfig().sandbox.paths;
+	// The path resolver only admits paths inside the allowlist, so the temp
+	// directory must live under one of them.
+	const base = allowed.find((p) => existsSync(p) && statSync(p).isDirectory());
+	const home = join(base, `madz-home-test-${randomBytes(4).toString("hex")}`);
+	mkdirSync(home, { recursive: true });
+	process.env.HOME = home;
+	return home;
+}
+
+/**
+ * Find a read-only bind triple for the given path in a bwrap argument list.
+ * Asserting on the triple rather than on bare path presence is what makes the
+ * test bite: a path can appear in the list for unrelated reasons.
+ * @param {string[]} args - The bwrap argument list
+ * @param {string} target - The path expected to be bound read-only
+ * @returns {boolean} True when a read-only bind for the path is present
+ */
+function hasReadOnlyBind(args, target) {
+	for (let i = 0; i < args.length - 2; i++) {
+		if (args[i] === "--ro-bind-try" && args[i + 1] === target && args[i + 2] === target) {
+			return true;
+		}
+	}
+	return false;
+}
 
 before(() => {
 	// The tool resolves the seccomp filter path from config.appPath, which is
@@ -282,6 +323,75 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 			assert.ok(args.includes(`--bind ${path} ${path}`), `expected writable bind for ${path}`);
 		}
 	});*/
+
+	it("binds the home directory read-only", () => {
+		const home = withExistingHome();
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(hasReadOnlyBind(args, home), `expected a read-only bind for ${home}`);
+	});
+
+	it("exports the same HOME it binds", () => {
+		const home = withExistingHome();
+		const args = buildBwrapArgs("echo hi", false);
+		// The defect this fixes was a $HOME exported into the namespace with no
+		// matching mount. The two must come from one resolved value.
+		const exported = args[args.indexOf("--setenv") + 2];
+		assert.strictEqual(exported, home);
+		assert.ok(hasReadOnlyBind(args, home), "the exported HOME must also be bound");
+	});
+
+	it("binds the home directory when network is allowed", () => {
+		const home = withExistingHome();
+		const args = buildBwrapArgs("echo hi", true);
+		// The mount list is orthogonal to the network namespace decision.
+		assert.ok(hasReadOnlyBind(args, home), "expected the home bind in both network modes");
+	});
+
+	it("omits the home bind when the home directory is absent", () => {
+		const original = process.env.HOME;
+		const missing = "/nonexistent-home-for-test-xyzzy";
+		try {
+			process.env.HOME = missing;
+			const args = buildBwrapArgs("echo hi", false);
+			// Degrade to a smaller sandbox rather than failing to spawn.
+			assert.ok(!args.includes(missing), "an absent home must not be bound");
+			assert.ok(args.includes("--setenv"), "the sandbox must still be built");
+		} finally {
+			process.env.HOME = original;
+		}
+	});
+
+	it("omits the home bind when the home is outside the sandbox allowlist", () => {
+		const original = process.env.HOME;
+		const outside = "/definitely-not-in-allowlist";
+		try {
+			// Point HOME somewhere the allowlist does not cover, so the path
+			// resolver must refuse to admit it.
+			process.env.HOME = outside;
+			const args = buildBwrapArgs("echo hi", false);
+			assert.ok(!args.includes(outside), "an out-of-allowlist home must not widen the sandbox");
+		} finally {
+			process.env.HOME = original;
+		}
+	});
+
+	it("binds /etc/passwd and /etc/group read-only", () => {
+		const args = buildBwrapArgs("echo hi", false);
+		// Without the account databases, ssh and git abort during uid resolution
+		// with "No user exists for uid <n>" before any connection is opened.
+		for (const file of ["/etc/passwd", "/etc/group"]) {
+			const i = args.indexOf(file);
+			assert.ok(i > 0, `expected ${file} in the argument list`);
+			assert.strictEqual(args[i - 1], "--ro-bind-try", `${file} must be bound read-only`);
+		}
+	});
+
+	it("binds /etc/passwd and /etc/group when network is allowed", () => {
+		const args = buildBwrapArgs("echo hi", true);
+		for (const file of ["/etc/passwd", "/etc/group"]) {
+			assert.ok(args.includes(file), `expected ${file} in both network modes`);
+		}
+	});
 });
 
 describe("restrictedProcess tool - buildSpawnArgs", () => {

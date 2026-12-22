@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { logger } from "../../shared/logger.js";
 import { loadConfig } from "../../config/loader.js";
 import { getProjectCwd, getWorktreeCwd } from "../../workspace/project.js";
+import { resolvePath } from "../../sandbox/pathResolver.js";
 
 const config = loadConfig();
 const hasLib64 = existsSync("/lib64");
@@ -100,12 +101,35 @@ export function buildPrlimitArgs(rlimits) {
 }
 
 /**
+ * Resolve the home directory to bind into the sandbox, or null when it must be
+ * skipped. The same value feeds both the `--setenv HOME` entry and the bind, so
+ * the two cannot drift apart — exporting a `$HOME` that is never mounted is what
+ * left commands unable to resolve the invoking uid.
+ *
+ * The path is admitted through the sandbox path resolver rather than pushed raw,
+ * so a symlinked or out-of-allowlist home cannot widen the sandbox. Resolution is
+ * fail-closed: anything unusable yields null and the bind is omitted.
+ * @returns {string | null} The real home path, or null when it cannot be bound
+ */
+function resolveHomePath() {
+	const home = process.env.HOME;
+	if (!home || typeof home !== "string") return null;
+	if (!existsSync(home)) return null;
+	const check = resolvePath(home, config.sandbox?.paths || []);
+	if (!check.allowed) return null;
+	return check.realPath || check.path;
+}
+
+/**
  * Build the bubblewrap argument list for the given command.
  * @param {string} command - Shell command to execute
  * @param {boolean} network - Whether network egress is allowed
  * @returns {string[]} The bwrap flag arguments
  */
 export function buildBwrapArgs(command, network) {
+	// Resolved once and used for both the --setenv HOME entry and the bind below,
+	// so the exported $HOME and the mounted directory cannot diverge.
+	const homePath = resolveHomePath();
 	const args = [
 		// --unshare-all unshares the PID namespace, which forces bwrap to mount
 		// a fresh /proc. In restricted environments (containers without the
@@ -155,6 +179,17 @@ export function buildBwrapArgs(command, network) {
 		"--ro-bind-try",
 		"/etc/resolv.conf",
 		"/etc/resolv.conf",
+		// libc user/group lookups need the account databases. Without them ssh and
+		// git abort with "No user exists for uid <n>" during uid resolution, before
+		// any network connection is opened. Bound as files rather than the whole of
+		// /etc, which would expose far more than uid resolution requires; both are
+		// world-readable on any Unix host.
+		"--ro-bind-try",
+		"/etc/passwd",
+		"/etc/passwd",
+		"--ro-bind-try",
+		"/etc/group",
+		"/etc/group",
 		"--dev",
 		"/dev",
 		// The --dev flag creates a minimal devtmpfs whose device-node set varies
@@ -175,7 +210,7 @@ export function buildBwrapArgs(command, network) {
 		"/tmp",
 		"--setenv",
 		"HOME",
-		"/home/madz",
+		homePath ?? "/home/madz",
 	];
 	const cwd = getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd();
 	// The application root (config.appPath) is the main repo checkout. A git
@@ -202,6 +237,14 @@ export function buildBwrapArgs(command, network) {
 	args.push("--bind", appRoot, appRoot);
 	if (cwd !== appRoot) {
 		args.push("--bind", cwd, cwd);
+	}
+	// Bind the home directory read-only so the $HOME exported above resolves to a
+	// real directory. --ro-bind-try: the sandbox has no business writing to the
+	// user's home, and a host without that directory must degrade to a smaller
+	// sandbox rather than fail to spawn. homePath is null when the directory is
+	// absent or fails sandbox path validation, in which case nothing is mounted.
+	if (homePath) {
+		args.push("--ro-bind-try", homePath, homePath);
 	}
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
