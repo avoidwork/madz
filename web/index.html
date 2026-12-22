@@ -32,12 +32,22 @@
 		let reconnectDelay = 1000;
 		const maxReconnectDelay = 10000;
 
+		const sendResize = () => {
+			if (ws && ws.readyState === WebSocket.OPEN) {
+				ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+			}
+		};
+
 		const connect = () => {
 			ws = new WebSocket(`ws://${location.host}/ws`);
 			ws.binaryType = "arraybuffer";
 			ws.onopen = () => {
 				reconnectDelay = 1000;
 				term.focus();
+				// The initial fit.fit() ran before the socket opened, so the
+				// resulting resize was never sent and the server kept its
+				// hardcoded 80x24 PTY. Send the current size now that we're up.
+				sendResize();
 			};
 			ws.onmessage = (event) => term.write(new Uint8Array(event.data));
 			ws.onclose = () => {
@@ -52,11 +62,7 @@
 				ws.send(data);
 			}
 		});
-		term.onResize(({ cols, rows }) => {
-			if (ws && ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: "resize", cols, rows }));
-			}
-		});
+		term.onResize(() => sendResize());
 	</script>
 </body>
 </html>
