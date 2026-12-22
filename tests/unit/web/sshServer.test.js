@@ -17,6 +17,9 @@ function makePtyMock() {
 		write: (data) => {
 			shell._written = (shell._written || "") + data;
 		},
+		resize: (cols, rows) => {
+			shell._resized = { cols, rows };
+		},
 		kill: () => {
 			shell._killed = true;
 		},
@@ -281,7 +284,7 @@ describe("createSshWebServer", () => {
 		assert.strictEqual(ptyMock._shell._spawned.opts.rows, 128);
 	});
 
-	it("writes a JSON resize frame to the shell as raw input", async () => {
+	it("calls shell.resize for a JSON resize control frame without writing to shell", async () => {
 		const { server: srv, wss } = createSshWebServer({
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
@@ -303,11 +306,109 @@ describe("createSshWebServer", () => {
 		assert.ok(ptyMock._shell);
 
 		ws._handlers.message(JSON.stringify({ type: "resize", cols: 120, rows: 40 }));
+		assert.deepStrictEqual(
+			ptyMock._shell._resized,
+			{ cols: 120, rows: 40 },
+			"shell.resize must be called with the frame dimensions",
+		);
 		assert.strictEqual(
 			ptyMock._shell._written,
-			JSON.stringify({ type: "resize", cols: 120, rows: 40 }),
-			"resize frame must be written to the shell as raw input",
+			undefined,
+			"shell.write must NOT be called for a resize control frame",
 		);
+	});
+
+	it("clamps resize control frame dimensions to safe bounds", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws);
+		assert.ok(ptyMock._shell);
+
+		// Values above ceiling.
+		ws._handlers.message(JSON.stringify({ type: "resize", cols: 99999, rows: 99999 }));
+		assert.deepStrictEqual(ptyMock._shell._resized, { cols: 512, rows: 128 });
+
+		// Reset and test below floor.
+		ptyMock._shell._resized = undefined;
+		ws._handlers.message(JSON.stringify({ type: "resize", cols: 1, rows: 1 }));
+		assert.deepStrictEqual(ptyMock._shell._resized, { cols: 20, rows: 5 });
+	});
+
+	it("falls through to shell.write for non-resize JSON frames", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws);
+		assert.ok(ptyMock._shell);
+
+		const frame = JSON.stringify({ type: "other", data: "test" });
+		ws._handlers.message(frame);
+		assert.strictEqual(
+			ptyMock._shell._written,
+			frame,
+			"non-resize JSON frames must be written to the shell",
+		);
+		assert.strictEqual(ptyMock._shell._resized, undefined);
+	});
+
+	it("falls through to shell.write for malformed JSON starting with brace", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws);
+		assert.ok(ptyMock._shell);
+
+		const malformed = '{not valid json "type" here';
+		ws._handlers.message(malformed);
+		assert.strictEqual(
+			ptyMock._shell._written,
+			malformed,
+			"malformed JSON must fall through to shell.write",
+		);
+		assert.strictEqual(ptyMock._shell._resized, undefined);
 	});
 
 	it("tears down the session on socket close", async () => {

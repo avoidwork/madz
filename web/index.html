@@ -121,6 +121,14 @@
 				ws.send(data);
 			}
 		});
+
+		// Propagate terminal resize to the PTY via a JSON control frame.
+		// The relay intercepts this before piping to shell.write().
+		term.onResize(({ cols, rows }) => {
+			if (ws?.readyState === WebSocket.OPEN) {
+				ws.send(JSON.stringify({ type: "resize", cols, rows }));
+			}
+		});
 	</script>
 </body>
 </html>
