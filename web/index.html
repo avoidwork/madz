@@ -35,7 +35,6 @@
 		// cannot compute and xterm stays at its default 80x24. Wait for the
 		// font to be ready before the initial fit, then re-fit on any change.
 		const fitTerminal = () => fit.fit();
-		document.fonts.ready.then(fitTerminal);
 		const resizeObserver = new ResizeObserver(fitTerminal);
 		resizeObserver.observe(document.getElementById("terminal"));
 		window.addEventListener("resize", fitTerminal);
@@ -73,11 +72,28 @@
 		let reconnectDelay = 1000;
 		const maxReconnectDelay = 10000;
 
+		// Terminal dimensions sent to the server on connect. An explicit
+		// page-level querystring takes precedence over the fitted grid;
+		// otherwise the values captured after the initial fit are used.
+		// Captured once and reused on reconnect so a dropped connection
+		// reconnects at the same size.
+		let termCols = 80;
+		let termRows = 24;
+		const pageParams = new URLSearchParams(location.search);
+		const captureDimensions = () => {
+			const cols = parseInt(pageParams.get("cols"), 10);
+			const rows = parseInt(pageParams.get("rows"), 10);
+			if (Number.isFinite(cols)) termCols = cols;
+			if (Number.isFinite(rows)) termRows = rows;
+		};
+
 		const connect = () => {
 			// Protocol-aware: wss:// when the page is served over https
 			// (TLS-fronted deployments), ws:// otherwise.
 			const proto = location.protocol === "https:" ? "wss" : "ws";
-			ws = new WebSocket(`${proto}://${location.host}/ws`);
+			ws = new WebSocket(
+				`${proto}://${location.host}/ws?cols=${termCols}&rows=${termRows}`,
+			);
 			ws.binaryType = "arraybuffer";
 			ws.onopen = () => {
 				reconnectDelay = 1000;
@@ -89,7 +105,16 @@
 				reconnectDelay = Math.min(reconnectDelay * 2, maxReconnectDelay);
 			};
 		};
-		connect();
+
+		// Open the connection after the initial fit so the querystring
+		// carries the real rendered grid, not the xterm default.
+		document.fonts.ready.then(() => {
+			fitTerminal();
+			termCols = term.cols;
+			termRows = term.rows;
+			captureDimensions();
+			connect();
+		});
 
 		term.onData((data) => {
 			if (ws && ws.readyState === WebSocket.OPEN) {

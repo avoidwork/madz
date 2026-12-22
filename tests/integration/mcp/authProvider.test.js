@@ -32,16 +32,25 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 		await new Promise((resolve) => authServer.listen(0, "127.0.0.1", resolve));
 		const authPort = authServer.address().port;
 
-		const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+		// Use 127.0.0.1 rather than `localhost` for both the mock server and the
+		// provider's redirect host: resolving the `localhost` hostname requires
+		// DNS or an /etc/hosts entry. Environments without either (containers,
+		// sandboxes) fail the lookup with EAI_AGAIN, which leaves the test's
+		// await pending and hangs the suite instead of failing cleanly.
+		const provider = await createAuthProvider({
+			flow: "browser",
+			callbackPort: 0,
+			callbackHost: "127.0.0.1",
+		});
 		await provider._startCallbackServer();
 		const callbackPort = provider._callbackServer.address().port;
 		const state = provider.state();
 
 		// Build the authorization URL and simulate the browser flow. Follow the
 		// redirect so the callback server actually receives the code.
-		const authUrl = new URL(`http://localhost:${authPort}/authorize`);
+		const authUrl = new URL(`http://127.0.0.1:${authPort}/authorize`);
 		authUrl.searchParams.set("state", state);
-		authUrl.searchParams.set("redirect_uri", `http://localhost:${callbackPort}/callback`);
+		authUrl.searchParams.set("redirect_uri", `http://127.0.0.1:${callbackPort}/callback`);
 		const res = await fetch(authUrl.href);
 		assert.strictEqual(res.status, 200);
 
@@ -56,20 +65,24 @@ describe("MCP browser OAuth2 flow (integration)", () => {
 		assert.strictEqual(params.get("grant_type"), "authorization_code");
 		assert.strictEqual(params.get("code"), "mock-code");
 		assert.strictEqual(params.get("code_verifier"), "verifier");
-		assert.strictEqual(params.get("redirect_uri"), `http://localhost:${callbackPort}/callback`);
+		assert.strictEqual(params.get("redirect_uri"), `http://127.0.0.1:${callbackPort}/callback`);
 
 		await provider._stopCallbackServer();
 		await new Promise((resolve) => authServer.close(resolve));
 	});
 
 	it("rejects a state mismatch from the mock authorization server", async () => {
-		const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
+		const provider = await createAuthProvider({
+			flow: "browser",
+			callbackPort: 0,
+			callbackHost: "127.0.0.1",
+		});
 		await provider._startCallbackServer();
 		const callbackPort = provider._callbackServer.address().port;
 
 		// Simulate a redirect with a wrong state.
 		const res = await fetch(
-			`http://localhost:${callbackPort}/callback?code=mock-code&state=wrong-state`,
+			`http://127.0.0.1:${callbackPort}/callback?code=mock-code&state=wrong-state`,
 		);
 		assert.strictEqual(res.status, 400);
 		const entry = readResponseStore();
@@ -114,10 +127,10 @@ describe("MCP device OAuth2 flow (integration)", () => {
 				res.writeHead(200, { "Content-Type": "application/json" });
 				res.end(
 					JSON.stringify({
-						issuer: `http://localhost:${authServer.address().port}`,
-						authorization_endpoint: `http://localhost:${authServer.address().port}/authorize`,
-						token_endpoint: `http://localhost:${authServer.address().port}/token`,
-						device_authorization_endpoint: `http://localhost:${authServer.address().port}/device`,
+						issuer: `http://127.0.0.1:${authServer.address().port}`,
+						authorization_endpoint: `http://127.0.0.1:${authServer.address().port}/authorize`,
+						token_endpoint: `http://127.0.0.1:${authServer.address().port}/token`,
+						device_authorization_endpoint: `http://127.0.0.1:${authServer.address().port}/device`,
 					}),
 				);
 				return;
@@ -133,7 +146,7 @@ describe("MCP device OAuth2 flow (integration)", () => {
 					JSON.stringify({
 						device_code: "device-code-int",
 						user_code: "ABCD-EFGH",
-						verification_uri: `http://localhost:${authServer.address().port}/device`,
+						verification_uri: `http://127.0.0.1:${authServer.address().port}/device`,
 						expires_in: 600,
 						interval: 1,
 					}),
@@ -149,7 +162,7 @@ describe("MCP device OAuth2 flow (integration)", () => {
 			res.end();
 		});
 		await new Promise((resolve) => authServer.listen(0, "127.0.0.1", resolve));
-		const serverUrl = `http://localhost:${authServer.address().port}`;
+		const serverUrl = `http://127.0.0.1:${authServer.address().port}`;
 
 		const provider = await createAuthProvider(
 			{ flow: "device", clientId: "my-client" },

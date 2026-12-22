@@ -20,6 +20,37 @@ export function isOriginAllowed(origin, allowedOrigins) {
 	return allowedOrigins.includes(origin);
 }
 
+// PTY dimension bounds. Ceilings are sized for a 4K render (3840px at
+// ~7.5px per cell ≈ 512 cols; 2160px at ~17px per cell ≈ 128 rows); floors
+// keep the terminal usable and prevent zero-size PTYs. Querystring values
+// are attacker-controllable input, so they are clamped, not rejected.
+const COLS_MIN = 20;
+const COLS_MAX = 512;
+const ROWS_MIN = 5;
+const ROWS_MAX = 128;
+const COLS_DEFAULT = 80;
+const ROWS_DEFAULT = 24;
+
+/**
+ * Parse terminal dimensions from WebSocket upgrade querystring parameters.
+ * Values are coerced to integers and clamped to safe PTY bounds; missing or
+ * non-numeric values fall back to the 80x24 defaults.
+ * @param {URLSearchParams} searchParams - The upgrade request's query parameters.
+ * @returns {{ cols: number, rows: number }} The clamped terminal dimensions.
+ */
+export function parseTerminalSize(searchParams) {
+	const clamp = (raw, min, max, fallback) => {
+		if (raw == null) return fallback;
+		const n = parseInt(raw, 10);
+		if (!Number.isFinite(n)) return fallback;
+		return Math.min(max, Math.max(min, n));
+	};
+	return {
+		cols: clamp(searchParams.get("cols"), COLS_MIN, COLS_MAX, COLS_DEFAULT),
+		rows: clamp(searchParams.get("rows"), ROWS_MIN, ROWS_MAX, ROWS_DEFAULT),
+	};
+}
+
 /**
  * Create the browser-based SSH terminal relay server.
  *
@@ -72,9 +103,17 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 		});
 	});
 
-	wss.on("connection", (ws) => {
+	wss.on("connection", (ws, req) => {
 		sessionCount += 1;
 		let session = null;
+
+		// Terminal dimensions come from the upgrade querystring
+		// (/ws?cols=<n>&rows=<n>), clamped to safe PTY bounds and defaulting
+		// to 80x24 when missing or invalid. The size is fixed at spawn time;
+		// live resize over the WebSocket is intentionally not supported.
+		const { cols, rows } = parseTerminalSize(
+			new URL(req?.url ?? "/ws", "http://localhost").searchParams,
+		);
 
 		const teardown = () => {
 			if (session) {
@@ -99,8 +138,8 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 		// and would give a plain prompt without the app.
 		const shell = pty.spawn("/bin/bash", ["-l"], {
 			name: "xterm-256color",
-			cols: 80,
-			rows: 24,
+			cols,
+			rows,
 		});
 		session = shell;
 		// Send shell output as a binary frame. The browser client sets

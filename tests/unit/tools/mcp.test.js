@@ -323,7 +323,11 @@ describe("tools - mcp", () => {
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
-			await fetch(`http://localhost:${port}/callback?code=captured-code-456&state=${state}`);
+			// Use 127.0.0.1 rather than `localhost`: the callback server binds to
+			// 0.0.0.0 and resolving the `localhost` hostname requires DNS or an
+			// /etc/hosts entry. Environments without either fail the lookup with
+			// EAI_AGAIN, leaving this await pending and hanging the suite.
+			await fetch(`http://127.0.0.1:${port}/callback?code=captured-code-456&state=${state}`);
 
 			let stopped = false;
 			// Preserve the real stop behavior so the server is actually closed.
