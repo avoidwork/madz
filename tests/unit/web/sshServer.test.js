@@ -411,6 +411,49 @@ describe("createSshWebServer", () => {
 		assert.strictEqual(ptyMock._shell._resized, undefined);
 	});
 
+	it("skips shell.resize for a no-op resize control frame", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		// Spawn at 120x40 so the frame below matches the PTY's dimensions.
+		wss.emit("connection", ws, { url: "/ws?cols=120&rows=40" });
+		assert.ok(ptyMock._shell);
+
+		ws._handlers.message(JSON.stringify({ type: "resize", cols: 120, rows: 40 }));
+		assert.strictEqual(
+			ptyMock._shell._resized,
+			undefined,
+			"shell.resize must NOT be called when the frame matches the PTY size",
+		);
+		assert.strictEqual(
+			ptyMock._shell._written,
+			undefined,
+			"shell.write must NOT be called for a resize control frame",
+		);
+
+		// A differing frame must still resize.
+		ws._handlers.message(JSON.stringify({ type: "resize", cols: 100, rows: 30 }));
+		assert.deepStrictEqual(
+			ptyMock._shell._resized,
+			{ cols: 100, rows: 30 },
+			"shell.resize must be called for a differing frame",
+		);
+	});
+
 	it("tears down the session on socket close", async () => {
 		const { server: srv, wss } = createSshWebServer({
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },

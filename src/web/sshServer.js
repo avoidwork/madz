@@ -114,6 +114,10 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 		const { cols, rows } = parseTerminalSize(
 			new URL(req?.url ?? "/ws", "http://localhost").searchParams,
 		);
+		// Track the PTY's current dimensions so resize control frames that
+		// match them are no-ops (no redundant SIGWINCH on connect).
+		let ptyCols = cols;
+		let ptyRows = rows;
 
 		const teardown = () => {
 			if (session) {
@@ -157,7 +161,13 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 						const { cols: c, rows: r } = parseTerminalSize(
 							new URLSearchParams({ cols: String(msg.cols), rows: String(msg.rows) }),
 						);
-						shell.resize(c, r);
+						// No-op guard: skip the resize (and its SIGWINCH) when
+						// the frame matches the PTY's current dimensions.
+						if (c !== ptyCols || r !== ptyRows) {
+							shell.resize(c, r);
+							ptyCols = c;
+							ptyRows = r;
+						}
 						return;
 					}
 				} catch {

@@ -98,6 +98,13 @@
 			ws.onopen = () => {
 				reconnectDelay = 1000;
 				term.focus();
+				// Sync the PTY to the fitted grid on every connect/reconnect.
+				// The initial fit happens before the socket exists, so no
+				// onResize fires for the startup size — without this frame the
+				// PTY stays at its spawn size and the TUI wraps at 80 columns.
+				if (ws.readyState === WebSocket.OPEN) {
+					ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+				}
 			};
 			ws.onmessage = (event) => term.write(new Uint8Array(event.data));
 			ws.onclose = () => {
