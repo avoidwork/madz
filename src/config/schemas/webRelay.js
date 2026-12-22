@@ -16,7 +16,14 @@ export const WebRelaySchema = z.object({
 	host: z.string().default("0.0.0.0"),
 	/** Web server port. */
 	port: z.number().int().positive().default(3000),
-	/** Allowed Origin values for WebSocket upgrades. Primary CSWSH defense. */
+	/**
+	 * Allowed Origin values for WebSocket upgrades. Primary CSWSH defense.
+	 *
+	 * PWA note: Chrome's install flow requires a secure context (HTTPS or
+	 * localhost). When the relay is fronted by TLS and installed as a PWA,
+	 * the installed origin must be added here or the WebSocket upgrade is
+	 * rejected with 403.
+	 */
 	allowedOrigins: z.array(z.string()).default(["http://localhost:3000"]),
 	/** Max concurrent terminal sessions. */
 	maxSessions: z.number().int().positive().default(5),
