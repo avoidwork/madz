@@ -7,8 +7,8 @@
 
 ## 2. Reconcile thread state with displayed conversation
 
-- [ ] 2.1 In `index.js`, ensure `resetThreadState` restores the thread to a baseline that preserves prior history and any clarify pause state. Verify by reading the code and confirming the reset drops only the aborted turn's partial output.
-- [ ] 2.2 In `src/tui/conversationArea.js`, ensure `handleInterrupt` reconciles the checkpointer thread state with the in-memory `sessionState.getConversation()` so the displayed conversation matches the actual thread. Verify by reading the code and confirming no ghost conversation or duplicate message.
+- [x] 2.1 In `index.js`, ensure `resetThreadState` restores the thread to a baseline that preserves prior history and any clarify pause state. Verify by reading the code and confirming the reset drops only the aborted turn's partial output.
+- [x] 2.2 In `src/tui/conversationArea.js`, ensure `handleInterrupt` reconciles the checkpointer thread state with the in-memory `sessionState.getConversation()` so the displayed conversation matches the actual thread. Verify by reading the code and confirming no ghost conversation or duplicate message.
 
 ## 3. Add regression tests
 
@@ -18,5 +18,5 @@
 
 ## 4. Verify
 
-- [ ] 4.1 Run `npm run test` and `npm run coverage` in the worktree and confirm all tests pass with maintained coverage.
-- [ ] 4.2 Run `npm run lint` and confirm no lint or formatting errors.
+- [x] 4.1 Run `npm run test` and `npm run coverage` in the worktree and confirm all tests pass with maintained coverage.
+- [x] 4.2 Run `npm run lint` and confirm no lint or formatting errors.
