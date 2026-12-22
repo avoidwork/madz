@@ -21,13 +21,15 @@
 		term.loadAddon(fit);
 		term.open(document.getElementById("terminal"));
 
-		// Fit the terminal to its container. The initial fit must wait until
-		// the terminal has measured its font/cell dimensions, otherwise it
-		// stays at the default 80x24. A ResizeObserver re-fits on any change.
+		// Fit the terminal to its container. fit() computes cell dimensions
+		// from the rendered font; if it runs before the font is measured it
+		// cannot compute and xterm stays at its default 80x24. Wait for the
+		// font to be ready before the initial fit, then re-fit on any change.
 		const fitTerminal = () => fit.fit();
+		document.fonts.ready.then(fitTerminal);
 		const resizeObserver = new ResizeObserver(fitTerminal);
 		resizeObserver.observe(document.getElementById("terminal"));
-		requestAnimationFrame(fitTerminal);
+		window.addEventListener("resize", fitTerminal);
 
 		let ws = null;
 		let reconnectDelay = 1000;
@@ -51,6 +53,16 @@
 		term.onData((data) => {
 			if (ws && ws.readyState === WebSocket.OPEN) {
 				ws.send(data);
+			}
+		});
+
+		// Tell the server the fitted dimensions so the PTY matches the
+		// rendered terminal. The server's /ws handler recognizes this JSON
+		// control frame and calls shell.resize(); without it the PTY stays
+		// pinned at 80x24 and output wraps at 80 columns.
+		term.onResize(({ cols, rows }) => {
+			if (ws && ws.readyState === WebSocket.OPEN) {
+				ws.send(JSON.stringify({ type: "resize", cols, rows }));
 			}
 		});
 	</script>
