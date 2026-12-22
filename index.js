@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HumanMessage, RemoveMessage } from "@langchain/core/messages";
+import { HumanMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import React from "react";
 import yargs from "yargs";
@@ -20,6 +20,7 @@ import { getEffectiveMessages } from "./src/agent/effectiveMessages.js";
 import { resumeSession } from "./src/session/resume.js";
 import { logger, flush as flushLogger } from "./src/shared/logger.js";
 import { consumeStream } from "./src/stream/consume.js";
+import { captureTurnBaseline, restoreTurnBaseline } from "./src/stream/turnBaseline.js";
 import {
 	createSegmentLoopDetector,
 	destroyPool as destroyLoopPool,
@@ -384,19 +385,10 @@ async function doBootstrap() {
 	// restores the pre-turn history instead of wiping the whole thread, so the
 	// conversation continues linearly. The TUI calls this from handleInterrupt
 	// before dispatching the user's next message.
-	resetThreadState = async () => {
-		try {
-			await agent.updateState(
-				currentSessionConfig(),
-				{ messages: [new RemoveMessage({ id: "__remove_all__" }), ...turnBaselineMessages] },
-				"model_request",
-			);
-			return true;
-		} catch (err) {
-			logger.warn(`[interrupt] failed to reset thread state: ${err.message}`);
-			return false;
-		}
-	};
+	resetThreadState = () =>
+		restoreTurnBaseline(agent, currentSessionConfig(), turnBaselineMessages, (err) =>
+			logger.warn(`[interrupt] failed to reset thread state: ${err.message}`),
+		);
 
 	showToolResults = config.tui?.showToolResults;
 
@@ -464,7 +456,7 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 		// fall back to an empty baseline (the previous behavior).
 		try {
 			const state = await agent.getState(currentSessionConfig());
-			turnBaselineMessages = state?.values?.messages ?? [];
+			turnBaselineMessages = captureTurnBaseline(state);
 		} catch (_err) {
 			turnBaselineMessages = [];
 		}
@@ -558,19 +550,10 @@ export async function switchProvider(name) {
 		compactContext = (options) =>
 			agent.compactContext(currentSessionConfig(), sessionState, options);
 		// resetThreadState also closes over `agent`; re-bind it to the new one.
-		resetThreadState = async () => {
-			try {
-				await agent.updateState(
-					currentSessionConfig(),
-					{ messages: [new RemoveMessage({ id: "__remove_all__" }), ...turnBaselineMessages] },
-					"model_request",
-				);
-				return true;
-			} catch (err) {
-				logger.warn(`[interrupt] failed to reset thread state: ${err.message}`);
-				return false;
-			}
-		};
+		resetThreadState = () =>
+			restoreTurnBaseline(agent, currentSessionConfig(), turnBaselineMessages, (err) =>
+				logger.warn(`[interrupt] failed to reset thread state: ${err.message}`),
+			);
 	}
 	return { provider: providerName, model: providerConfig?.model || "" };
 }
