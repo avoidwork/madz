@@ -20,13 +20,14 @@
 		const fit = new FitAddon();
 		term.loadAddon(fit);
 		term.open(document.getElementById("terminal"));
-		fit.fit();
 
-		let resizeTimer;
-		window.addEventListener("resize", () => {
-			clearTimeout(resizeTimer);
-			resizeTimer = setTimeout(() => fit.fit(), 100);
-		});
+		// Fit the terminal to its container. The initial fit must wait until
+		// the terminal has measured its font/cell dimensions, otherwise it
+		// stays at the default 80x24. A ResizeObserver re-fits on any change.
+		const fitTerminal = () => fit.fit();
+		const resizeObserver = new ResizeObserver(fitTerminal);
+		resizeObserver.observe(document.getElementById("terminal"));
+		requestAnimationFrame(fitTerminal);
 
 		let ws = null;
 		let reconnectDelay = 1000;
@@ -50,11 +51,6 @@
 		term.onData((data) => {
 			if (ws && ws.readyState === WebSocket.OPEN) {
 				ws.send(data);
-			}
-		});
-		term.onResize(({ cols, rows }) => {
-			if (ws && ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: "resize", cols, rows }));
 			}
 		});
 	</script>
