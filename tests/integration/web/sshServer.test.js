@@ -65,6 +65,59 @@ describe("web SSH server integration", () => {
 		assert.match(html, /xterm/);
 	});
 
+	it("serves the PWA manifest with required fields", async () => {
+		const res = await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`);
+		assert.strictEqual(res.status, 200);
+		assert.match(res.headers.get("content-type") ?? "", /manifest\+json|json/);
+		const manifest = await res.json();
+		assert.ok(manifest.name, "manifest must have a name");
+		assert.ok(manifest.short_name, "manifest must have a short_name");
+		assert.strictEqual(manifest.start_url, "/");
+		assert.strictEqual(manifest.display, "standalone");
+		assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+		assert.ok(
+			manifest.icons.some((icon) => icon.purpose === "maskable"),
+			"manifest must include a maskable icon",
+		);
+	});
+
+	it("serves the service worker script", async () => {
+		const res = await fetch(`http://127.0.0.1:${port}/sw.js`);
+		assert.strictEqual(res.status, 200);
+		assert.match(res.headers.get("content-type") ?? "", /javascript/);
+		const body = await res.text();
+		assert.match(body, /addEventListener\("fetch"/);
+	});
+
+	it("serves the installable icons referenced by the manifest", async () => {
+		const manifestRes = await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`);
+		const manifest = await manifestRes.json();
+		for (const icon of manifest.icons) {
+			const res = await fetch(`http://127.0.0.1:${port}${icon.src}`);
+			assert.strictEqual(res.status, 200, `${icon.src} should be served`);
+			assert.match(res.headers.get("content-type") ?? "", /image\/png/);
+			const buf = Buffer.from(await res.arrayBuffer());
+			// PNG magic bytes.
+			assert.deepStrictEqual(
+				Array.from(buf.subarray(0, 8)),
+				[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+				`${icon.src} should be a valid PNG`,
+			);
+		}
+	});
+
+	it("links the manifest and registers the service worker in the frontend HTML", async () => {
+		const res = await fetch(`http://127.0.0.1:${port}/`);
+		const html = await res.text();
+		assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest"/);
+		assert.match(html, /serviceWorker/);
+		assert.match(html, /isSecureContext/);
+		assert.match(html, /beforeinstallprompt/);
+		// The WebSocket URL must be protocol-aware, not hardcoded ws://.
+		assert.doesNotMatch(html, /new WebSocket\(`ws:\/\//);
+		assert.match(html, /wss/);
+	});
+
 	it("opens a WebSocket session and flows bytes both directions", async () => {
 		const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
 			headers: { origin: "http://localhost:3000" },
