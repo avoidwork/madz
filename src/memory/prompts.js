@@ -26,6 +26,19 @@ const SAMPLING_TOOL_INSTRUCTION =
 const SILENT_SAMPLING_INSTRUCTION =
 	"**Sampling:** The **sampling** tool captures meaningful moments as ephemeral memories. Mention that the user can ask to see or delete their memories at any time. Invoke it when: (a) the user expresses satisfaction after a complex task, (b) a pattern emerges across sessions, (c) the user shares something personal or emotionally significant, (d) a technical breakthrough occurs.";
 
+// Token replaced in SYSTEM_PROMPT.md with the network-egress directive.
+// Mirrors the DECISION_TOOL_TOKEN / SAMPLING_TOOL_TOKEN replacement mechanism.
+const NETWORK_EGRESS_TOKEN = "<!-- NETWORK_EGRESS_INSTRUCTION -->";
+
+// Always-on network-egress directive injected into the orchestrator's system
+// prompt. Injected unconditionally from loadSystemPrompt() so the orchestrator
+// knows to pass `network: true` to the restrictedProcess tool for
+// network-dependent commands, without duplicating the text across the prompt
+// files. Mirrors the NETWORK EGRESS RULE block carried by the skills and the
+// subagent hint from PR #2725.
+const NETWORK_EGRESS_INSTRUCTION =
+	"- **Network egress.** Shell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.";
+
 // Token replaced in SYSTEM_PROMPT.md with the persona delivery block. The
 // token sits where the persona's delivery guidance lives so the ternary swaps
 // the whole block between the full persona and a silent variant that drops the
@@ -104,6 +117,9 @@ export async function loadSystemPrompt(baseDir) {
 				: SAMPLING_TOOL_INSTRUCTION
 			: "";
 		content = content.replaceAll(SAMPLING_TOOL_TOKEN, samplingReplacement);
+		// Inject the network-egress instruction unconditionally, since the
+		// requirement applies to the orchestrator regardless of config.
+		content = content.replaceAll(NETWORK_EGRESS_TOKEN, NETWORK_EGRESS_INSTRUCTION);
 		// Append memory context to the system prompt. The context is already
 		// structured with `###` section headers, so no separator is needed.
 		const context = await loadContext(config.memory.contextDir, undefined, root);

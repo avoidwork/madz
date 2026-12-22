@@ -162,6 +162,31 @@ describe("loadSystemPrompt", () => {
 		delete process.env.AGENT_SAMPLING;
 	});
 
+	it("injects network-egress instruction into the orchestrator system prompt", async () => {
+		writeFileSync(
+			join(fullTestDir, "prompts", "SYSTEM_PROMPT.md"),
+			"# System Prompt\n\n<!-- NETWORK_EGRESS_INSTRUCTION -->\n\nYou are a helpful assistant.",
+		);
+
+		const { loadSystemPrompt } = await import("../../src/memory/prompts.js");
+		const result = await loadSystemPrompt(fullTestDir);
+		assert.ok(result.includes("**Network egress.**"));
+		assert.ok(result.includes("`restrictedProcess` tool denies network by default"));
+		assert.ok(result.includes("`network: true`"));
+		assert.ok(!result.includes("<!-- NETWORK_EGRESS_INSTRUCTION -->"));
+	});
+
+	it("strips network-egress token when injection is disabled", async () => {
+		writeFileSync(
+			join(fullTestDir, "prompts", "SYSTEM_PROMPT.md"),
+			"# System Prompt\n\n<!-- NETWORK_EGRESS_INSTRUCTION -->\n\nYou are a helpful assistant.",
+		);
+
+		const { loadSystemPrompt } = await import("../../src/memory/prompts.js");
+		const result = await loadSystemPrompt(fullTestDir);
+		assert.ok(!result.includes("<!-- NETWORK_EGRESS_INSTRUCTION -->"));
+	});
+
 	it("ends the prompt with an open-ended runtime details header", async () => {
 		writeFileSync(
 			join(fullTestDir, "prompts", "SYSTEM_PROMPT.md"),
