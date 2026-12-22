@@ -109,8 +109,8 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 
 		// Terminal dimensions come from the upgrade querystring
 		// (/ws?cols=<n>&rows=<n>), clamped to safe PTY bounds and defaulting
-		// to 80x24 when missing or invalid. The size is fixed at spawn time;
-		// live resize over the WebSocket is intentionally not supported.
+		// to 80x24 when missing or invalid. Live resize is supported via
+		// JSON control frames ({"type":"resize","cols":N,"rows":N}).
 		const { cols, rows } = parseTerminalSize(
 			new URL(req?.url ?? "/ws", "http://localhost").searchParams,
 		);
@@ -149,6 +149,21 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 		shell.onData((data) => ws.send(Buffer.from(data)));
 		shell.onExit(() => ws.close());
 		ws.on("message", (data) => {
+			const str = data.toString();
+			if (str.startsWith("{") && str.includes('"type"')) {
+				try {
+					const msg = JSON.parse(str);
+					if (msg.type === "resize") {
+						const { cols: c, rows: r } = parseTerminalSize(
+							new URLSearchParams({ cols: String(msg.cols), rows: String(msg.rows) }),
+						);
+						shell.resize(c, r);
+						return;
+					}
+				} catch {
+					// Not valid JSON — fall through to PTY.
+				}
+			}
 			shell.write(data);
 		});
 		ws.on("close", () => shell.kill());

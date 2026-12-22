@@ -14,6 +14,9 @@ function makePtyMock() {
 		write: (data) => {
 			shell._written = (shell._written || "") + data;
 		},
+		resize: (cols, rows) => {
+			shell._resized = { cols, rows };
+		},
 		kill: () => {
 			shell._killed = true;
 		},
