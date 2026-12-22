@@ -22,7 +22,10 @@ function makePtyMock() {
 		},
 	};
 	return {
-		spawn: () => shell,
+		spawn: (cmd, args, opts) => {
+			shell._spawned = { cmd, args, opts };
+			return shell;
+		},
 		_shell: shell,
 	};
 }
@@ -97,5 +100,24 @@ describe("web SSH server integration", () => {
 			ws.on("open", () => resolve("open"));
 		});
 		assert.notStrictEqual(result, "open");
+	});
+
+	it("spawns the PTY at the querystring dimensions", async () => {
+		const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?cols=120&rows=40`, {
+			headers: { origin: "http://localhost:3000" },
+		});
+		await new Promise((resolve, reject) => {
+			ws.on("open", resolve);
+			ws.on("error", reject);
+		});
+
+		// Wait for the server to spawn the PTY session.
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.ok(ptyMock._shell, "PTY session should be created");
+		assert.strictEqual(ptyMock._shell._spawned.opts.cols, 120);
+		assert.strictEqual(ptyMock._shell._spawned.opts.rows, 40);
+
+		ws.close();
+		await new Promise((resolve) => setTimeout(resolve, 50));
 	});
 });

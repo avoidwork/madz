@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import { createSshWebServer, isOriginAllowed } from "../../../src/web/sshServer.js";
+import { createSshWebServer, isOriginAllowed, parseTerminalSize } from "../../../src/web/sshServer.js";
 
 function makePtyMock() {
 	const shell = {
@@ -21,14 +21,47 @@ function makePtyMock() {
 		},
 	};
 	return {
-		spawn: (cmd, args) => {
-			shell._spawned = { cmd, args };
+		spawn: (cmd, args, opts) => {
+			shell._spawned = { cmd, args, opts };
 			return shell;
 		},
 		_shell: shell,
 	};
 }
 
+describe("parseTerminalSize", () => {
+	it("passes valid dimensions through", () => {
+		const params = new URLSearchParams("cols=120&rows=40");
+		assert.deepStrictEqual(parseTerminalSize(params), { cols: 120, rows: 40 });
+	});
+
+	it("defaults to 80x24 when parameters are missing", () => {
+		assert.deepStrictEqual(parseTerminalSize(new URLSearchParams("")), {
+			cols: 80,
+			rows: 24,
+		});
+	});
+
+	it("defaults to 80x24 for non-numeric values", () => {
+		const params = new URLSearchParams("cols=abc&rows=xyz");
+		assert.deepStrictEqual(parseTerminalSize(params), { cols: 80, rows: 24 });
+	});
+
+	it("clamps values above the ceilings", () => {
+		const params = new URLSearchParams("cols=99999&rows=99999");
+		assert.deepStrictEqual(parseTerminalSize(params), { cols: 512, rows: 128 });
+	});
+
+	it("clamps values below the floors", () => {
+		const params = new URLSearchParams("cols=1&rows=1");
+		assert.deepStrictEqual(parseTerminalSize(params), { cols: 20, rows: 5 });
+	});
+
+	it("truncates float values to integers", () => {
+		const params = new URLSearchParams("cols=120.7&rows=40.9");
+		assert.deepStrictEqual(parseTerminalSize(params), { cols: 120, rows: 40 });
+	});
+});
 describe("isOriginAllowed", () => {
 	it("returns true for an allowed origin", () => {
 		assert.strictEqual(isOriginAllowed("http://localhost:3000", ["http://localhost:3000"]), true);
@@ -142,6 +175,106 @@ describe("createSshWebServer", () => {
 		ptyMock._shell._onData("world");
 		assert.ok(Buffer.isBuffer(ws._sent), "output should be sent as a binary frame");
 		assert.strictEqual(ws._sent.toString(), "world");
+	});
+
+	it("spawns the PTY at the querystring dimensions", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws, { url: "/ws?cols=120&rows=40" });
+
+		assert.ok(ptyMock._shell, "PTY shell should be spawned");
+		assert.strictEqual(ptyMock._shell._spawned.opts.cols, 120);
+		assert.strictEqual(ptyMock._shell._spawned.opts.rows, 40);
+	});
+
+	it("spawns the PTY at 80x24 when the querystring is missing", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws, { url: "/ws" });
+
+		assert.ok(ptyMock._shell);
+		assert.strictEqual(ptyMock._shell._spawned.opts.cols, 80);
+		assert.strictEqual(ptyMock._shell._spawned.opts.rows, 24);
+	});
+
+	it("spawns the PTY at 80x24 for invalid querystring values", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws, { url: "/ws?cols=abc&rows=xyz" });
+
+		assert.ok(ptyMock._shell);
+		assert.strictEqual(ptyMock._shell._spawned.opts.cols, 80);
+		assert.strictEqual(ptyMock._shell._spawned.opts.rows, 24);
+	});
+
+	it("clamps out-of-range querystring values to the safe bounds", async () => {
+		const { server: srv, wss } = createSshWebServer({
+			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
+			pty: ptyMock,
+		});
+		server = srv;
+		await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+		const ws = {
+			send: () => {},
+			on: (event, fn) => {
+				ws._handlers = ws._handlers || {};
+				ws._handlers[event] = fn;
+			},
+			close: () => {
+				if (ws._handlers?.close) ws._handlers.close();
+			},
+		};
+		wss.emit("connection", ws, { url: "/ws?cols=99999&rows=99999" });
+
+		assert.ok(ptyMock._shell);
+		assert.strictEqual(ptyMock._shell._spawned.opts.cols, 512);
+		assert.strictEqual(ptyMock._shell._spawned.opts.rows, 128);
 	});
 
 	it("writes a JSON resize frame to the shell as raw input", async () => {
