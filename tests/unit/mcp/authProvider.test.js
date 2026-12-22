@@ -157,7 +157,12 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
-			const res = await fetch(`http://localhost:${port}/callback?code=abc123&state=${state}`);
+			// Use 127.0.0.1 rather than `localhost`: the callback server binds to
+			// 0.0.0.0, and resolving the `localhost` hostname requires DNS or an
+			// /etc/hosts entry. Environments without either (containers, sandboxes)
+			// fail the lookup with EAI_AGAIN, which leaves this await pending and
+			// hangs the suite instead of failing cleanly.
+			const res = await fetch(`http://127.0.0.1:${port}/callback?code=abc123&state=${state}`);
 			assert.strictEqual(res.status, 200);
 			const entry = readResponseStore();
 			assert.strictEqual(entry.code, "abc123");
@@ -169,7 +174,7 @@ describe("LangChainOAuthClientProvider", () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 0 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
-			const res = await fetch(`http://localhost:${port}/callback?code=abc123&state=wrong`);
+			const res = await fetch(`http://127.0.0.1:${port}/callback?code=abc123&state=wrong`);
 			assert.strictEqual(res.status, 400);
 			const entry = readResponseStore();
 			assert.strictEqual(entry.error, "state_mismatch");
@@ -181,7 +186,7 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
-			const res = await fetch(`http://localhost:${port}/callback?state=${state}`);
+			const res = await fetch(`http://127.0.0.1:${port}/callback?state=${state}`);
 			assert.strictEqual(res.status, 400);
 			const entry = readResponseStore();
 			assert.strictEqual(entry.error, "missing_code");
@@ -193,7 +198,7 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
-			await fetch(`http://localhost:${port}/callback?code=abc123&state=${state}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=abc123&state=${state}`);
 			await provider._stopCallbackServer();
 			assert.strictEqual(readResponseStore(), undefined);
 		});
@@ -205,7 +210,7 @@ describe("LangChainOAuthClientProvider", () => {
 			provider.saveCodeVerifier("verifier");
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
-			await fetch(`http://localhost:${port}/callback?code=code123&state=${provider.state()}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=code123&state=${provider.state()}`);
 			const params = provider.prepareTokenRequest("app:mcp");
 			assert.strictEqual(params.get("grant_type"), "authorization_code");
 			assert.strictEqual(params.get("code"), "code123");
@@ -224,7 +229,7 @@ describe("LangChainOAuthClientProvider", () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
-			await fetch(`http://localhost:${port}/callback?code=code123&state=${provider.state()}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=code123&state=${provider.state()}`);
 			const params = provider.prepareTokenRequest("app:mcp");
 			assert.strictEqual(params.get("code_verifier"), null);
 			await provider._stopCallbackServer();
@@ -234,7 +239,7 @@ describe("LangChainOAuthClientProvider", () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
-			await fetch(`http://localhost:${port}/callback?code=captured-code&state=${provider.state()}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=captured-code&state=${provider.state()}`);
 			const params = provider.prepareTokenRequest("app:mcp");
 			assert.strictEqual(params.get("code"), "captured-code");
 			await provider._stopCallbackServer();
@@ -254,7 +259,7 @@ describe("LangChainOAuthClientProvider", () => {
 			const provider = await createAuthProvider({ flow: "browser", callbackPort: 4567 });
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
-			await fetch(`http://localhost:${port}/callback?code=store-code&state=${provider.state()}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=store-code&state=${provider.state()}`);
 			// Clear the instance code to simulate the store-only path.
 			provider._authorizationCode = undefined;
 			const params = provider.prepareTokenRequest("app:mcp");
@@ -498,7 +503,7 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
-			await fetch(`http://localhost:${port}/callback?code=abc123&state=${state}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=abc123&state=${state}`);
 			await provider._stopCallbackServer();
 			assert.strictEqual(provider._callbackServer, undefined);
 			assert.strictEqual(readResponseStore(), undefined);
@@ -518,7 +523,7 @@ describe("LangChainOAuthClientProvider", () => {
 			await provider._startCallbackServer();
 			const port = provider._callbackServer.address().port;
 			const state = provider.state();
-			await fetch(`http://localhost:${port}/callback?code=stale&state=${state}`);
+			await fetch(`http://127.0.0.1:${port}/callback?code=stale&state=${state}`);
 			await provider._stopCallbackServer();
 			// Start a new flow; the stale entry must not be returned.
 			await provider._startCallbackServer();
