@@ -1051,8 +1051,6 @@ const handlers = {
 			case "add": {
 				if (!input.path) return { ok: false, error: "worktree add requires a path" };
 				if (!input.branch) return { ok: false, error: "worktree add requires a branch" };
-				if (input.create !== false && !input.ref)
-					return { ok: false, error: "worktree add requires a ref" };
 				// Reject paths that would create a nested worktree inside the repo.
 				const rootRes = await runGit(["rev-parse", "--show-toplevel"], cwd);
 				if (rootRes.code === 0) {
@@ -1065,8 +1063,18 @@ const handlers = {
 						};
 					}
 				}
+				// When `create` is false, attach to the existing branch. When
+				// `create` is true (the default), create a new branch via `-b`
+				// unless the branch already exists — in which case fall back to
+				// attaching to it, since `git worktree add -b` would fail with
+				// "a branch named '<branch>' already exists".
+				let branchExists = false;
+				if (input.create !== false) {
+					const check = await runGit(["rev-parse", "--verify", `refs/heads/${input.branch}`], cwd);
+					branchExists = check.code === 0;
+				}
 				const args =
-					input.create === false
+					input.create === false || branchExists
 						? ["worktree", "add", input.path, input.branch]
 						: ["worktree", "add", "-b", input.branch, input.path];
 				if (input.ref) args.push(input.ref);
@@ -1770,7 +1778,10 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 			depth: z.number().int().positive().optional().describe("clone --depth"),
 		})
 		.superRefine((val, ctx) => {
-			// worktree add requires path and branch; ref is required only when creating a new branch.
+			// worktree add requires path and branch. `ref` is optional: when
+			// `create` is true the runtime detects whether the branch already
+			// exists and either creates it via `-b` (from `ref` or HEAD) or
+			// attaches to it, so a `ref` is not strictly required.
 			if (val.action === "worktree" && val.sub === "add") {
 				for (const field of ["path", "branch"]) {
 					if (!val[field]) {
@@ -1780,13 +1791,6 @@ export const git = tool((input, options = {}) => gitImpl(input, options), {
 							message: `worktree add requires a ${field}`,
 						});
 					}
-				}
-				if (val.create !== false && !val.ref) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						path: ["ref"],
-						message: "worktree add requires a ref",
-					});
 				}
 			}
 		}),

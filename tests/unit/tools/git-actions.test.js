@@ -338,6 +338,24 @@ describe("tools - git actions (real repo)", () => {
 		assert.equal(getWorktreeCwd(), "");
 	});
 
+	it("worktree add attaches to an existing branch with default create", async () => {
+		setProjectCwd(dir);
+		const branch = "wtcwd-default-attach-branch";
+		sh("branch", branch);
+		const wtPath = path.join(os.tmpdir(), `madz wtcwd-default-attach ${Date.now()}`);
+		const add = await g({
+			action: "worktree",
+			sub: "add",
+			path: wtPath,
+			branch,
+		});
+		assert.equal(add.ok, true, add.error);
+		assert.equal(getWorktreeCwd(), path.resolve(dir, wtPath));
+		const rm = await g({ action: "worktree", sub: "remove", path: wtPath });
+		assert.equal(rm.ok, true, rm.error);
+		assert.equal(getWorktreeCwd(), "");
+	});
+
 	it("worktree remove failure restores the git tool cwd", async () => {
 		setProjectCwd(dir);
 		const wtPath = path.join(os.tmpdir(), `madz wtcwd-fail ${Date.now()}`);
@@ -492,13 +510,16 @@ describe("tools - git actions (real repo)", () => {
 			create: false,
 		});
 		assert.ok(ok.success, JSON.stringify(ok.error));
-		const missingRef = git.schema.safeParse({
+		// `ref` is optional: the runtime detects whether the branch exists and
+		// either creates it via `-b` or attaches to it, so a missing `ref` is
+		// accepted even with the default `create` value.
+		const noRef = git.schema.safeParse({
 			action: "worktree",
 			sub: "add",
 			path: "/tmp/wt",
 			branch: "new-branch",
 		});
-		assert.equal(missingRef.success, false);
+		assert.ok(noRef.success, JSON.stringify(noRef.error));
 	});
 
 	// --- Worktree invariant guard tests ---
