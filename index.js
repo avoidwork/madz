@@ -455,14 +455,16 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 	return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
 		// Capture the message state before this turn so an interrupt can restore
 		// to it, dropping only the aborted turn's partial assistant output. The
-		// incoming HumanMessage is included in the baseline so it is preserved
-		// on the thread after an interrupt — the conversation continues from the
-		// user's message, not from an empty thread. Best effort: if the read
-		// fails, fall back to an empty baseline (the previous behavior).
+		// baseline is the thread state at the start of the turn: prior history
+		// for a normal dispatch, or the paused state for a clarify resume. The
+		// incoming HumanMessage is deliberately NOT included — it is added to
+		// the thread by the stream, and the session state pops it on interrupt,
+		// so including it would leave a ghost message in the thread that the
+		// displayed conversation no longer has. Best effort: if the read fails,
+		// fall back to an empty baseline (the previous behavior).
 		try {
 			const state = await agent.getState(currentSessionConfig());
-			const inputMessages = Array.isArray(input?.messages) ? input.messages : [];
-			turnBaselineMessages = [...(state?.values?.messages ?? []), ...inputMessages];
+			turnBaselineMessages = state?.values?.messages ?? [];
 		} catch (_err) {
 			turnBaselineMessages = [];
 		}

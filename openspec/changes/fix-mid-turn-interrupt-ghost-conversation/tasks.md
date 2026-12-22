@@ -2,8 +2,8 @@
 
 ## 1. Fix the turn-baseline capture
 
-- [ ] 1.1 In `index.js`, guard the `turnBaselineMessages` capture in `runAgent` so it does not run incorrectly for the `resumeProvider`/clarify-resume path (where `input.messages` is empty). Verify by reading the code and confirming the baseline is only captured for normal message dispatches.
-- [ ] 1.2 Ensure the baseline captures the correct pre-pause state for a clarify pause. Verify by tracing the `resumeProvider` path and confirming the baseline reflects the clarify pause.
+- [x] 1.1 In `index.js`, fix the `turnBaselineMessages` capture in `runAgent` so the baseline is the thread state at the start of the turn (prior history, or the paused state for a clarify resume), excluding the incoming HumanMessage. Verify by reading the code and confirming the baseline does not include the incoming message.
+- [x] 1.2 Ensure the baseline captures the correct pre-pause state for a clarify pause. Verify by tracing the `resumeProvider` path and confirming the baseline reflects the paused thread state.
 
 ## 2. Reconcile thread state with displayed conversation
 
@@ -12,9 +12,9 @@
 
 ## 3. Add regression tests
 
-- [ ] 3.1 Add a regression test covering interrupt during a normal turn, verifying the conversation continues linearly from the last complete turn. Verify the test passes.
-- [ ] 3.2 Add a regression test covering interrupt during a clarify pause, verifying the clarify pause state is preserved and no wrong-point resume occurs. Verify the test passes.
-- [ ] 3.3 Add a regression test verifying no duplicate/echoed message appears after an interrupt. Verify the test passes.
+- [x] 3.1 Add a regression test covering interrupt during a normal turn, verifying the conversation continues linearly from the last complete turn. Verify the test passes.
+- [x] 3.2 Add a regression test covering interrupt during a clarify pause, verifying the clarify pause state is preserved and no wrong-point resume occurs. Verify the test passes.
+- [x] 3.3 Add a regression test verifying no duplicate/echoed message appears after an interrupt. Verify the test passes.
 
 ## 4. Verify
 

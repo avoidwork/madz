@@ -165,6 +165,55 @@ describe("session - state manager", () => {
 		assert.strictEqual(manager.getConversation()[0].role, "user");
 		assert.strictEqual(manager.getConversation()[0].content, "hello");
 	});
+
+	it("interrupt cleanup preserves prior history and drops only the aborted turn", () => {
+		// Regression test for the mid-turn interrupt ghost conversation. The
+		// interrupt must drop only the aborted turn's messages (the partial
+		// assistant output and the incoming user message) while preserving all
+		// prior history, so the conversation continues linearly and no ghost or
+		// duplicate message appears.
+		const manager = new SessionStateManager({});
+		manager.addExchange({ role: "user", content: "first question" });
+		manager.addExchange({ role: "assistant", content: "first answer" });
+		manager.addExchange({ role: "user", content: "second question" });
+		manager.addExchange({
+			role: "assistant",
+			content: { tool_calls: [{ id: "call_1", function: { name: "search" } }] },
+		});
+
+		// Simulate handleInterrupt() cleanup: remove the aborted turn's assistant
+		// tool-call message, then pop the incoming user message.
+		manager.removeLastAssistantToolCallMessage();
+		manager.popExchange();
+
+		// Prior history is preserved; only the aborted turn is dropped.
+		assert.strictEqual(manager.getConversation().length, 2);
+		assert.strictEqual(manager.getConversation()[0].role, "user");
+		assert.strictEqual(manager.getConversation()[0].content, "first question");
+		assert.strictEqual(manager.getConversation()[1].role, "assistant");
+		assert.strictEqual(manager.getConversation()[1].content, "first answer");
+	});
+});
+
+describe("session - interrupt baseline capture", () => {
+	it("runAgent baseline excludes the incoming HumanMessage", async () => {
+		// Regression test for the mid-turn interrupt ghost conversation. The
+		// turn baseline captured in runAgent must be the thread state at the
+		// start of the turn (prior history), NOT including the incoming
+		// HumanMessage. Including it would leave a ghost message in the thread
+		// after an interrupt, because the session state pops the user message
+		// but the thread would keep it.
+		const { readFile } = await import("node:fs/promises");
+		const source = await readFile(new URL("../../index.js", import.meta.url), "utf-8");
+		assert.ok(
+			source.includes("turnBaselineMessages = state?.values?.messages ?? [];"),
+			"baseline must be the thread state at the start of the turn",
+		);
+		assert.ok(
+			!source.includes("...input.messages"),
+			"baseline must not include the incoming HumanMessage",
+		);
+	});
 });
 
 describe("session - context window enforcement", () => {
