@@ -26,6 +26,11 @@ async function fixture() {
 		{ flow: "browser", callbackPort: 0 },
 		{ serverUrl: "https://app.base44.com/mcp", serverName: "base44" },
 	);
+	// Shorten the callback timeout so a poll left awaiting the code promise
+	// settles quickly instead of holding the event loop for the full default
+	// (5 minutes). The tests drive the callback directly, so the timeout never
+	// fires in the passing paths; it only matters for cleanup.
+	provider._callbackTimeout = 50;
 	const authFn = async (prov, opts) => {
 		if (opts.authorizationCode === undefined) {
 			await prov.saveCodeVerifier("verifier");
@@ -45,7 +50,12 @@ async function fixture() {
  */
 function visitCallback(provider) {
 	const port = provider._callbackServer.address().port;
-	return fetch(`http://localhost:${port}/callback?code=the-code&state=${provider.state()}`);
+	// Use 127.0.0.1 rather than `localhost`: the callback server binds to
+	// 0.0.0.0, and resolving the `localhost` hostname requires DNS or an
+	// /etc/hosts entry. Environments without either (containers, sandboxes)
+	// fail the lookup with EAI_AGAIN, which fails these tests instead of
+	// exercising the exchange path.
+	return fetch(`http://127.0.0.1:${port}/callback?code=the-code&state=${provider.state()}`);
 }
 
 describe("pollForAuthorization", () => {
