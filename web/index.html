@@ -55,16 +55,6 @@
 				ws.send(data);
 			}
 		});
-
-		// Tell the server the fitted dimensions so the PTY matches the
-		// rendered terminal. The server's /ws handler recognizes this JSON
-		// control frame and calls shell.resize(); without it the PTY stays
-		// pinned at 80x24 and output wraps at 80 columns.
-		term.onResize(({ cols, rows }) => {
-			if (ws && ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: "resize", cols, rows }));
-			}
-		});
 	</script>
 </body>
 </html>

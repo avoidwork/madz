@@ -110,20 +110,6 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 		shell.onData((data) => ws.send(Buffer.from(data)));
 		shell.onExit(() => ws.close());
 		ws.on("message", (data) => {
-			// The client sends a JSON resize control message; everything else is
-			// raw terminal input. Distinguish them so control frames are not
-			// written to the shell as literal text.
-			if (typeof data === "string" && data.startsWith("{")) {
-				try {
-					const msg = JSON.parse(data);
-					if (msg.type === "resize" && typeof shell.resize === "function") {
-						shell.resize(msg.cols, msg.rows);
-						return;
-					}
-				} catch {
-					// Not JSON — fall through and treat as raw input.
-				}
-			}
 			shell.write(data);
 		});
 		ws.on("close", () => shell.kill());
