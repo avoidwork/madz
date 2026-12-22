@@ -34,6 +34,18 @@ const SCOPE_DISCIPLINE_INSTRUCTION =
 const DIRECTIVE_EXECUTION_INSTRUCTION =
 	"### DIRECTIVE EXECUTION\nTreat clear user directions as commands to execute, not propositions to validate. When given a clear, unambiguous directive, execute it cleanly and report the result — do not debate it, qualify it, hedge, or ask permission to do what was already instructed. The single exception is genuine ambiguity or a real risk of doing the wrong thing: then ask once, crisply, and do not argue or offer a menu of alternatives.";
 
+// Token replaced in each subagent prompt with the network-egress directive.
+// Mirrors the SILENT_MODE_TOKEN replacement mechanism.
+const NETWORK_EGRESS_TOKEN = "<!-- NETWORK_EGRESS_INSTRUCTION -->";
+
+// Always-on network-egress directive appended to every subagent prompt.
+// Injected unconditionally from createAgentDefinition() so all subagents know
+// to pass `network: true` to the restrictedProcess tool for network-dependent
+// commands, without duplicating the text across the individual prompt files.
+// Mirrors the NETWORK EGRESS RULE block carried by the skills.
+const NETWORK_EGRESS_INSTRUCTION =
+	"### NETWORK EGRESS\nShell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.";
+
 /**
  * Agent configuration entries.
  * @type {{ name: string, promptFile: string, description: string }[]}
@@ -133,6 +145,8 @@ async function createAgentDefinition(name, promptFile, description) {
 		const silentEnabled = loadConfig()?.agent?.silent === true;
 		const silentReplacement = silentEnabled ? SILENT_MODE_INSTRUCTION : "";
 		prompt = prompt.replaceAll(SILENT_MODE_TOKEN, silentReplacement);
+		// Replace the network-egress token with the always-on directive.
+		prompt = prompt.replaceAll(NETWORK_EGRESS_TOKEN, NETWORK_EGRESS_INSTRUCTION);
 		// Append the always-on scope-discipline directive to every subagent.
 		agent.systemPrompt = `${prompt}\n\n${SCOPE_DISCIPLINE_INSTRUCTION}\n\n${DIRECTIVE_EXECUTION_INSTRUCTION}`;
 		logger.debug(`[${name}] Prompt loaded (${agent.systemPrompt.length} chars)`);
