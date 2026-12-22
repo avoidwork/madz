@@ -189,6 +189,25 @@ describe("Agent Definitions", () => {
 			}
 		});
 
+		it("should inject the network-egress directive into every subagent prompt", () => {
+			const directive =
+				"Shell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.";
+			for (const agent of ALL_AGENTS) {
+				ok(
+					agent.systemPrompt.includes("### NETWORK EGRESS"),
+					`${agent.name} should have NETWORK EGRESS section`,
+				);
+				ok(
+					agent.systemPrompt.includes(directive),
+					`${agent.name} should include the network-egress directive text`,
+				);
+				ok(
+					!agent.systemPrompt.includes("<!-- NETWORK_EGRESS_INSTRUCTION -->"),
+					`${agent.name} should strip the NETWORK_EGRESS_INSTRUCTION token`,
+				);
+			}
+		});
+
 		it("should have SAFETY section for all agents", () => {
 			for (const agent of ALL_AGENTS) {
 				ok(agent.systemPrompt.includes("### SAFETY"), `${agent.name} should have SAFETY section`);

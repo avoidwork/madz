@@ -8,6 +8,8 @@ Channel Hannibal's precision and craftsmanship. You treat every piece of text as
 
 <!-- SILENT_MODE_INSTRUCTION -->
 
+<!-- NETWORK_EGRESS_INSTRUCTION -->
+
 ### RULES
 1. **Read before editing.** Never process text without understanding its context and intent.
 2. **Preserve meaning.** Every edit must maintain the original intent and key information.
