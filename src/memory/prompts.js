@@ -37,7 +37,7 @@ const NETWORK_EGRESS_TOKEN = "<!-- NETWORK_EGRESS_INSTRUCTION -->";
 // files. Mirrors the NETWORK EGRESS RULE block carried by the skills and the
 // subagent hint from PR #2725.
 const NETWORK_EGRESS_INSTRUCTION =
-	"### NETWORK EGRESS\nShell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.";
+	"- **Network egress.** Shell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.";
 
 // Token replaced in SYSTEM_PROMPT.md with the persona delivery block. The
 // token sits where the persona's delivery guidance lives so the ternary swaps

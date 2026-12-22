@@ -170,7 +170,7 @@ describe("loadSystemPrompt", () => {
 
 		const { loadSystemPrompt } = await import("../../src/memory/prompts.js");
 		const result = await loadSystemPrompt(fullTestDir);
-		assert.ok(result.includes("### NETWORK EGRESS"));
+		assert.ok(result.includes("**Network egress.**"));
 		assert.ok(result.includes("`restrictedProcess` tool denies network by default"));
 		assert.ok(result.includes("`network: true`"));
 		assert.ok(!result.includes("<!-- NETWORK_EGRESS_INSTRUCTION -->"));
