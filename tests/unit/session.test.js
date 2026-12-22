@@ -203,11 +203,17 @@ describe("session - interrupt baseline capture", () => {
 		// HumanMessage. Including it would leave a ghost message in the thread
 		// after an interrupt, because the session state pops the user message
 		// but the thread would keep it.
+		//
+		// The baseline logic now lives in src/stream/turnBaseline.js and is
+		// exercised against a real checkpointer in
+		// tests/unit/stream/turnBaseline.test.js. This test pins the wiring:
+		// runAgent must capture through captureTurnBaseline, not re-inline the
+		// message read.
 		const { readFile } = await import("node:fs/promises");
 		const source = await readFile(new URL("../../index.js", import.meta.url), "utf-8");
 		assert.ok(
-			source.includes("turnBaselineMessages = state?.values?.messages ?? [];"),
-			"baseline must be the thread state at the start of the turn",
+			source.includes("turnBaselineMessages = captureTurnBaseline(state);"),
+			"runAgent must capture the baseline through captureTurnBaseline",
 		);
 		assert.ok(
 			!source.includes("...input.messages"),
