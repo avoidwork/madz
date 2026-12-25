@@ -24,7 +24,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/* && \
     ssh-keygen -A && \
     useradd -m -d /home/madz -s /bin/bash -G node madz && \
-    mkdir -p /run/sshd /root/.cache /home/madz/.local/share/madz/logs && \
+    mkdir -p /run/sshd /root/.cache /home/madz/.cache /home/madz/.local/share/madz/logs && \
     printf '%s\n' '#!/bin/sh' '[ -f /etc/profile.d/madz-env.sh ] && . /etc/profile.d/madz-env.sh' 'if [ -x "/app" ]; then' '    cd /app && exec node --expose-gc index.js --mode interactive' 'fi' > /etc/profile.d/madz-app.sh && \
     passwd -d madz && \
     # Dev container: allow empty passwords for SSH access
@@ -93,6 +93,10 @@ RUN npm install -g @fission-ai/openspec@latest
 # every global install, so a future `npm install -g` cannot silently re-break
 # ownership as long as it stays the last ownership operation on the cache.
 RUN chown -R madz:node /home/madz/.npm
+# The sandbox mounts a tmpfs at ~/.cache (see restrictedProcess), and cache-writing
+# tools (git credential helpers, pip, cargo) run as the madz user. Ensure the
+# directory exists and is owned by madz so those commands succeed without EACCES.
+RUN chown -R madz:node /home/madz/.cache
 
 # Build-time assertion: fail the build if the npm cache is not owned by madz,
 # so the ownership regression cannot ship.
