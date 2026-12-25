@@ -245,6 +245,15 @@ export function buildBwrapArgs(command, network) {
 	// absent or fails sandbox path validation, in which case nothing is mounted.
 	if (homePath) {
 		args.push("--ro-bind-try", homePath, homePath);
+		// Make the npm cache writable inside the sandbox. The home directory is
+		// read-only above, but npm needs to write its cache (_cacache) and log
+		// files (_logs); without this, every cache-writing npm command fails with
+		// EROFS. A tmpfs overlays exactly ~/.npm — bubblewrap applies mounts in
+		// argument order, so this lands on top of the read-only bind and nowhere
+		// else, leaving the rest of the home directory untouched. The cache is
+		// intentionally ephemeral: correctness over warmth. --tmpfs creates the
+		// mountpoint in the sandbox namespace, so no host directory is required.
+		args.push("--tmpfs", join(homePath, ".npm"));
 	}
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");

@@ -58,6 +58,21 @@ function hasReadOnlyBind(args, target) {
 	return false;
 }
 
+/**
+ * Find a --tmpfs mount for the given path in a bwrap argument list.
+ * @param {string[]} args - The bwrap argument list
+ * @param {string} target - The path expected to be mounted as tmpfs
+ * @returns {boolean} True when a tmpfs mount for the path is present
+ */
+function hasTmpfsMount(args, target) {
+	for (let i = 0; i < args.length - 1; i++) {
+		if (args[i] === "--tmpfs" && args[i + 1] === target) {
+			return true;
+		}
+	}
+	return false;
+}
+
 before(() => {
 	// The tool resolves the seccomp filter path from config.appPath, which is
 	// normally pinned at bootstrap. Tests must set it so buildBwrapArgs emits a
@@ -370,6 +385,51 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 			process.env.HOME = outside;
 			const args = buildBwrapArgs("echo hi", false);
 			assert.ok(!args.includes(outside), "an out-of-allowlist home must not widen the sandbox");
+		} finally {
+			process.env.HOME = original;
+		}
+	});
+
+	it("mounts the npm cache directory as writable tmpfs", () => {
+		// Regression (#2760): the read-only home bind made ~/.npm unwritable,
+		// so every cache-writing npm command failed with EROFS. A tmpfs must
+		// overlay exactly <home>/.npm.
+		const home = withExistingHome();
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(
+			hasTmpfsMount(args, join(home, ".npm")),
+			`expected a tmpfs mount for ${join(home, ".npm")}`,
+		);
+	});
+
+	it("mounts the npm cache tmpfs after the read-only home bind", () => {
+		// bubblewrap applies mounts in argument order; the tmpfs must come
+		// after the ro-bind or it would be shadowed by the read-only mount.
+		const home = withExistingHome();
+		const args = buildBwrapArgs("echo hi", false);
+		const roIndex = args.indexOf("--ro-bind-try");
+		const homeBindIndex = args.indexOf(home, roIndex);
+		const tmpfsIndex = args.indexOf("--tmpfs", homeBindIndex);
+		assert.ok(homeBindIndex !== -1, "expected the home read-only bind");
+		assert.ok(tmpfsIndex !== -1, "expected the npm tmpfs mount");
+		assert.ok(
+			tmpfsIndex > homeBindIndex,
+			"the npm tmpfs must be applied after the home read-only bind",
+		);
+		assert.strictEqual(args[tmpfsIndex + 1], join(home, ".npm"));
+	});
+
+	it("omits the npm cache tmpfs when the home directory is absent", () => {
+		const original = process.env.HOME;
+		const missing = "/nonexistent-home-for-test-xyzzy";
+		try {
+			process.env.HOME = missing;
+			const args = buildBwrapArgs("echo hi", false);
+			// No home, no npm mount — nothing malformed may be emitted.
+			assert.ok(
+				!args.includes(join(missing, ".npm")),
+				"an absent home must not produce an npm tmpfs mount",
+			);
 		} finally {
 			process.env.HOME = original;
 		}
