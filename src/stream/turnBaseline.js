@@ -17,6 +17,16 @@ import { RemoveMessage } from "@langchain/core/messages";
  * adds it to the thread and the session state pops it on interrupt, so
  * including it would leave a ghost message on the thread that the displayed
  * conversation no longer has. See issue #2738.
+ *
+ * The baseline also captures the `_summarizationEvent` channel. The model's
+ * context window is rebuilt on every call as
+ * `[summaryMessage, ...messages.slice(cutoffIndex)]` from that event plus the
+ * `messages` channel (see `src/agent/effectiveMessages.js`). If summarization
+ * fired during the aborted turn, restoring only `messages` would leave a stale
+ * event whose `cutoffIndex` could exceed the restored baseline, collapsing the
+ * model's window to just the summary — every prior message removed. Capturing
+ * and restoring the event alongside the messages keeps the two in sync. See
+ * issue #2757.
  */
 
 /**
@@ -26,11 +36,15 @@ import { RemoveMessage } from "@langchain/core/messages";
  * a normal dispatch, or the paused state for a `clarify` resume. The incoming
  * `HumanMessage` is never included — see the module docs.
  * @param {Object} [state] - Graph state from `agent.getState(...)`, or undefined
- * @returns {Array} The message array to restore on interrupt (empty when the
- *   state is missing or has no messages)
+ * @returns {{messages: Array, summarizationEvent: Object|null}} The baseline to
+ *   restore on interrupt (empty messages and null event when the state is
+ *   missing or has no messages)
  */
 export function captureTurnBaseline(state) {
-	return state?.values?.messages ?? [];
+	return {
+		messages: state?.values?.messages ?? [],
+		summarizationEvent: state?.values?._summarizationEvent ?? null,
+	};
 }
 
 /**
@@ -39,12 +53,19 @@ export function captureTurnBaseline(state) {
  * `RemoveMessage({ id: "__remove_all__" })` clears the checkpointed `messages`
  * channel, and the baseline is re-applied after it, so the thread holds exactly
  * the pre-turn history. Unlike a `__remove_all__`-only reset this preserves the
- * conversation instead of wiping the whole thread.
- * @param {Array} baseline - The baseline captured by `captureTurnBaseline`
- * @returns {{ messages: Array }} The `updateState` values payload
+ * conversation instead of wiping the whole thread. The `_summarizationEvent` is
+ * restored (or cleared) so the model's effective context window matches the
+ * restored thread.
+ * @param {{messages: Array, summarizationEvent: Object|null}} baseline - The
+ *   baseline captured by `captureTurnBaseline`
+ * @returns {{messages: Array, _summarizationEvent: Object|null}} The
+ *   `updateState` values payload
  */
 export function buildBaselineRestore(baseline) {
-	return { messages: [new RemoveMessage({ id: "__remove_all__" }), ...(baseline ?? [])] };
+	return {
+		messages: [new RemoveMessage({ id: "__remove_all__" }), ...(baseline?.messages ?? [])],
+		_summarizationEvent: baseline?.summarizationEvent ?? undefined,
+	};
 }
 
 /**
@@ -55,7 +76,8 @@ export function buildBaselineRestore(baseline) {
  * unavailable.
  * @param {Object} agent - The compiled agent (needs `updateState`)
  * @param {Object} config - LangGraph runnable config carrying `thread_id`
- * @param {Array} baseline - The baseline captured by `captureTurnBaseline`
+ * @param {{messages: Array, summarizationEvent: Object|null}} baseline - The
+ *   baseline captured by `captureTurnBaseline`
  * @param {Function} [onError] - Called with the error when the reset fails
  * @returns {Promise<boolean>} True when the thread was restored
  */
