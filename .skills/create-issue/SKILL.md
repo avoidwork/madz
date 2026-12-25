@@ -318,6 +318,8 @@ GitHub issue bodies have a 65,536 character limit. If your audit findings are la
 
 ### 7. Report
 
+Before printing the summary, verify each claimed artifact exists where the user expects it. Read back the issue body sections (e.g., `gh issue view <ID> --json body` and confirm the expected sections are present), and if the run touched a PR, verify the PR exists (`gh pr view <PR> --json url`). A completion report is a claim requiring evidence — do not report an artifact as produced unless you have verified it exists.
+
 Print a final summary:
 
 ```
@@ -341,6 +343,7 @@ Audit: <brief note on what was found — e.g., "root cause identified in callHan
 - **`#` characters in content are link triggers.** GitHub interprets `#` as a link trigger in certain contexts. Omit `#` in inline content (e.g., `line 42` not `line #42`), but preserve valid issue references like `resolves #42`.
 - **Label discipline is strict.** Only `bug`, `feature`, `chore`, `docs`, and `test` labels are valid. Never use `enhancement`, `improvement`, `refactor`, or any other label.
 - **Environment section must be populated.** If the template has an Environment section, always fill it with live machine details — never leave placeholders.
+- **Verify the artifact the user asked about.** If the user's request references a specific artifact (e.g., a PR, an issue, a file), verify that artifact rather than only the ones the skill's internal steps touch. The skill's own verification is narrower than its report — scope verification to the question asked.
 
 ## Examples
 

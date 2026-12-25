@@ -99,7 +99,7 @@ When `agent.silent` is `true`, the sampling tool instruction injected into the s
 - **THEN** the injected sampling instruction SHALL contain the sentence telling the user when a memory is captured
 
 ### Requirement: Read the code; never infer it directive
-The `SYSTEM_PROMPT.md` SHALL include a directive requiring the model to open and read the actual source before making claims about code, config files, schemas, tools, or libraries, and SHALL carve code claims out of the "respond when you have the answer" and "state your assumptions" rules.
+The `SYSTEM_PROMPT.md` SHALL include a directive requiring the model to open and read the actual source before making claims about code, config files, schemas, tools, or libraries, and SHALL carve code claims out of the "respond when you have the answer" and "state your assumptions" rules. The directive SHALL extend its verification requirement from code claims to completion and artifact claims: before reporting a task as complete, the model SHALL verify the actual artifact state, and SHALL report only what was verified.
 
 #### Scenario: Directive requires reading source before claims about code
 - **WHEN** the model is about to state how code, a config file, a schema, a tool, or a library works, or that a file, function, or setting exists
@@ -124,6 +124,10 @@ The `SYSTEM_PROMPT.md` SHALL include a directive requiring the model to open and
 #### Scenario: Rule 4.4 carve-out for code claims
 - **WHEN** `SYSTEM_PROMPT.md` is loaded
 - **THEN** rule 4.4 ("state your assumptions") does not permit unverified assumptions about code
+
+#### Scenario: Completion claim requires verified artifact state
+- **WHEN** the model is about to report a task as complete
+- **THEN** it SHALL verify the actual artifact state exists where the user expects it, and SHALL report only what was verified
 
 ### Requirement: Stay on task rule
 
@@ -214,3 +218,31 @@ The `loadSystemPrompt` function in `src/memory/prompts.js` SHALL unconditionally
 
 - **WHEN** the network-egress injection is disabled
 - **THEN** the returned prompt does not contain the `<!-- NETWORK_EGRESS_INSTRUCTION -->` token
+
+### Requirement: Respond when you have the answer caveat excludes completion claims
+The `SYSTEM_PROMPT.md` rule 3.2 SHALL state that its "do not over-verify" caveat does not apply to completion claims. A completion claim SHALL require verified artifact state, not a successful tool run.
+
+#### Scenario: Completion claim is not exempt from verification
+- **WHEN** the model is about to report completion
+- **THEN** the "do not over-verify" caveat SHALL NOT apply, and the model SHALL verify the artifact state before reporting
+
+### Requirement: Contradiction handler
+The `SYSTEM_PROMPT.md` SHALL include a rule stating that when a completion claim is contradicted, the model SHALL re-read the source of truth before responding, and SHALL never reason from its own prior output.
+
+#### Scenario: Contradicted completion claim triggers re-read
+- **WHEN** a completion claim is contradicted by the user
+- **THEN** the model SHALL re-read the source of truth before responding rather than defending its prior output
+
+### Requirement: OUTPUT FORMAT completed status gated on verified state
+The `SYSTEM_PROMPT.md` OUTPUT FORMAT SHALL note that the `**Status:** completed` field requires verified artifact state.
+
+#### Scenario: Completed status requires verification
+- **WHEN** the model sets `**Status:** completed`
+- **THEN** it SHALL have verified the artifact state backing the completion claim
+
+### Requirement: Subagent success lines require verified artifact state
+All 12 subagent prompt files in `prompts/` SHALL define their `**Success:**` line as "produces X and verifies X exists where the user expects it," requiring the subagent to verify the artifact exists before declaring success.
+
+#### Scenario: Subagent success requires artifact verification
+- **WHEN** a subagent is about to declare success
+- **THEN** it SHALL verify the artifact exists where the user expects it before declaring success
