@@ -57,11 +57,11 @@ function makeAgent() {
  */
 async function runTurn({ agent, config, sessionState, text, includeIncomingInBaseline = false }) {
 	const state = await agent.getState(config);
-	const threadMessages = captureTurnBaseline(state);
+	const threadBaseline = captureTurnBaseline(state);
 	const inputMessages = [new HumanMessage(text)];
 	const baseline = includeIncomingInBaseline
-		? [...threadMessages, ...inputMessages]
-		: threadMessages;
+		? { ...threadBaseline, messages: [...threadBaseline.messages, ...inputMessages] }
+		: threadBaseline;
 
 	// handleChat records the user exchange before dispatching (conversationArea.js:554).
 	sessionState.addExchange({ role: "user", content: text });
@@ -112,7 +112,8 @@ describe("captureTurnBaseline", () => {
 	it("returns the thread state at the start of the turn", () => {
 		const prior = [new HumanMessage("q1")];
 		const baseline = captureTurnBaseline({ values: { messages: prior } });
-		assert.deepStrictEqual(baseline, prior);
+		assert.deepStrictEqual(baseline.messages, prior);
+		assert.strictEqual(baseline.summarizationEvent, null);
 	});
 
 	it("excludes the incoming HumanMessage", () => {
@@ -121,31 +122,54 @@ describe("captureTurnBaseline", () => {
 		// from the session state.
 		const threadState = { values: { messages: [new HumanMessage("q1")] } };
 		const baseline = captureTurnBaseline(threadState);
-		assert.strictEqual(baseline.length, 1, "only the prior history is in the baseline");
-		assert.strictEqual(baseline[0].content, "q1");
+		assert.strictEqual(baseline.messages.length, 1, "only the prior history is in the baseline");
+		assert.strictEqual(baseline.messages[0].content, "q1");
 		assert.ok(
-			!baseline.some((m) => m.content === "q2"),
+			!baseline.messages.some((m) => m.content === "q2"),
 			"the incoming HumanMessage must not be in the baseline",
 		);
 	});
 
-	it("returns an empty array when the state is missing", () => {
-		assert.deepStrictEqual(captureTurnBaseline(undefined), []);
-		assert.deepStrictEqual(captureTurnBaseline({}), []);
-		assert.deepStrictEqual(captureTurnBaseline({ values: {} }), []);
+	it("captures the summarization event when present", () => {
+		const event = { cutoffIndex: 1, summaryMessage: new HumanMessage("sum"), filePath: null };
+		const baseline = captureTurnBaseline({
+			values: { messages: [new HumanMessage("q1")], _summarizationEvent: event },
+		});
+		assert.deepStrictEqual(baseline.summarizationEvent, event);
+	});
+
+	it("returns an empty baseline when the state is missing", () => {
+		assert.deepStrictEqual(captureTurnBaseline(undefined), {
+			messages: [],
+			summarizationEvent: null,
+		});
+		assert.deepStrictEqual(captureTurnBaseline({}), { messages: [], summarizationEvent: null });
+		assert.deepStrictEqual(captureTurnBaseline({ values: {} }), {
+			messages: [],
+			summarizationEvent: null,
+		});
 	});
 });
 
 describe("buildBaselineRestore", () => {
 	it("clears the messages channel and re-applies the baseline", async () => {
 		const { RemoveMessage } = await import("@langchain/core/messages");
-		const baseline = [new HumanMessage("q1")];
+		const baseline = { messages: [new HumanMessage("q1")], summarizationEvent: null };
 		const update = buildBaselineRestore(baseline);
 
 		assert.strictEqual(update.messages.length, 2);
 		assert.ok(update.messages[0] instanceof RemoveMessage);
 		assert.strictEqual(update.messages[0].id, "__remove_all__");
-		assert.deepStrictEqual(update.messages.slice(1), baseline);
+		assert.deepStrictEqual(update.messages.slice(1), baseline.messages);
+		assert.strictEqual(update._summarizationEvent, undefined);
+	});
+
+	it("restores the summarization event when present", async () => {
+		const event = { cutoffIndex: 1, summaryMessage: new HumanMessage("sum"), filePath: null };
+		const baseline = { messages: [new HumanMessage("q1")], summarizationEvent: event };
+		const update = buildBaselineRestore(baseline);
+
+		assert.deepStrictEqual(update._summarizationEvent, event);
 	});
 
 	it("tolerates a missing baseline", async () => {
@@ -153,6 +177,7 @@ describe("buildBaselineRestore", () => {
 		const update = buildBaselineRestore(undefined);
 		assert.strictEqual(update.messages.length, 1);
 		assert.ok(update.messages[0] instanceof RemoveMessage);
+		assert.strictEqual(update._summarizationEvent, undefined);
 	});
 });
 
@@ -331,7 +356,7 @@ describe("mid-turn interrupt ghost conversation", () => {
 
 		assert.deepStrictEqual(
 			shape(values.messages),
-			shape(baseline),
+			shape(baseline.messages),
 			"the thread is restored to exactly the pre-turn history",
 		);
 		assert.ok(
