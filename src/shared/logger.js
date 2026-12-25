@@ -1,4 +1,12 @@
-import { createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import {
+	closeSync,
+	createWriteStream,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	unlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import os from "node:os";
 import pino from "pino";
@@ -161,18 +169,36 @@ export function getLogDirectory() {
 // ---------------------------------------------------------------------------
 
 /**
- * Try to create the log directory recursively.
- * Returns true on success, false if creation fails (unwritable directory).
- * @param {string} dir - Directory path to create
- * @returns {boolean} True if directory was created or already exists
+ * Try to create the log directory recursively and probe actual writability.
+ * A directory that already exists on a read-only mount (EROFS) or lacks write
+ * permission (EACCES) passes mkdirSync but fails the write probe, so the
+ * caller's fallback chain is reached (issue #2762).
+ * @param {string} dir - Directory path to create and probe
+ * @returns {boolean} True if the directory exists and is writable
  */
 /* node:coverage disable — requires unwritable filesystem */
 function tryCreateDirectory(dir) {
 	try {
 		mkdirSync(dir, { recursive: true });
+		// Probe actual writability: mkdirSync succeeds on an existing
+		// read-only directory, so an actual write test is required to
+		// detect EROFS/EACCES on mounts that already contain the dir.
+		const probePath = join(dir, `.madz-write-probe-${process.pid}`);
+		const fd = openSync(probePath, "a");
+		try {
+			closeSync(fd);
+		} finally {
+			try {
+				unlinkSync(probePath);
+			} catch (unlinkErr) {
+				// Probe file may already be gone; bind the error so it is
+				// not silently discarded (AGENTS.md §1.1).
+				logError(unlinkErr, `Failed to remove write probe ${probePath}`);
+			}
+		}
 		return true;
 	} catch (err) {
-		logError(err, `Failed to create log directory ${dir}`);
+		logError(err, `Failed to create or write log directory ${dir}`);
 		return false;
 	}
 }
@@ -206,10 +232,55 @@ if (process.env.NODE_ENV === "test") {
 	let errorStream = null;
 	let devNull = null;
 
+	// Async write fallback (issue #2762): a stream whose target becomes
+	// unwritable mid-run (EROFS/EACCES) must not emit an unhandled 'error'
+	// event. The first such error degrades the logger to a dev-null sink
+	// (or silent pino when dev-null is unavailable). The flag makes the
+	// swap idempotent so repeated stream errors cannot loop.
+	let degraded = false;
+
+	/**
+	 * Handle an async write error on a pino file stream. On EROFS/EACCES the
+	 * failing stream is destroyed and the logger degrades to a dev-null (or
+	 * silent) sink exactly once; other errors are logged and the stream is
+	 * left intact.
+	 * @param {Error} err - The stream error to handle
+	 * @returns {void}
+	 */
+	function handleStreamError(err) {
+		if (err?.code !== "EROFS" && err?.code !== "EACCES") {
+			logError(err, "Log stream write error");
+			return;
+		}
+		if (degraded) {
+			return;
+		}
+		degraded = true;
+		logError(err, "Log destination unwritable; degrading to silent logging");
+		try {
+			if (!devNull) {
+				devNull = createWriteStream("/dev/null");
+				devNull.on("error", (devNullErr) => {
+					// Bind the error so it is not silently discarded
+					// (AGENTS.md §1.1); nothing further can be done.
+					logError(devNullErr, "Dev-null fallback stream failed");
+				});
+			}
+			infoStream = devNull;
+			errorStream = devNull;
+			pinoLogger = pino({ level: "silent" });
+		} catch (swapErr) {
+			// Both the stream and the swap failed — go silent rather than throw.
+			logError(swapErr, "Failed to swap log streams; going silent");
+			pinoLogger = pino({ level: "silent" });
+		}
+	}
+
 	/* node:coverage disable — file stream fallbacks require unwritable filesystem */
 	// Attempt to open info file stream
 	try {
 		infoStream = createWriteStream(infoPath, { flags: "a" });
+		infoStream.on("error", handleStreamError);
 	} catch (err) {
 		// If info stream fails, try /dev/null as fallback
 		logError(err, `Failed to open info log stream ${infoPath}`);
@@ -224,6 +295,7 @@ if (process.env.NODE_ENV === "test") {
 	// Attempt to open error file stream
 	try {
 		errorStream = createWriteStream(errorPath, { flags: "a" });
+		errorStream.on("error", handleStreamError);
 	} catch (err) {
 		// If error stream fails but we have devNull, reuse it
 		logError(err, `Failed to open error log stream ${errorPath}`);
