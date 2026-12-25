@@ -419,6 +419,18 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		assert.strictEqual(args[tmpfsIndex + 1], join(home, ".npm"));
 	});
 
+	it("mounts the ~/.cache directory as writable tmpfs", () => {
+		// The read-only home bind also made ~/.cache unwritable, so cache-
+		// writing tools (git credential helpers, pip, cargo) failed with
+		// EROFS. A tmpfs must overlay exactly <home>/.cache.
+		const home = withExistingHome();
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(
+			hasTmpfsMount(args, join(home, ".cache")),
+			`expected a tmpfs mount for ${join(home, ".cache")}`,
+		);
+	});
+
 	it("omits the npm cache tmpfs when the home directory is absent", () => {
 		const original = process.env.HOME;
 		const missing = "/nonexistent-home-for-test-xyzzy";

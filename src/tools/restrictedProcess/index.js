@@ -254,6 +254,12 @@ export function buildBwrapArgs(command, network) {
 		// intentionally ephemeral: correctness over warmth. --tmpfs creates the
 		// mountpoint in the sandbox namespace, so no host directory is required.
 		args.push("--tmpfs", join(homePath, ".npm"));
+		// The home directory is read-only above, but tools also write to
+		// ~/.cache (e.g. git credential helpers, pip, cargo, and other
+		// cache-writing tools). Mount a tmpfs there too so those commands
+		// succeed without weakening the read-only guarantee for the rest of
+		// the home directory.
+		args.push("--tmpfs", join(homePath, ".cache"));
 	}
 	args.push("--chdir", cwd);
 	args.push("--seccomp", "3");
