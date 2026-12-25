@@ -19,6 +19,16 @@ if [ -f "package-lock.json" ] || [ -f "package.json" ]; then
   TEST_CMD="npm test"
   START_CMD="npm start"
   npm install
+  # npm gates package install scripts (postinstall, node-gyp rebuild, etc.)
+  # behind an explicit allowlist. Native modules (better-sqlite3, sharp,
+  # node-pty, puppeteer, protobufjs) ship install scripts that are NOT run
+  # until approved. If `npm install` prints "install-scripts ... not yet
+  # covered by allowScripts", the packages install but their scripts are
+  # skipped — native bindings may be missing at runtime. Review and approve:
+  #   npm install-scripts ls
+  #   npm install-scripts approve <pkg>
+  # then re-run `npm install` so the approved scripts execute. Only approve
+  # scripts for packages this project actually depends on.
 elif [ -f "pnpm-lock.yaml" ]; then
   PKG_MANAGER="pnpm"
   TEST_CMD="pnpm test"
@@ -103,3 +113,5 @@ echo "START_CMD=$START_CMD"
 ```
 
 Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command and set `PKG_MANAGER`, `TEST_CMD`, and `START_CMD` accordingly. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline. A broken dependency state must not be committed.
+
+**npm install scripts:** `npm install` may exit 0 while skipping package install scripts (postinstall, node-gyp rebuild) that are not covered by the `allowScripts` allowlist — the warning reads `install-scripts N packages have install scripts not yet covered by allowScripts`. Native modules (better-sqlite3, sharp, node-pty, puppeteer, protobufjs) are commonly affected; without their scripts, native bindings are missing at runtime and tests or the app may fail later with confusing errors. After the install, check for the warning; if present, run `npm install-scripts ls` to review, approve the scripts for packages this project actually depends on (`npm install-scripts approve <pkg>`), and re-run `npm install` so the approved scripts execute. Do not approve scripts blindly — treat the allowlist as a security boundary.
