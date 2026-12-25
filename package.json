@@ -143,5 +143,13 @@
     "xml2js": "^0.6.2",
     "yargs": "^18.2.0",
     "zod": "^4.6.7"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "better-sqlite3@13.2.0": true,
+    "sharp@0.32.6": true,
+    "sharp@0.35.6": true,
+    "node-pty@1.1.0": true,
+    "puppeteer@26.1.0": true
   }
 }
