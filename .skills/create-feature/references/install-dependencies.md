@@ -34,6 +34,17 @@ elif [ -f "pnpm-lock.yaml" ]; then
   TEST_CMD="pnpm test"
   START_CMD="pnpm start"
   pnpm install
+  # pnpm 10+ blocks dependency lifecycle scripts (postinstall, install,
+  # preinstall) by default — the same class of gate as npm's allowScripts.
+  # If `pnpm install` prints "Ignored build scripts: <pkg>", the packages
+  # install but their build scripts are skipped — native bindings (esbuild,
+  # sharp, prisma) may be missing at runtime. Recovery:
+  #   pnpm approve-builds            # interactive allowlist
+  # or declare the allowlist in config for CI/agents (non-interactive):
+  #   pnpm-workspace.yaml: onlyBuiltDependencies: [<pkg>, ...]   (pnpm 10)
+  #   pnpm-workspace.yaml: allowBuilds: ...                      (pnpm 11+)
+  # then re-run `pnpm install`. Only approve packages this project actually
+  # depends on; do not use dangerouslyAllowAllBuilds.
 elif [ -f "yarn.lock" ]; then
   PKG_MANAGER="yarn"
   TEST_CMD="yarn test"
@@ -115,3 +126,7 @@ echo "START_CMD=$START_CMD"
 Verify the install succeeded before proceeding. If the project uses a package manager not listed above, use its equivalent install command and set `PKG_MANAGER`, `TEST_CMD`, and `START_CMD` accordingly. **Never swallow an install failure with `|| true`** — if any install command returns non-zero, abort the pipeline. A broken dependency state must not be committed.
 
 **npm install scripts:** `npm install` may exit 0 while skipping package install scripts (postinstall, node-gyp rebuild) that are not covered by the `allowScripts` allowlist — the warning reads `install-scripts N packages have install scripts not yet covered by allowScripts`. Native modules (better-sqlite3, sharp, node-pty, puppeteer, protobufjs) are commonly affected; without their scripts, native bindings are missing at runtime and tests or the app may fail later with confusing errors. After the install, check for the warning; if present, run `npm install-scripts ls` to review, approve the scripts for packages this project actually depends on (`npm install-scripts approve <pkg>`), and re-run `npm install` so the approved scripts execute. Do not approve scripts blindly — treat the allowlist as a security boundary.
+
+**pnpm build scripts:** pnpm 10+ applies the same gate to dependency lifecycle scripts — `pnpm install` may exit 0 while skipping them, with the warning `Ignored build scripts: <pkg>`. Native modules (esbuild, sharp, prisma) are commonly affected. The interactive `pnpm approve-builds` prompt blocks agents and CI; for non-interactive runs, declare the allowlist in `pnpm-workspace.yaml` instead (`onlyBuiltDependencies` on pnpm 10, `allowBuilds` on pnpm 11+) and re-run `pnpm install`. Never use `dangerouslyAllowAllBuilds` — it disables the protection entirely.
+
+**Other ecosystems:** yarn classic (1.x) and pip run install/build hooks by default with no allowlist gate; cargo's `build.rs` is part of compilation; `go mod download` has no scripts. No action needed for those. (Yarn 4.14+ and bun do gate scripts — `enableScripts` and `trustedDependencies` respectively — but neither is installed in the container.)
