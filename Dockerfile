@@ -20,7 +20,7 @@ FROM node:26-slim
 
 # System packages
 RUN apt-get update && \
-    apt-get install -y python3 ruby curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap libsqlite3-dev libyaml-dev zlib1g-dev pkg-config && \
+    apt-get install -y python3 ruby ruby-dev curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap libsqlite3-dev libyaml-dev zlib1g-dev pkg-config && \
     rm -rf /var/lib/apt/lists/* && \
     ssh-keygen -A && \
     useradd -m -d /home/madz -s /bin/bash -G node madz && \
@@ -32,8 +32,9 @@ RUN apt-get update && \
     printf '%s\n' 'AcceptEnv *' >> /etc/ssh/sshd_config
 
 # Ruby toolchain — Bundler and Rails at pinned versions for reproducible builds.
-# Native gem build libraries (libsqlite3-dev, libyaml-dev, zlib1g-dev, pkg-config)
-# are installed above so these gems compile without missing-header errors.
+# ruby-dev provides the headers and mkmf library needed to compile native gem
+# extensions (nokogiri, etc.); libsqlite3-dev, libyaml-dev, zlib1g-dev, and
+# pkg-config supply the system libraries those extensions link against.
 RUN gem install bundler:2.7.2 rails:8.1.4.1 --no-document
 
 # Terraform & tflint — downloaded binaries (not in Debian repos)
