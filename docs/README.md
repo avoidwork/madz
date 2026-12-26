@@ -14,6 +14,7 @@ The documentation for the madz AI harness. This directory is organized for reade
 | **Look up a config key**                                                 | [CONFIGURATION.md](./CONFIGURATION.md)                |
 | **Set up for development / write skills**                                | [DEVELOPMENT.md](./DEVELOPMENT.md)                    |
 | **Look up a bundled skill**                                              | [SKILLS.md](./SKILLS.md)                              |
+| **See the languages madz supports**                                      | [LANGUAGES.md](./LANGUAGES.md)                        |
 | **Run the software factory** (issue → release pipeline)                  | [SOFTWARE_FACTORY.md](./SOFTWARE_FACTORY.md)          |
 | **Understand the architecture** (how subsystems fit together)            | [OVERVIEW.md](./OVERVIEW.md)                          |
 | **Trace how the code actually runs** (call chains, data flows)           | [FLOWS.md](./FLOWS.md)                                |
@@ -36,6 +37,7 @@ The documentation for the madz AI harness. This directory is organized for reade
 | [CONFIGURATION.md](./CONFIGURATION.md)     | Operator                | Nothing          | `config.yaml` reference, logging, status bar, summarization                           |
 | [DEVELOPMENT.md](./DEVELOPMENT.md)         | Contributor             | Node.js          | Testing, setup, extending skills, directory layout                                    |
 | [SKILLS.md](./SKILLS.md)                   | All                     | Nothing          | The bundled skills shipped in `.skills/`                                              |
+| [LANGUAGES.md](./LANGUAGES.md)             | All                     | Nothing          | The languages madz supports, their toolchains, and how auditing works                 |
 | [SOFTWARE_FACTORY.md](./SOFTWARE_FACTORY.md) | Novice → Advanced     | Docker           | The issue → release pipeline, running it from GitHub issues, mounting projects, scheduling |
 | [OVERVIEW.md](./OVERVIEW.md)               | Intermediate → Advanced | TUTORIAL         | Architecture, subsystems, data flows                                                  |
 | [FLOWS.md](./FLOWS.md)                     | Advanced                | OVERVIEW         | Call chains and data flows for every primary code path                                |
