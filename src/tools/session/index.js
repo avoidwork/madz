@@ -10,9 +10,11 @@ import { z } from "zod";
 import { rejectFieldForAction } from "../common.js";
 import { searchImpl } from "./search.js";
 import { reflectionImpl } from "./reflection.js";
+import { stateImpl } from "./state.js";
 
 export { searchImpl } from "./search.js";
 export { reflectionImpl } from "./reflection.js";
+export { stateImpl } from "./state.js";
 
 // ---------------------------------------------------------------------------
 // Action dispatch
@@ -22,12 +24,12 @@ export { reflectionImpl } from "./reflection.js";
  * Valid actions for the session domain tool.
  * @type {string[]}
  */
-export const SESSION_ACTIONS = ["search", "reflection"];
+export const SESSION_ACTIONS = ["search", "reflection", "state"];
 
 /**
  * Dispatch the `session` domain tool on its `action` field.
  * @param {object} input - Tool input with action and action-specific fields
- * @param {string} input.action - Action to perform: search or reflection
+ * @param {string} input.action - Action to perform: search, reflection, or state
  * @param {object} [options] - Runtime options
  * @returns {Promise<{ ok: boolean, error?: string }>} Structured result
  */
@@ -48,6 +50,8 @@ export async function sessionImpl(input, options = {}) {
 			return reflectionImpl(input, {
 				sessionsDir: options.sessionsDir || "memory/sessions/",
 			});
+		case "state":
+			return stateImpl(input, options);
 		default:
 			return { ok: false, error: `Invalid action: ${action}` };
 	}
@@ -72,6 +76,7 @@ export const sessionSchema = z
 		limit: z.number().optional().describe("Maximum search results (search action)"),
 		ignorePatterns: z.array(z.string()).optional().describe("Exclusion patterns (reflection)"),
 		windowDays: z.number().optional().describe("Days to look back (reflection action)"),
+		threadId: z.string().optional().describe("Thread ID to read (state action)"),
 	})
 	.superRefine((data, ctx) => {
 		const { action } = data;
@@ -81,6 +86,7 @@ export const sessionSchema = z
 		rejectField("limit", ["search"]);
 		rejectField("ignorePatterns", ["reflection"]);
 		rejectField("windowDays", ["reflection"]);
+		rejectField("threadId", ["state"]);
 	});
 
 // ---------------------------------------------------------------------------
@@ -93,6 +99,6 @@ export const sessionSchema = z
 export const session = tool(sessionImpl, {
 	name: "session",
 	description:
-		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations) and `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data).",
+		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations), `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data), and `state` (read the current thread's persisted message history and effective context window from the checkpointer).",
 	schema: sessionSchema,
 });

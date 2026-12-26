@@ -5,7 +5,7 @@ import { agents } from "./agents/index.js";
 import { image, imageImpl } from "./image/index.js";
 import { memory } from "./memory/index.js";
 import { sampling } from "./sampling/index.js";
-import { session } from "./session/index.js";
+import { session, sessionImpl } from "./session/index.js";
 import { processTool } from "./process/index.js";
 import { restrictedProcessTool } from "./restrictedProcess/index.js";
 import { skill, skillImpl } from "./skills/index.js";
@@ -445,6 +445,7 @@ export const TOOLS = {
  * @param {object} [options.registry] - SkillRegistry instance for skill creation
  * @param {string} [options.sessionsDir] - Path to sessions directory
  * @param {string} [options.contextDir] - Directory for memory entries
+ * @param {object} [options.checkpointer] - LangGraph checkpointer instance for the session state action
  * @param {object} [options.config] - Resolved config object from loadConfig()
  * @param {object} [options.config.providers] - Provider configs (openai, openrouter, fal)
  * @param {object} [options.config.search] - Search backend configs
@@ -465,6 +466,7 @@ export const CONSUMED_RUNTIME_OPTION_KEYS = [
 	"registry",
 	"sessionsDir",
 	"contextDir",
+	"checkpointer",
 	"openaiApiKey",
 	"falApiKey",
 	"samplingEnabled",
@@ -484,6 +486,7 @@ export async function buildToolConfig(options) {
 		registry,
 		sessionsDir = "memory/sessions/",
 		contextDir = "memory/context/",
+		checkpointer,
 		config,
 	} = options;
 
@@ -501,6 +504,8 @@ export async function buildToolConfig(options) {
 		registry,
 		sessionsDir,
 		contextDir,
+		// LangGraph checkpointer for the session state action
+		checkpointer,
 		// Resolved provider API keys from config (env var resolved values)
 		openaiApiKey: credentials?.apiKey,
 		falApiKey: falCredentials?.apiKey,
@@ -707,6 +712,25 @@ export async function buildToolConfig(options) {
 					{ name: "skill", description: TOOLS.skill.description, schema: TOOLS.skill.schema },
 				);
 				tools.push(skillTool);
+				continue;
+			}
+
+			case "session": {
+				if (!hasAllPerms) continue;
+				// Inject the checkpointer and the current thread_id so the `state`
+				// action can read the persisted message history and effective
+				// context window from the checkpointer. The thread_id comes from
+				// the runnable config at invocation time.
+				const sessionTool = tool(
+					(input, runnableConfig) =>
+						sessionImpl(input, {
+							...options,
+							checkpointer: runtimeOptions.checkpointer,
+							threadId: runnableConfig?.configurable?.thread_id,
+						}),
+					{ name: "session", description: TOOLS.session.description, schema: TOOLS.session.schema },
+				);
+				tools.push(sessionTool);
 				continue;
 			}
 
