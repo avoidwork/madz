@@ -14,7 +14,7 @@ See proposal.md - Why. The review-code skill uses a deterministic per-language r
 - **Catalog structure mirrors the existing per-language catalogs.** The Kotlin catalog uses the same table shape (ID, Category, Rule, Severity, Detection), a Structural Rules section, and a Best Practices section. This keeps the audit method uniform across languages and lets the existing detection/scoring code run unchanged.
 - **Rule IDs follow the existing namespace.** The catalog uses `SEC-*`, `BUG-*`, and `PERF-*` IDs consistent with the other catalogs, so findings aggregate into the same severity buckets. Severities are fixed per rule and never re-graded.
 - **Detection patterns are grep-able.** Each rule's detection column is a `grep -rnE` pattern the audit method can run directly. Structural rules (e.g., coroutine misuse requiring cross-statement reasoning) are documented in a Structural Rules section with concrete checkable criteria.
-- **Dockerfile changes are additive.** The Kotlin compiler is installed via a download block (Kotlin is not in Debian repos), following the Terraform/tflint pattern. The assertion is added after the Ruby assertion. No reordering of existing layers.
+- **Dockerfile changes are additive.** The Kotlin compiler is installed via the existing apt-get line (the `kotlin` package is available in Debian 13). The assertion is added after the C/C++ assertion. No reordering of existing layers.
 - **Fixture tests use `node:test` + `assert`.** The project's test runner is `node --test`; the fixture test reads the Kotlin fixture files and asserts the catalog produces the expected findings.
 
 ## Risks / Trade-offs

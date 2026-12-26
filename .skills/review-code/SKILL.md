@@ -1,8 +1,8 @@
 ---
 name: review-code
-description: Audits a directory tree for bugs, security vulnerabilities, and performance issues across the languages installed in the project Dockerfile (JavaScript/TypeScript, Python, Ruby, Go, Java, Rust, C/C++, Terraform, Shell). Uses a deterministic per-language rule catalog with fixed severities and a weighted scoring rubric. Prompts the user (via the clarify tool) whether to file one consolidated issue per target via /create-issue. Supports four input modes — a pull request (`/review-code pr <number>`), pending working-tree changes (`/review-code pending`, `--staged`, `--unstaged`), a named path (a single file or directory), and the default directory-tree discovery (`/review-code` with no target). Use when auditing a codebase for language-specific code quality.
+description: Audits a directory tree for bugs, security vulnerabilities, and performance issues across the languages installed in the project Dockerfile (JavaScript/TypeScript, Python, Ruby, Go, Java, Rust, C/C++, Terraform, Shell, Kotlin). Uses a deterministic per-language rule catalog with fixed severities and a weighted scoring rubric. Prompts the user (via the clarify tool) whether to file one consolidated issue per target via /create-issue. Supports four input modes — a pull request (`/review-code pr <number>`), pending working-tree changes (`/review-code pending`, `--staged`, `--unstaged`), a named path (a single file or directory), and the default directory-tree discovery (`/review-code` with no target). Use when auditing a codebase for language-specific code quality.
 license: BSD 3-Clause
-compatibility: Supports JS/TS, Python, Ruby, Go, Java, Rust, C/C++, Terraform, and Shell. Requires git CLI and gh CLI for issue creation, and the decision tool for grade assignment.
+compatibility: Supports JS/TS, Python, Ruby, Go, Java, Rust, C/C++, Terraform, Shell, and Kotlin. Requires git CLI and gh CLI for issue creation, and the decision tool for grade assignment.
 metadata:
   version: 2.6.0
   target: .  # source directories are discovered within the cwd at runtime
@@ -36,6 +36,7 @@ The skill supports the languages installed in the project's `Dockerfile`. Each l
 | C / C++ | `.c`, `.h`, `.cpp`, `.hpp`, `.cc`, `.cxx`, `.hxx` | `references/c-cpp.md` |
 | Terraform | `.tf`, `.hcl` | `references/terraform.md` |
 | Shell | `.sh`, `.bash` | `references/shell.md` |
+| Kotlin | `.kt`, `.kts` | `references/kotlin.md` |
 
 **Load the rule catalog for each language you encounter.** Read the corresponding `references/<language>.md` before auditing files of that language. Do not audit a language without its catalog.
 

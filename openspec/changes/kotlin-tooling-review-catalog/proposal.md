@@ -6,8 +6,8 @@ The madz sovereign software factory installs toolchains for Python, Ruby, Go, Ja
 
 ## What Changes
 
-- Add the Kotlin compiler to the Dockerfile runtime stage via a download block (Kotlin is not in Debian repos), following the Terraform/tflint pattern.
-- Add a build-time assertion (`RUN kotlinc -version`) after the existing Ruby assertion, so a broken Kotlin toolchain is caught at build time.
+- Add the Kotlin compiler to the Dockerfile runtime stage via the existing apt-get line (the `kotlin` package is available in Debian 13).
+- Add a build-time assertion (`RUN kotlinc -version`) after the C/C++ assertion, so a broken Kotlin toolchain is caught at build time.
 - Add `.skills/review-code/references/kotlin.md`, a Kotlin rule catalog covering null safety violations (platform types, `!!` abuse), coroutine misuse (GlobalScope, missing structured concurrency), data class pitfalls (mutable properties, equals/hashCode), and Java interop hazards.
 - Add a Kotlin row to the Language Support table in `.skills/review-code/SKILL.md` (extensions `.kt`, `.kts`, catalog `references/kotlin.md`).
 - Update the review-code SKILL.md frontmatter description and compatibility lines to include Kotlin.
@@ -26,7 +26,7 @@ The madz sovereign software factory installs toolchains for Python, Ruby, Go, Ja
 
 ## Impact
 
-- `Dockerfile` — runtime stage download block and a new build-time assertion.
+- `Dockerfile` — add `kotlin` to the apt-get line and a new build-time assertion.
 - `.skills/review-code/SKILL.md` — Language Support table, frontmatter description, compatibility line.
 - `.skills/review-code/references/kotlin.md` — new rule catalog.
 - `tests/fixtures/` — new Kotlin fixture files.

@@ -2,8 +2,8 @@
 
 ## 1. Dockerfile tooling
 
-- [ ] 1.1 Add a download block that fetches the Kotlin compiler and installs it to /usr/local/bin, and verify `kotlinc` is available on PATH
-- [ ] 1.2 Add `RUN kotlinc -version` after the Ruby assertion and verify the line exists after the Ruby assertion
+- [ ] 1.1 Add `kotlin` to the apt-get line in the Dockerfile runtime stage, and verify `kotlinc` is available on PATH
+- [ ] 1.2 Add `RUN kotlinc -version` after the C/C++ assertion and verify the line exists after the C/C++ assertion
 
 ## 2. Kotlin rule catalog
 
