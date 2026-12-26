@@ -102,6 +102,6 @@ export const sessionSchema = z
 export const session = tool(sessionImpl, {
 	name: "session",
 	description:
-		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations by session file), `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data), and `state` (read a thread's persisted message history and effective context window from the checkpointer; omitting `threadId` reads the current thread, and the result includes both the full `messages` history and the `effectiveMessages` window the model sees).",
+		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations by session file), `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data), and `state` (read a thread's persisted message history and effective context window from the checkpointer; omitting `threadId` reads the current thread, and the result includes both the `messages` history and the `effectiveMessages` window the model sees, each reduced to compact objects with role, content, tool calls, and id).",
 	schema: sessionSchema,
 });
