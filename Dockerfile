@@ -20,7 +20,7 @@ FROM node:26-slim
 
 # System packages
 RUN apt-get update && \
-    apt-get install -y python3 ruby ruby-dev curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap libsqlite3-dev libyaml-dev zlib1g-dev pkg-config clang clang-format clang-tidy cppcheck && \
+    apt-get install -y python3 ruby ruby-dev curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap libsqlite3-dev libyaml-dev zlib1g-dev pkg-config clang clang-format clang-tidy cppcheck scala && \
     rm -rf /var/lib/apt/lists/* && \
     ssh-keygen -A && \
     useradd -m -d /home/madz -s /bin/bash -G node madz && \
@@ -109,6 +109,10 @@ RUN ruby --version && bundle --version && rails --version
 # Build-time assertion: fail the build if the C/C++ toolchain is incomplete,
 # so a broken toolchain is caught at build time rather than at first use.
 RUN clang --version && clang-tidy --version && cppcheck --version
+
+# Build-time assertion: fail the build if the Scala toolchain is incomplete,
+# so a broken toolchain is caught at build time rather than at first use.
+RUN scala -version
 
 COPY --from=builder --chown=madz:node /app/node_modules ./node_modules
 COPY --from=builder --chown=madz:node /app/package*.json ./
