@@ -36,7 +36,8 @@ describe("review-code Kotlin rule catalog", () => {
 	it("detects hardcoded secrets in the fixture", async () => {
 		const content = await readFile(join(FIXTURES, "hardcoded_secret.kt"), "utf8");
 		assert.ok(
-			countMatches(String.raw`(password|api[_-]?key|token|secret)\s*=\s*["'][^"']+["']`, content) > 0,
+			countMatches(String.raw`(password|api[_-]?key|token|secret)\s*=\s*["'][^"']+["']`, content) >
+				0,
 			"hardcoded secret should be flagged",
 		);
 	});
@@ -66,6 +67,9 @@ describe("review-code Kotlin rule catalog", () => {
 	it("detects object equality with == in the fixture", async () => {
 		const content = await readFile(join(FIXTURES, "object_equality.kt"), "utf8");
 		// Two String references compared with ==
-		assert.ok(countMatches(String.raw`\b\w+\s*==\s*\w+`, content) > 0, "object equality should be flagged");
+		assert.ok(
+			countMatches(String.raw`\b\w+\s*==\s*\w+`, content) > 0,
+			"object equality should be flagged",
+		);
 	});
 });
