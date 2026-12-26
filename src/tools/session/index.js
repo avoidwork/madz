@@ -76,7 +76,10 @@ export const sessionSchema = z
 		limit: z.number().optional().describe("Maximum search results (search action)"),
 		ignorePatterns: z.array(z.string()).optional().describe("Exclusion patterns (reflection)"),
 		windowDays: z.number().optional().describe("Days to look back (reflection action)"),
-		threadId: z.string().optional().describe("Thread ID to read (state action)"),
+		threadId: z
+			.string()
+			.optional()
+			.describe("Thread ID to read (state action); defaults to the current thread when omitted"),
 	})
 	.superRefine((data, ctx) => {
 		const { action } = data;
@@ -99,6 +102,6 @@ export const sessionSchema = z
 export const session = tool(sessionImpl, {
 	name: "session",
 	description:
-		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations), `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data), and `state` (read the current thread's persisted message history and effective context window from the checkpointer).",
+		"Session domain tool. Dispatches on an `action` enum: `search` (retrieve, keyword-search, or browse past conversations by session file), `reflection` (read session files, filter by date window and ignore patterns, and extract user messages as structured data), and `state` (read a thread's persisted message history and effective context window from the checkpointer; omitting `threadId` reads the current thread, and the result includes both the full `messages` history and the `effectiveMessages` window the model sees).",
 	schema: sessionSchema,
 });
