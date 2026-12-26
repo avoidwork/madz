@@ -483,6 +483,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		registry: skillRegistry,
 		sessionsDir: join(config.appPath, config.memory.sessionsDir),
 		contextDir: join(config.appPath, config.memory.contextDir),
+		checkpointer,
 		config,
 	};
 
