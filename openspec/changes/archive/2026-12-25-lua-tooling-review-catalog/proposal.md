@@ -6,7 +6,7 @@ The madz sovereign software factory installs toolchains for Python, Ruby, Go, Ja
 
 ## What Changes
 
-- Add `lua5.4`, `luajit`, `luarocks`, and `luacheck` to the Dockerfile runtime stage apt-get install line.
+- Add `lua5.4`, `luajit`, and `luarocks` to the Dockerfile runtime stage apt-get install line; install `luacheck` via `luarocks install luacheck` (it is a LuaRocks module, not a Debian package).
 - Add a build-time assertion (`RUN lua5.4 -v && luacheck --version`) after the existing Ruby assertion, so a broken Lua toolchain is caught at build time.
 - Add `.skills/review-code/references/lua.md`, a Lua rule catalog covering global variable leaks, nil handling, coroutine misuse, string concatenation in hot paths, and shadowed variables.
 - Add a Lua row to the Language Support table in `.skills/review-code/SKILL.md` (extension `.lua`, catalog `references/lua.md`).
