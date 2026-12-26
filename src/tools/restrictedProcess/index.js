@@ -206,7 +206,13 @@ export function buildBwrapArgs(command, network) {
 		"--ro-bind",
 		"/proc",
 		"/proc",
-		"--tmpfs",
+		// Bind the host /tmp read-write so it persists as a scratchpad across
+		// sandboxed executions. The host /tmp is a real directory already
+		// admitted by config.sandbox.paths; a --tmpfs would discard writes when
+		// the sandbox exits, which breaks the skills' guidance to use /tmp as a
+		// persistent scratchpad.
+		"--bind",
+		"/tmp",
 		"/tmp",
 		"--setenv",
 		"HOME",

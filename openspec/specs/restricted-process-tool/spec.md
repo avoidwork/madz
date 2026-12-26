@@ -78,7 +78,8 @@ The system SHALL expose a config-driven network allowlist for the sandboxed comm
 - **THEN** the tool reports `network: "allowed"` and the command runs normally
 
 ### Requirement: bubblewrap namespace isolation with graceful degradation
-The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`. The system SHALL bind `/dev/urandom` inside the bubblewrap sandbox so commands that read random bytes succeed. The system SHALL pass the command to the inner shell as a separate argv element rather than embedding it in a shell string, so that newlines in multi-line commands are preserved. The system SHALL pass the seccomp filter to bubblewrap as a file descriptor via the spawn stdio rather than a shell redirection. The system SHALL bind the application root (`config.appPath`) inside the bubblewrap sandbox so that git commands can resolve a worktree's git directory, and SHALL bind the resolved command cwd so the command's working files remain accessible, and SHALL set the working directory (`--chdir`) to the resolved command cwd. The system SHALL bind the home directory read-only inside the bubblewrap sandbox so that the `$HOME` value exported into the namespace resolves to a real directory, and SHALL bind `/etc/passwd` and `/etc/group` read-only so that user and group lookups for the invoking uid succeed. Both binds SHALL be omitted, without failing the sandbox, when the host path is absent or fails sandbox path validation.
+
+The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binary is available, and SHALL degrade gracefully when it is not. When bubblewrap is used, the system SHALL include `--share-net` in the bubblewrap argument list only when network egress is allowed, and SHALL omit it when network egress is denied. The system SHALL bind each path in `config.sandbox.paths` writable inside the bubblewrap sandbox, while keeping the rest of the filesystem read-only. The `config.sandbox.paths` allowlist SHALL include `/dev/null`. The system SHALL bind `/dev/urandom` inside the bubblewrap sandbox so commands that read random bytes succeed. The system SHALL pass the command to the inner shell as a separate argv element rather than embedding it in a shell string, so that newlines in multi-line commands are preserved. The system SHALL pass the seccomp filter to bubblewrap as a file descriptor via the spawn stdio rather than a shell redirection. The system SHALL bind the application root (`config.appPath`) inside the bubblewrap sandbox so that git commands can resolve a worktree's git directory, and SHALL bind the resolved command cwd so the command's working files remain accessible, and SHALL set the working directory (`--chdir`) to the resolved command cwd. The system SHALL bind the home directory read-only inside the bubblewrap sandbox so that the `$HOME` value exported into the namespace resolves to a real directory, and SHALL bind `/etc/passwd` and `/etc/group` read-only so that user and group lookups for the invoking uid succeed. Both binds SHALL be omitted, without failing the sandbox, when the host path is absent or fails sandbox path validation. The system SHALL bind `/tmp` read-write from the host inside the bubblewrap sandbox so that files written to `/tmp` persist across sandboxed executions, rather than mounting `/tmp` as an ephemeral tmpfs that is discarded when the sandbox exits. The `~/.npm` and `~/.cache` directories SHALL remain mounted as ephemeral tmpfs so those caches are not persisted.
 
 #### Scenario: bubblewrap available
 - **WHEN** the `bwrap` binary is present on PATH
@@ -179,6 +180,18 @@ The system SHALL wrap the sandboxed command in bubblewrap when the `bwrap` binar
 #### Scenario: absent user database degrades gracefully
 - **WHEN** the bubblewrap argument list is built and `/etc/passwd` or `/etc/group` does not exist on the host
 - **THEN** the argument list omits the missing file and the sandbox still starts
+
+#### Scenario: /tmp bound read-write as a persistent scratchpad
+- **WHEN** the bubblewrap argument list is built
+- **THEN** the argument list binds `/tmp` read-write from the host (`--bind /tmp /tmp`), so files written to `/tmp` persist across sandboxed executions
+
+#### Scenario: /tmp is not mounted as an ephemeral tmpfs
+- **WHEN** the bubblewrap argument list is built
+- **THEN** the argument list does not mount `/tmp` as a `--tmpfs`, so the scratchpad is not discarded when the sandbox exits
+
+#### Scenario: npm and cache directories remain ephemeral tmpfs
+- **WHEN** the bubblewrap argument list is built and the home directory is bound
+- **THEN** the argument list still mounts `~/.npm` and `~/.cache` as `--tmpfs`, so those caches remain ephemeral
 
 ### Requirement: Working directory resolution from active project cwd
 The system SHALL resolve the `restrictedProcess` tool's working directory when spawning commands, preferring the worktree-scoped cwd when set, with the resolution order `getWorktreeCwd() || getProjectCwd() || config.cwd || process.cwd()`.

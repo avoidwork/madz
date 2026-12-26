@@ -73,6 +73,23 @@ function hasTmpfsMount(args, target) {
 	return false;
 }
 
+/**
+ * Find a writable bind triple for the given path in a bwrap argument list.
+ * Asserting on the triple rather than on bare path presence is what makes the
+ * test bite: a path can appear in the list for unrelated reasons.
+ * @param {string[]} args - The bwrap argument list
+ * @param {string} target - The path expected to be bound read-write
+ * @returns {boolean} True when a writable bind for the path is present
+ */
+function hasWritableBind(args, target) {
+	for (let i = 0; i < args.length - 2; i++) {
+		if (args[i] === "--bind" && args[i + 1] === target && args[i + 2] === target) {
+			return true;
+		}
+	}
+	return false;
+}
+
 before(() => {
 	// The tool resolves the seccomp filter path from config.appPath, which is
 	// normally pinned at bootstrap. Tests must set it so buildBwrapArgs emits a
@@ -279,6 +296,15 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		assert.ok(args.includes("/dev/urandom"));
 	});
 
+	it("binds /tmp read-write as a persistent scratchpad", () => {
+		// Regression (#2782): /tmp was mounted as an ephemeral --tmpfs, so files
+		// written there were discarded when the sandbox exited. It must be bound
+		// read-write from the host so the scratchpad persists across executions.
+		const args = buildBwrapArgs("echo hi", false);
+		assert.ok(hasWritableBind(args, "/tmp"), "expected a writable bind for /tmp");
+		assert.ok(!hasTmpfsMount(args, "/tmp"), "/tmp must not be mounted as a tmpfs");
+	});
+
 	it("passes the command as a separate argv element preserving newlines", () => {
 		// Regression: the command was previously embedded via JSON.stringify,
 		// which collapsed newlines into literal `\n`. The command must be a
@@ -327,8 +353,11 @@ describe("restrictedProcess tool - buildBwrapArgs", () => {
 		setWorktreeCwd("");
 		const args = buildBwrapArgs("echo hi", false);
 		// When no worktree is active, the cwd is the app root; bind it once.
-		const bindCount = args.filter((a) => a === "--bind").length;
-		assert.strictEqual(bindCount, 1);
+		// Count only the app-root bind, since /tmp is also bound read-write.
+		const appRootBindCount = args.filter(
+			(a, i) => a === "--bind" && args[i + 1] === PROJECT_ROOT,
+		).length;
+		assert.strictEqual(appRootBindCount, 1);
 	});
 
 	/**it("binds each configured sandbox.paths entry writable", () => {
