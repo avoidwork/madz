@@ -20,7 +20,7 @@ FROM node:26-slim
 
 # System packages
 RUN apt-get update && \
-    apt-get install -y python3 ruby ruby-dev curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle kotlin openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap libsqlite3-dev libyaml-dev zlib1g-dev pkg-config clang clang-format clang-tidy cppcheck scala lua5.4 luajit luarocks luacheck && \
+    apt-get install -y python3 ruby ruby-dev curl bash jq unzip wget ca-certificates git gh file zip xz-utils lz4 diffutils tree rsync openssh-server openssh-client cron ripgrep tzdata chromium golang maven gradle kotlin openjdk-21-jdk python3-pip rustc cargo build-essential bubblewrap libsqlite3-dev libyaml-dev zlib1g-dev pkg-config clang clang-format clang-tidy cppcheck scala lua5.4 luajit luarocks && \
     rm -rf /var/lib/apt/lists/* && \
     ssh-keygen -A && \
     useradd -m -d /home/madz -s /bin/bash -G node madz && \
@@ -30,6 +30,10 @@ RUN apt-get update && \
     # Dev container: allow empty passwords for SSH access
     sed -i 's/^#*PermitEmptyPasswords.*/PermitEmptyPasswords yes/' /etc/ssh/sshd_config && \
     printf '%s\n' 'AcceptEnv *' >> /etc/ssh/sshd_config
+
+# Lua static analysis — luacheck is a LuaRocks module, not a Debian package.
+# Install it via luarocks so the build-time assertion below can verify it.
+RUN luarocks install luacheck
 
 # Ruby toolchain — Bundler and Rails at pinned versions for reproducible builds.
 # ruby-dev provides the headers and mkmf library needed to compile native gem

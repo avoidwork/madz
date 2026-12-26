@@ -14,7 +14,7 @@ See proposal.md - Why. The review-code skill uses a deterministic per-language r
 - **Catalog structure mirrors the existing per-language catalogs.** The Lua catalog uses the same table shape (ID, Category, Rule, Severity, Detection), a Structural Rules section, and a Best Practices section. This keeps the audit method uniform across languages and lets the existing detection/scoring code run unchanged.
 - **Rule IDs follow the existing namespace.** The catalog uses `SEC-*`, `BUG-*`, and `PERF-*` IDs consistent with the other catalogs, so findings aggregate into the same severity buckets. Severities are fixed per rule and never re-graded.
 - **Detection patterns are grep-able.** Each rule's detection column is a `grep -rnE` pattern the audit method can run directly. Structural rules (e.g., global variable leak requiring cross-statement reasoning) are documented in a Structural Rules section with concrete checkable criteria.
-- **Dockerfile changes are additive.** The four packages are appended to the existing apt-get line, and the assertion is added after the Ruby assertion. No reordering of existing layers.
+- **Dockerfile changes are additive.** `lua5.4`, `luajit`, and `luarocks` are appended to the existing apt-get line; `luacheck` is installed via a separate `RUN luarocks install luacheck` step because it is a LuaRocks module, not a Debian package. The assertion is added after the Ruby assertion. No reordering of existing layers.
 - **Fixture tests use `node:test` + `assert`.** The project's test runner is `node --test`; the fixture test reads the Lua fixture files and asserts the catalog produces the expected findings.
 
 ## Risks / Trade-offs

@@ -2,7 +2,7 @@
 
 ## 1. Dockerfile tooling
 
-- [x] 1.1 Append `lua5.4 luajit luarocks luacheck` to the apt-get install line at Dockerfile line 23 and verify the line contains the four packages
+- [x] 1.1 Append `lua5.4 luajit luarocks` to the apt-get install line at Dockerfile line 23 and add `RUN luarocks install luacheck` (luacheck is a LuaRocks module, not a Debian package); verify the line contains the three apt packages and the luacheck install step is present
 - [x] 1.2 Add `RUN lua5.4 -v && luacheck --version` after the Ruby assertion and verify the line exists after the Ruby assertion
 
 ## 2. Lua rule catalog
