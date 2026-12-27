@@ -456,7 +456,13 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 		// fall back to an empty baseline (the previous behavior).
 		try {
 			const state = await agent.getState(currentSessionConfig());
-			turnBaselineMessages = captureTurnBaseline(state);
+			// Include the incoming messages in the baseline so an interrupt
+			// restores them to the thread. The session state preserves the
+			// incoming user message on interrupt (it is not popped), so the
+			// thread and the displayed conversation stay consistent — only the
+			// aborted turn's partial assistant output is dropped. See #2811.
+			const incoming = input?.messages ?? [];
+			turnBaselineMessages = captureTurnBaseline(state, incoming);
 		} catch (_err) {
 			turnBaselineMessages = [];
 		}

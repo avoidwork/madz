@@ -13,10 +13,11 @@ import { RemoveMessage } from "@langchain/core/messages";
  * On interrupt the thread is restored to it, dropping only the aborted turn's
  * messages while preserving all prior history.
  *
- * The baseline deliberately excludes the incoming `HumanMessage`. The stream
- * adds it to the thread and the session state pops it on interrupt, so
- * including it would leave a ghost message on the thread that the displayed
- * conversation no longer has. See issue #2738.
+ * The baseline includes the incoming `HumanMessage`. The stream adds it to the
+ * thread, and the session state preserves it on interrupt (it is not popped),
+ * so the thread and the displayed conversation stay consistent — the incoming
+ * message is retained, and only the aborted turn's partial assistant output is
+ * dropped. See issue #2811.
  *
  * The baseline also captures the `_summarizationEvent` channel. The model's
  * context window is rebuilt on every call as
@@ -33,16 +34,21 @@ import { RemoveMessage } from "@langchain/core/messages";
  * Capture the turn baseline from a graph state snapshot.
  *
  * The baseline is the thread state at the start of the turn: prior history for
- * a normal dispatch, or the paused state for a `clarify` resume. The incoming
- * `HumanMessage` is never included — see the module docs.
+ * a normal dispatch, or the paused state for a `clarify` resume, plus the
+ * incoming messages. The incoming `HumanMessage` is included so an interrupt
+ * restores it to the thread — the session state preserves it (it is not
+ * popped), so the thread and the displayed conversation stay consistent. Only
+ * the aborted turn's partial assistant output is dropped. See issue #2811.
  * @param {Object} [state] - Graph state from `agent.getState(...)`, or undefined
+ * @param {Array} [incomingMessages] - The messages being dispatched this turn
+ *   (e.g. the incoming `HumanMessage`), to retain on interrupt
  * @returns {{messages: Array, summarizationEvent: Object|null}} The baseline to
  *   restore on interrupt (empty messages and null event when the state is
  *   missing or has no messages)
  */
-export function captureTurnBaseline(state) {
+export function captureTurnBaseline(state, incomingMessages = []) {
 	return {
-		messages: state?.values?.messages ?? [],
+		messages: [...(state?.values?.messages ?? []), ...incomingMessages],
 		summarizationEvent: state?.values?._summarizationEvent ?? null,
 	};
 }

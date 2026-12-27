@@ -57,8 +57,10 @@ function makeAgent() {
  */
 async function runTurn({ agent, config, sessionState, text, includeIncomingInBaseline = false }) {
 	const state = await agent.getState(config);
-	const threadBaseline = captureTurnBaseline(state);
 	const inputMessages = [new HumanMessage(text)];
+	// The baseline includes the incoming message so an interrupt restores it to
+	// the thread (the session state preserves it on interrupt). See #2811.
+	const threadBaseline = captureTurnBaseline(state, inputMessages);
 	const baseline = includeIncomingInBaseline
 		? { ...threadBaseline, messages: [...threadBaseline.messages, ...inputMessages] }
 		: threadBaseline;
@@ -84,8 +86,8 @@ async function runTurn({ agent, config, sessionState, text, includeIncomingInBas
 
 /**
  * Run the interrupt cleanup the way `handleInterrupt` does: drop the aborted
- * turn's assistant tool-call message, pop the incoming user exchange, then
- * restore the thread to the captured baseline.
+ * turn's assistant tool-call message (preserving the incoming user message),
+ * then restore the thread to the captured baseline.
  * @param {Object} options - Interrupt inputs
  * @param {Object} options.agent - The compiled agent
  * @param {Object} options.config - LangGraph runnable config
@@ -95,7 +97,6 @@ async function runTurn({ agent, config, sessionState, text, includeIncomingInBas
  */
 async function interrupt({ agent, config, sessionState, baseline }) {
 	sessionState.removeLastAssistantToolCallMessage();
-	sessionState.popExchange();
 	return restoreTurnBaseline(agent, config, baseline);
 }
 
@@ -116,17 +117,16 @@ describe("captureTurnBaseline", () => {
 		assert.strictEqual(baseline.summarizationEvent, null);
 	});
 
-	it("excludes the incoming HumanMessage", () => {
-		// The bug: the baseline was [...threadState, ...input.messages], which
-		// kept the incoming message on the thread after an interrupt popped it
-		// from the session state.
+	it("includes the incoming HumanMessage", () => {
+		// The baseline includes the incoming message so an interrupt restores it
+		// to the thread; the session state preserves it on interrupt. See #2811.
 		const threadState = { values: { messages: [new HumanMessage("q1")] } };
-		const baseline = captureTurnBaseline(threadState);
-		assert.strictEqual(baseline.messages.length, 1, "only the prior history is in the baseline");
+		const baseline = captureTurnBaseline(threadState, [new HumanMessage("q2")]);
+		assert.strictEqual(baseline.messages.length, 2, "prior history plus the incoming message");
 		assert.strictEqual(baseline.messages[0].content, "q1");
 		assert.ok(
-			!baseline.messages.some((m) => m.content === "q2"),
-			"the incoming HumanMessage must not be in the baseline",
+			baseline.messages.some((m) => m.content === "q2"),
+			"the incoming HumanMessage must be in the baseline",
 		);
 	});
 
@@ -232,9 +232,10 @@ describe("mid-turn interrupt ghost conversation", () => {
 		const { values } = await agent.getState(config);
 		const displayed = sessionState.getConversation().map((e) => `${e.role}:${e.content}`);
 
-		// The interrupted turn is gone from both stores.
-		assert.deepStrictEqual(shape(values.messages), ["human:q1", "ai:q1"]);
-		assert.deepStrictEqual(displayed, ["user:q1", "assistant:q1"]);
+		// The interrupted turn's partial assistant output is dropped, but the
+		// incoming user message is preserved in both stores. See issue #2811.
+		assert.deepStrictEqual(shape(values.messages), ["human:q1", "ai:q1", "human:q2"]);
+		assert.deepStrictEqual(displayed, ["user:q1", "assistant:q1", "user:q2"]);
 		assert.deepStrictEqual(
 			shape(values.messages),
 			displayed.map((d) => d.replace("user:", "human:").replace("assistant:", "ai:")),
@@ -251,19 +252,20 @@ describe("mid-turn interrupt ghost conversation", () => {
 		const baseline = await runTurn({ agent, config, sessionState, text: "q2" });
 		await interrupt({ agent, config, sessionState, baseline });
 
-		// The next message continues from the last complete turn.
+		// The next message continues from the last complete turn, with the
+		// interrupted user message preserved. See issue #2811.
 		await runTurn({ agent, config, sessionState, text: "q3" });
 		const { values } = await agent.getState(config);
 
 		const humanMessages = values.messages.filter((m) => m._getType() === "human");
-		assert.strictEqual(humanMessages.length, 2, "only q1 and q3 reach the thread");
+		assert.strictEqual(humanMessages.length, 3, "q1, the preserved q2, and q3 reach the thread");
 		assert.deepStrictEqual(
 			humanMessages.map((m) => m.content),
-			["q1", "q3"],
+			["q1", "q2", "q3"],
 		);
 	});
 
-	it("does not echo the interrupted message on the next turn", async () => {
+	it("does not echo the interrupted partial assistant output on the next turn", async () => {
 		const { agent, config } = makeAgent();
 		const sessionState = new SessionStateManager({});
 		sessionState.setSessionId(config.configurable.thread_id);
@@ -272,51 +274,43 @@ describe("mid-turn interrupt ghost conversation", () => {
 		const baseline = await runTurn({ agent, config, sessionState, text: "q2" });
 		await interrupt({ agent, config, sessionState, baseline });
 
-		// The model sees the thread on the next call; the interrupted q2 must
-		// not be in it, or it would be answered a second time.
-		await runTurn({ agent, config, sessionState, text: "q3" });
+		// After the interrupt, the thread holds the prior history plus the
+		// preserved user message (q2) — no partial assistant output from the
+		// aborted turn survives. See issue #2811.
 		const { values } = await agent.getState(config);
-		const contents = values.messages.map((m) => String(m.content));
-
-		assert.ok(
-			!contents.some((c) => c === "q2"),
-			"the interrupted message must not survive on the thread",
-		);
+		assert.deepStrictEqual(shape(values.messages), ["human:q1", "ai:q1", "human:q2"]);
 	});
 
-	it("fails when the baseline includes the incoming HumanMessage", async () => {
-		// Pins the regression: the pre-fix baseline kept the incoming message,
-		// so the thread held a ghost the displayed conversation had popped.
+	it("preserves the interrupted user message on the thread and in the conversation", async () => {
+		// The baseline includes the incoming message and the session state
+		// preserves it on interrupt, so the interrupted user message is retained
+		// in both stores — only the aborted turn's partial assistant output is
+		// dropped. See issue #2811.
 		const { agent, config } = makeAgent();
 		const sessionState = new SessionStateManager({});
 		sessionState.setSessionId(config.configurable.thread_id);
 
-		await runTurn({
-			agent,
-			config,
-			sessionState,
-			text: "q1",
-			includeIncomingInBaseline: true,
-		});
-		const buggyBaseline = await runTurn({
-			agent,
-			config,
-			sessionState,
-			text: "q2",
-			includeIncomingInBaseline: true,
-		});
-		await interrupt({ agent, config, sessionState, baseline: buggyBaseline });
+		await runTurn({ agent, config, sessionState, text: "q1" });
+		const baseline = await runTurn({ agent, config, sessionState, text: "q2" });
+		await interrupt({ agent, config, sessionState, baseline });
 
 		const { values } = await agent.getState(config);
 		const displayed = sessionState.getConversation();
 
-		assert.ok(
-			values.messages.length > displayed.length,
-			"the buggy baseline leaves a ghost message on the thread",
-		);
+		// The interrupted user message survives in both stores.
 		assert.ok(
 			values.messages.some((m) => m._getType() === "human" && m.content === "q2"),
-			"the ghost is the interrupted message still on the thread",
+			"the interrupted user message must survive on the thread",
+		);
+		assert.ok(
+			displayed.some((e) => e.role === "user" && e.content === "q2"),
+			"the interrupted user message must survive in the conversation",
+		);
+		// The stores stay consistent.
+		assert.strictEqual(
+			values.messages.filter((m) => m._getType() === "human").length,
+			displayed.filter((e) => e.role === "user").length,
+			"the thread and the displayed conversation must agree on user messages",
 		);
 	});
 
@@ -338,7 +332,7 @@ describe("mid-turn interrupt ghost conversation", () => {
 
 		// Turn 1 completes a tool turn, so the thread carries real history.
 		await agent.invoke({ messages: [new HumanMessage("q1")] }, config);
-		const baseline = captureTurnBaseline(await agent.getState(config));
+		const baseline = captureTurnBaseline(await agent.getState(config), [new HumanMessage("q2")]);
 
 		// Turn 2 streams, then is abandoned mid-flight.
 		const stream = await agent.stream(
@@ -354,14 +348,16 @@ describe("mid-turn interrupt ghost conversation", () => {
 		await restoreTurnBaseline(agent, config, baseline);
 		const { values } = await agent.getState(config);
 
+		// The thread is restored to the pre-turn history plus the preserved
+		// incoming user message (q2); the dangling tool call is dropped. See #2811.
 		assert.deepStrictEqual(
 			shape(values.messages),
 			shape(baseline.messages),
-			"the thread is restored to exactly the pre-turn history",
+			"the thread is restored to the baseline including the incoming message",
 		);
 		assert.ok(
-			!values.messages.some((m) => m._getType() === "human" && m.content === "q2"),
-			"the aborted turn's user message is gone",
+			values.messages.some((m) => m._getType() === "human" && m.content === "q2"),
+			"the aborted turn's user message is preserved",
 		);
 	});
 
@@ -371,7 +367,7 @@ describe("mid-turn interrupt ghost conversation", () => {
 		sessionState.setSessionId(config.configurable.thread_id);
 
 		await runTurn({ agent, config, sessionState, text: "q1" });
-		const baseline = captureTurnBaseline(await agent.getState(config));
+		const baseline = captureTurnBaseline(await agent.getState(config), [new HumanMessage("q2")]);
 
 		const controller = new AbortController();
 		const stream = await agent.stream(
@@ -395,7 +391,8 @@ describe("mid-turn interrupt ghost conversation", () => {
 		const restored = await restoreTurnBaseline(agent, config, baseline);
 		assert.strictEqual(restored, true);
 
+		// The prior history plus the preserved incoming user message (q2).
 		const { values } = await agent.getState(config);
-		assert.deepStrictEqual(shape(values.messages), ["human:q1", "ai:q1"]);
+		assert.deepStrictEqual(shape(values.messages), ["human:q1", "ai:q1", "human:q2"]);
 	});
 });

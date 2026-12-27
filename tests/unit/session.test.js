@@ -134,7 +134,7 @@ describe("session - state manager", () => {
 		assert.strictEqual(manager.getConversation().length, 2);
 	});
 
-	it("full interrupt cleanup: removes assistant tool-call message then user message", () => {
+	it("full interrupt cleanup: removes assistant tool-call message, preserves user message", () => {
 		const manager = new SessionStateManager({});
 		manager.addExchange({ role: "user", content: "run search" });
 		manager.addExchange({
@@ -142,12 +142,13 @@ describe("session - state manager", () => {
 			content: { tool_calls: [{ id: "call_1", function: { name: "search" } }] },
 		});
 
-		// Simulate handleInterrupt() cleanup: remove assistant tool-call message first
+		// Simulate handleInterrupt() cleanup: remove the orphaned assistant
+		// tool-call message. The user message is preserved. See issue #2811.
 		manager.removeLastAssistantToolCallMessage();
-		// Then pop the user message
-		manager.popExchange();
 
-		assert.strictEqual(manager.getConversation().length, 0);
+		assert.strictEqual(manager.getConversation().length, 1);
+		assert.strictEqual(manager.getConversation()[0].role, "user");
+		assert.strictEqual(manager.getConversation()[0].content, "run search");
 	});
 
 	it("full interrupt cleanup: handles text response (no tool_calls)", () => {
@@ -155,23 +156,22 @@ describe("session - state manager", () => {
 		manager.addExchange({ role: "user", content: "hello" });
 		manager.addExchange({ role: "assistant", content: "hi there" });
 
-		// Simulate handleInterrupt() cleanup: remove assistant tool-call message (no-op)
-		// then pop the last message (assistant text response)
+		// Simulate handleInterrupt() cleanup: remove assistant tool-call message
+		// (no-op for a text response). The user message is preserved. See #2811.
 		manager.removeLastAssistantToolCallMessage();
-		manager.popExchange();
 
-		// After cleanup: user message remains (assistant text response was the last message)
-		assert.strictEqual(manager.getConversation().length, 1);
+		// Both messages remain; nothing is popped.
+		assert.strictEqual(manager.getConversation().length, 2);
 		assert.strictEqual(manager.getConversation()[0].role, "user");
 		assert.strictEqual(manager.getConversation()[0].content, "hello");
 	});
 
 	it("interrupt cleanup preserves prior history and drops only the aborted turn", () => {
 		// Regression test for the mid-turn interrupt ghost conversation. The
-		// interrupt must drop only the aborted turn's messages (the partial
-		// assistant output and the incoming user message) while preserving all
-		// prior history, so the conversation continues linearly and no ghost or
-		// duplicate message appears.
+		// interrupt must drop only the aborted turn's partial assistant output
+		// while preserving all prior history AND the incoming user message, so
+		// the conversation continues linearly and no ghost or duplicate message
+		// appears. See issue #2811.
 		const manager = new SessionStateManager({});
 		manager.addExchange({ role: "user", content: "first question" });
 		manager.addExchange({ role: "assistant", content: "first answer" });
@@ -182,42 +182,39 @@ describe("session - state manager", () => {
 		});
 
 		// Simulate handleInterrupt() cleanup: remove the aborted turn's assistant
-		// tool-call message, then pop the incoming user message.
+		// tool-call message. The incoming user message is preserved.
 		manager.removeLastAssistantToolCallMessage();
-		manager.popExchange();
 
-		// Prior history is preserved; only the aborted turn is dropped.
-		assert.strictEqual(manager.getConversation().length, 2);
+		// Prior history and the incoming user message are preserved; only the
+		// aborted turn's partial assistant output is dropped.
+		assert.strictEqual(manager.getConversation().length, 3);
 		assert.strictEqual(manager.getConversation()[0].role, "user");
 		assert.strictEqual(manager.getConversation()[0].content, "first question");
 		assert.strictEqual(manager.getConversation()[1].role, "assistant");
 		assert.strictEqual(manager.getConversation()[1].content, "first answer");
+		assert.strictEqual(manager.getConversation()[2].role, "user");
+		assert.strictEqual(manager.getConversation()[2].content, "second question");
 	});
 });
 
 describe("session - interrupt baseline capture", () => {
-	it("runAgent baseline excludes the incoming HumanMessage", async () => {
-		// Regression test for the mid-turn interrupt ghost conversation. The
-		// turn baseline captured in runAgent must be the thread state at the
-		// start of the turn (prior history), NOT including the incoming
-		// HumanMessage. Including it would leave a ghost message in the thread
-		// after an interrupt, because the session state pops the user message
-		// but the thread would keep it.
+	it("runAgent baseline includes the incoming HumanMessage", async () => {
+		// The turn baseline captured in runAgent must be the thread state at the
+		// start of the turn (prior history) PLUS the incoming HumanMessage, so
+		// an interrupt restores the incoming message to the thread. The session
+		// state preserves the user message on interrupt, so the thread and the
+		// displayed conversation stay consistent. See issue #2811.
 		//
 		// The baseline logic now lives in src/stream/turnBaseline.js and is
 		// exercised against a real checkpointer in
 		// tests/unit/stream/turnBaseline.test.js. This test pins the wiring:
-		// runAgent must capture through captureTurnBaseline, not re-inline the
-		// message read.
+		// runAgent must capture through captureTurnBaseline, passing the
+		// incoming messages.
 		const { readFile } = await import("node:fs/promises");
 		const source = await readFile(new URL("../../index.js", import.meta.url), "utf-8");
 		assert.ok(
-			source.includes("turnBaselineMessages = captureTurnBaseline(state);"),
-			"runAgent must capture the baseline through captureTurnBaseline",
-		);
-		assert.ok(
-			!source.includes("...input.messages"),
-			"baseline must not include the incoming HumanMessage",
+			source.includes("turnBaselineMessages = captureTurnBaseline(state, incoming);"),
+			"runAgent must capture the baseline through captureTurnBaseline with incoming messages",
 		);
 	});
 });
@@ -653,7 +650,7 @@ describe("session - state manager interrupt", () => {
 		assert.strictEqual(result, false);
 	});
 
-	it("removes orphaned tool-call message and user message", () => {
+	it("removes orphaned tool-call message but preserves the user message", () => {
 		const manager = new SessionStateManager({});
 		manager.addExchange({ role: "user", content: "run search" });
 		manager.addExchange({
@@ -662,7 +659,10 @@ describe("session - state manager interrupt", () => {
 		});
 		const result = manager.interrupt();
 		assert.strictEqual(result, true);
-		assert.strictEqual(manager.getConversation().length, 0);
+		// The orphaned tool-call message is removed; the user message is kept.
+		assert.strictEqual(manager.getConversation().length, 1);
+		assert.strictEqual(manager.getConversation()[0].role, "user");
+		assert.strictEqual(manager.getConversation()[0].content, "run search");
 	});
 
 	it("preserves earlier conversation when interrupting orphaned tool-call", () => {
@@ -676,9 +676,12 @@ describe("session - state manager interrupt", () => {
 		});
 		const result = manager.interrupt();
 		assert.strictEqual(result, true);
-		assert.strictEqual(manager.getConversation().length, 2);
+		// The orphaned tool-call message is removed; the incoming user message
+		// ("second message") is preserved. See issue #2811.
+		assert.strictEqual(manager.getConversation().length, 3);
 		assert.strictEqual(manager.getConversation()[0].content, "first message");
 		assert.strictEqual(manager.getConversation()[1].content, "first response");
+		assert.strictEqual(manager.getConversation()[2].content, "second message");
 	});
 
 	it("preserves session ID after interrupt", () => {
@@ -699,7 +702,9 @@ describe("session - state manager interrupt", () => {
 		manager.interrupt();
 		const result2 = manager.interrupt();
 		assert.strictEqual(result2, false);
-		assert.strictEqual(manager.getConversation().length, 0);
+		// The user message is preserved across interrupts. See issue #2811.
+		assert.strictEqual(manager.getConversation().length, 1);
+		assert.strictEqual(manager.getConversation()[0].content, "hello");
 	});
 
 	it("handles assistant message with empty tool_calls array", () => {
@@ -739,9 +744,11 @@ describe("session - isolation and validation", () => {
 		const m = new SessionStateManager({});
 		m.addExchange({ role: "user", content: "q" });
 		m.addExchange({ role: "assistant", content: "", tool_calls: [{ id: "1", name: "t" }] });
-		assert.ok(m.removeLastAssistantToolCallMessage());
+		// interrupt() removes the orphaned tool-call message and returns true.
 		assert.ok(m.interrupt());
-		assert.strictEqual(m.getConversation().length, 0);
+		// The user message is preserved. See issue #2811.
+		assert.strictEqual(m.getConversation().length, 1);
+		assert.strictEqual(m.getConversation()[0].content, "q");
 	});
 });
 
