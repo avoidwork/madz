@@ -643,82 +643,6 @@ describe("session - saveSession", () => {
 	});
 });
 
-describe("session - state manager interrupt", () => {
-	it("returns false when conversation is empty", () => {
-		const manager = new SessionStateManager({});
-		const result = manager.interrupt();
-		assert.strictEqual(result, false);
-	});
-
-	it("removes orphaned tool-call message but preserves the user message", () => {
-		const manager = new SessionStateManager({});
-		manager.addExchange({ role: "user", content: "run search" });
-		manager.addExchange({
-			role: "assistant",
-			content: { tool_calls: [{ id: "call_1", function: { name: "search" } }] },
-		});
-		const result = manager.interrupt();
-		assert.strictEqual(result, true);
-		// The orphaned tool-call message is removed; the user message is kept.
-		assert.strictEqual(manager.getConversation().length, 1);
-		assert.strictEqual(manager.getConversation()[0].role, "user");
-		assert.strictEqual(manager.getConversation()[0].content, "run search");
-	});
-
-	it("preserves earlier conversation when interrupting orphaned tool-call", () => {
-		const manager = new SessionStateManager({});
-		manager.addExchange({ role: "user", content: "first message" });
-		manager.addExchange({ role: "assistant", content: "first response" });
-		manager.addExchange({ role: "user", content: "second message" });
-		manager.addExchange({
-			role: "assistant",
-			content: { tool_calls: [{ id: "call_1", function: { name: "search" } }] },
-		});
-		const result = manager.interrupt();
-		assert.strictEqual(result, true);
-		// The orphaned tool-call message is removed; the incoming user message
-		// ("second message") is preserved. See issue #2811.
-		assert.strictEqual(manager.getConversation().length, 3);
-		assert.strictEqual(manager.getConversation()[0].content, "first message");
-		assert.strictEqual(manager.getConversation()[1].content, "first response");
-		assert.strictEqual(manager.getConversation()[2].content, "second message");
-	});
-
-	it("preserves session ID after interrupt", () => {
-		const manager = new SessionStateManager({});
-		manager.setSessionId("test-session-id");
-		manager.addExchange({ role: "user", content: "hello" });
-		manager.interrupt();
-		assert.strictEqual(manager.getSessionId(), "test-session-id");
-	});
-
-	it("is idempotent - safe to call multiple times", () => {
-		const manager = new SessionStateManager({});
-		manager.addExchange({ role: "user", content: "hello" });
-		manager.addExchange({
-			role: "assistant",
-			content: { tool_calls: [{ id: "call_1", function: { name: "search" } }] },
-		});
-		manager.interrupt();
-		const result2 = manager.interrupt();
-		assert.strictEqual(result2, false);
-		// The user message is preserved across interrupts. See issue #2811.
-		assert.strictEqual(manager.getConversation().length, 1);
-		assert.strictEqual(manager.getConversation()[0].content, "hello");
-	});
-
-	it("handles assistant message with empty tool_calls array", () => {
-		const manager = new SessionStateManager({});
-		manager.addExchange({ role: "user", content: "hello" });
-		manager.addExchange({ role: "assistant", content: { tool_calls: [] } });
-		const result = manager.interrupt();
-		// removeLastAssistantToolCallMessage returns undefined (empty tool_calls)
-		// Last message is assistant (not user), so no cleanup needed
-		assert.strictEqual(result, false);
-		assert.strictEqual(manager.getConversation().length, 2);
-	});
-});
-
 describe("session - isolation and validation", () => {
 	it("accepts undefined initial state", () => {
 		assert.doesNotThrow(() => new SessionStateManager(undefined));
@@ -739,16 +663,6 @@ describe("session - isolation and validation", () => {
 		m.setContextWindow(5);
 		m.setContextWindow(Infinity);
 		assert.strictEqual(m.getContextWindow(), 5);
-	});
-	it("detects top-level tool_calls on interrupt", () => {
-		const m = new SessionStateManager({});
-		m.addExchange({ role: "user", content: "q" });
-		m.addExchange({ role: "assistant", content: "", tool_calls: [{ id: "1", name: "t" }] });
-		// interrupt() removes the orphaned tool-call message and returns true.
-		assert.ok(m.interrupt());
-		// The user message is preserved. See issue #2811.
-		assert.strictEqual(m.getConversation().length, 1);
-		assert.strictEqual(m.getConversation()[0].content, "q");
 	});
 });
 

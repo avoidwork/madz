@@ -197,29 +197,4 @@ export class SessionStateManager {
 		this.#state.updatedAt = new Date().toISOString();
 		return { sessionId };
 	}
-
-	/**
-	 * Interrupt the current operation: preserve session state, clean orphaned messages.
-	 * This method does NOT clear conversation history or session ID — it only
-	 * removes orphaned/intermediate state from interrupted operations.
-	 *
-	 * The incoming user message is preserved: only the aborted turn's partial
-	 * assistant output (an orphaned tool-call message, if any) is removed. The
-	 * user's message must remain so rapid successive messages are not pruned
-	 * and the agent keeps full context. See issue #2811.
-	 * @returns {boolean} True if cleanup was performed, false if nothing to clean.
-	 */
-	interrupt() {
-		let cleaned = false;
-
-		// Remove orphaned tool-call messages (incomplete assistant messages).
-		// The incoming user message is deliberately NOT popped — it is the
-		// user's input and must be preserved on interrupt.
-		const orphanedToolCall = this.removeLastAssistantToolCallMessage();
-		if (orphanedToolCall) {
-			cleaned = true;
-		}
-
-		return cleaned;
-	}
 }
