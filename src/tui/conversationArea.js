@@ -330,10 +330,12 @@ const ConversationArea = forwardRef(function ConversationArea(
 		// Clear input buffer via callback to InputArea
 		onInterruptInput?.();
 
-		// Clean up session state if needed
+		// Clean up session state if needed. Only the aborted turn's partial
+		// assistant output (an orphaned tool-call message) is removed; the
+		// incoming user message is preserved so rapid successive messages are
+		// not pruned and the agent keeps full context. See issue #2811.
 		if (sessionState) {
 			sessionState.removeLastAssistantToolCallMessage();
-			sessionState.popExchange();
 		}
 
 		// Clear the graph's checkpointed `messages` channel back to the baseline
@@ -714,8 +716,10 @@ const ConversationArea = forwardRef(function ConversationArea(
 		} catch (err) {
 			if (err.name === "AbortError") {
 				if (sessionState) {
+					// Only the aborted turn's partial assistant output (an
+					// orphaned tool-call message) is removed; the incoming user
+					// message is preserved. See issue #2811.
 					sessionState.removeLastAssistantToolCallMessage();
-					sessionState.popExchange();
 				}
 			} else {
 				// A hard stream error (network, provider, etc.) can leave a partial
