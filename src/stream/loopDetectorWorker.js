@@ -14,7 +14,7 @@ import { checkLoop } from "./loopCheck.js";
  * @param {number} [task.maxRun=50] - Longest repeated run unit, in words, to detect
  * @param {Array<{name: string, target: string}>} [task.toolCalls] - Recent tool-call records
  * @param {number} [task.toolCallThreshold=3] - Consecutive identical tool calls above which a loop is flagged
- * @returns {boolean} True when the stream is looping
+ * @returns {{ looping: boolean, context: { kind: string, detail: string } | null }} The verdict and, when looping, what matched
  */
 export default function loopWorker(task) {
 	return checkLoop(task);

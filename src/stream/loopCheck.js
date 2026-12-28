@@ -59,7 +59,7 @@ export function normalize(word) {
  * @param {number} threshold - Occurrences above which a chain is looping
  * @param {number} [minChain=5] - Shortest chain length to detect
  * @param {number} [maxChain=8] - Longest chain length to detect
- * @returns {boolean} True when a chain recurs more than `threshold` times
+ * @returns {{ kind: string, detail: string } | null} The matched chain context, or null
  */
 export function hasRepeatedChain(words, threshold, minChain = 5, maxChain = 8) {
 	const tokens = words.map(normalize).filter(Boolean);
@@ -68,11 +68,11 @@ export function hasRepeatedChain(words, threshold, minChain = 5, maxChain = 8) {
 		for (let i = 0; i + n <= tokens.length; i++) {
 			const key = tokens.slice(i, i + n).join(" ");
 			const count = (counts.get(key) ?? 0) + 1;
-			if (count > threshold) return true;
+			if (count > threshold) return { kind: "chain", detail: key };
 			counts.set(key, count);
 		}
 	}
-	return false;
+	return null;
 }
 
 /**
@@ -84,7 +84,7 @@ export function hasRepeatedChain(words, threshold, minChain = 5, maxChain = 8) {
  * @param {string[]} words - The recent completed words
  * @param {number} threshold - Back-to-back repeats above which a run is looping
  * @param {number} [maxRun=50] - Longest unit, in words, to detect
- * @returns {boolean} True when a unit repeats back-to-back more than `threshold` times
+ * @returns {{ kind: string, detail: string } | null} The matched run context, or null
  */
 export function hasRepeatedRun(words, threshold, maxRun = 50) {
 	const tokens = words.map(normalize).filter(Boolean);
@@ -104,10 +104,10 @@ export function hasRepeatedRun(words, threshold, maxRun = 50) {
 				}
 				if (!ok) break;
 			}
-			if (ok) return true;
+			if (ok) return { kind: "run", detail: tokens.slice(i, i + unit).join(" ") };
 		}
 	}
-	return false;
+	return null;
 }
 
 /**
@@ -118,7 +118,7 @@ export function hasRepeatedRun(words, threshold, maxRun = 50) {
  * detector: it observes tool-call metadata, which streamed text cannot.
  * @param {Array<{name: string, target: string}>} toolCalls - Recent tool-call records
  * @param {number} [threshold=3] - Consecutive identical calls above which a loop is flagged
- * @returns {boolean} True when the same tool call recurs more than `threshold` times
+ * @returns {{ kind: string, detail: string } | null} The matched tool-call context, or null
  */
 export function hasRepeatedToolCall(toolCalls, threshold = 3) {
 	let run = 0;
@@ -132,10 +132,10 @@ export function hasRepeatedToolCall(toolCalls, threshold = 3) {
 		} else {
 			run = 1;
 		}
-		if (run > threshold) return true;
+		if (run > threshold) return { kind: "tool", detail: name };
 		prev = { name, target };
 	}
-	return false;
+	return null;
 }
 
 /**
@@ -148,7 +148,7 @@ export function hasRepeatedToolCall(toolCalls, threshold = 3) {
  * @param {number} [task.maxRun=50] - Longest repeated run unit, in words, to detect
  * @param {Array<{name: string, target: string}>} [task.toolCalls] - Recent tool-call records
  * @param {number} [task.toolCallThreshold=3] - Consecutive identical tool calls above which a loop is flagged
- * @returns {boolean} True when the stream is looping
+ * @returns {{ looping: boolean, context: { kind: string, detail: string } | null }} The verdict and, when looping, what matched
  */
 export function checkLoop({
 	words,
@@ -159,9 +159,9 @@ export function checkLoop({
 	toolCalls,
 	toolCallThreshold = 3,
 }) {
-	return (
-		hasRepeatedChain(words, threshold, minChain, maxChain) ||
-		hasRepeatedRun(words, threshold, maxRun) ||
-		(toolCalls?.length ? hasRepeatedToolCall(toolCalls, toolCallThreshold) : false)
-	);
+	const context =
+		hasRepeatedChain(words, threshold, minChain, maxChain) ??
+		hasRepeatedRun(words, threshold, maxRun) ??
+		(toolCalls?.length ? hasRepeatedToolCall(toolCalls, toolCallThreshold) : null);
+	return { looping: context !== null, context };
 }

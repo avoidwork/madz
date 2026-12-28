@@ -87,6 +87,7 @@ export function createSegmentLoopDetector(options = {}) {
 	 * @property {Array<{name: string, target: string}> | null} toolCalls - Recent tool-call records (null once released)
 	 * @property {number} ts - Time of the last delta
 	 * @property {boolean} flagged - A check has flagged a loop
+	 * @property {{ kind: string, detail: string } | null} flagContext - What matched when flagged
 	 * @property {Promise<void> | null} inflight - The running check, if any
 	 * @property {number} version - Bumped when a word completes
 	 * @property {boolean} dead - The state was replaced, evicted or reset; in-flight answers are stale
@@ -101,6 +102,7 @@ export function createSegmentLoopDetector(options = {}) {
 			toolCalls: [],
 			ts: now(),
 			flagged: false,
+			flagContext: null,
 			inflight: null,
 			version: 0,
 			dead: false,
@@ -121,6 +123,7 @@ export function createSegmentLoopDetector(options = {}) {
 		state.words = null;
 		if (state.toolCalls) state.toolCalls.length = 0;
 		state.toolCalls = null;
+		state.flagContext = null;
 	}
 
 	/**
@@ -172,9 +175,15 @@ export function createSegmentLoopDetector(options = {}) {
 			toolCallThreshold,
 		};
 		state.inflight = Promise.resolve(runner.run(task))
-			.then((looping) => {
+			.then((verdict) => {
 				// A state that was replaced, evicted or reset makes its answer stale.
-				if (!state.dead && looping) state.flagged = true;
+				// The worker returns { looping, context }; a bare boolean is also
+				// accepted so an injected runner can stay simple.
+				const looping = verdict === true || verdict?.looping === true;
+				if (!state.dead && looping) {
+					state.flagged = true;
+					state.flagContext = verdict?.context ?? null;
+				}
 			})
 			.catch(() => {
 				// A failed check must never break streaming: treat as "not looping".
@@ -250,7 +259,8 @@ export function createSegmentLoopDetector(options = {}) {
 
 		/**
 		 * Wait for in-flight checks and report whether any kind is flagged.
-		 * @returns {Promise<boolean>} True when a loop has been flagged
+		 * @returns {Promise<{ flagged: boolean, context: { kind: string, detail: string } | null }>}
+		 *   The verdict and, when flagged, what matched
 		 */
 		async settle() {
 			let pending = [...kinds.values()].map((s) => s.inflight).filter(Boolean);
@@ -258,7 +268,10 @@ export function createSegmentLoopDetector(options = {}) {
 				await Promise.all(pending);
 				pending = [...kinds.values()].map((s) => s.inflight).filter(Boolean);
 			}
-			return [...kinds.values()].some((s) => s.flagged);
+			for (const state of kinds.values()) {
+				if (state.flagged) return { flagged: true, context: state.flagContext };
+			}
+			return { flagged: false, context: null };
 		},
 
 		/** Release every stream's state (called when a message turn ends, and after a nudge). */
@@ -288,12 +301,13 @@ export function createSegmentLoopDetector(options = {}) {
 		 * last deltas may have started one), then release every stream's list. The
 		 * verdict is read before the release, so a loop in the final deltas of the
 		 * message is not lost.
-		 * @returns {Promise<boolean>} True when a loop was flagged during the message
+		 * @returns {Promise<{ flagged: boolean, context: { kind: string, detail: string } | null }>}
+		 *   True when a loop was flagged during the message, and what matched
 		 */
 		async end() {
-			const flagged = await this.settle();
+			const verdict = await this.settle();
 			this.reset();
-			return flagged;
+			return verdict;
 		},
 
 		/**

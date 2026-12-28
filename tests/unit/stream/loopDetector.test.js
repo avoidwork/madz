@@ -25,7 +25,7 @@ async function firstFlag(d, deltas, kind = "reasoning") {
 		await d.settle();
 		if (d.push(kind, "")) return i; // no-op push, keeps shape symmetric
 	}
-	return (await d.settle()) ? deltas.length - 1 : -1;
+	return (await d.settle()).flagged ? deltas.length - 1 : -1;
 }
 
 describe("createSegmentLoopDetector (worker-backed)", () => {
@@ -47,7 +47,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		for (let i = 0; i < fixture.length; i += 64) {
 			d.push("reasoning", fixture.slice(i, i + 64));
 		}
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("does not flag distinct text", async () => {
@@ -83,13 +83,13 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 			d.push(kind, "Same thing. ");
 			d.push(kind, "Same thing. ");
 		}
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("reports a flag on the first push after the check completes", async () => {
 		const d = detector();
 		d.push("reasoning", "ok ok ok ok ok ");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 		assert.strictEqual(d.push("reasoning", "more "), true);
 	});
 
@@ -126,7 +126,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		d.push("reasoning", "ok ");
 		d.push("reasoning", "ok ");
 		d.push("reasoning", "ok ");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 		assert.ok(seen.length >= 2, "the tail was checked again");
 		assert.ok(seen.at(-1).words.length > seen[0].words.length, "the later check saw newer words");
 	});
@@ -139,7 +139,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		};
 		const d = createSegmentLoopDetector({ runner: broken });
 		assert.strictEqual(d.push("reasoning", "ok ok ok ok "), false);
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("drops accumulated text older than ttlMs", async () => {
@@ -149,7 +149,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		await d.settle();
 		clock = 500;
 		d.push("reasoning", "ok ");
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("does not expire text when ttlMs is unset", async () => {
@@ -159,7 +159,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		await d.settle();
 		clock = 10_000_000;
 		d.push("reasoning", "ok ");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("keeps only the last wordWindowSize words", async () => {
@@ -247,7 +247,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		for (const size of [1, 2, 3, 5, 8, 13]) {
 			const d = detector();
 			for (let i = 0; i < text.length; i += size) d.push("reasoning", text.slice(i, i + size));
-			assert.strictEqual(await d.settle(), true, `chunk size ${size}`);
+			assert.strictEqual((await d.settle()).flagged, true, `chunk size ${size}`);
 		}
 	});
 
@@ -260,7 +260,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		d.push("message", "fresh ");
 		clock = 500;
 		d.push("reasoning", "ok ");
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("reset clears state and discards a stale in-flight result", async () => {
@@ -273,28 +273,28 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		const d = createSegmentLoopDetector({ runner: slow });
 		d.push("reasoning", "ok ok ok ");
 		d.reset();
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 		assert.strictEqual(d.push("reasoning", "fresh start "), false);
 	});
 
 	it("runs the check in a real worker thread by default", async () => {
 		const d = createSegmentLoopDetector();
 		d.push("reasoning", "ok ok ok ok ok ");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("caps the worker pool at maxThreads", async () => {
 		await destroyPool();
 		const d = createSegmentLoopDetector({ maxThreads: 2 });
 		d.push("reasoning", "ok ok ok ok ok ");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 		await destroyPool();
 	});
 
 	it("flags repeated identical tool calls via pushTool", async () => {
 		const d = detector({ toolCallThreshold: 3 });
 		for (let i = 0; i < 4; i++) d.pushTool("read", "file.txt");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("does not flag tool calls with an intervening state change", async () => {
@@ -303,13 +303,13 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		d.pushTool("read", "other.txt");
 		d.pushTool("read", "file.txt");
 		d.pushTool("read", "file.txt");
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("does not flag a single tool call", async () => {
 		const d = detector({ toolCallThreshold: 3 });
 		d.pushTool("read", "file.txt");
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("ignores invalid tool-call metadata", async () => {
@@ -317,7 +317,7 @@ describe("createSegmentLoopDetector (worker-backed)", () => {
 		assert.strictEqual(d.pushTool("", "file.txt"), false);
 		assert.strictEqual(d.pushTool("read", ""), false);
 		assert.strictEqual(d.pushTool(undefined, "file.txt"), false);
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("passes toolCallThreshold to the worker task", async () => {

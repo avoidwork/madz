@@ -149,14 +149,14 @@ describe("wordWindowSize is big enough for the captured loop", () => {
 	});
 
 	it("catches the two-paragraph loop at the default size", async () => {
-		assert.strictEqual(await flaggedWithWordWindow(2090, 4), true);
+		assert.strictEqual((await flaggedWithWordWindow(2090, 4)).flagged, true);
 	});
 
 	it("misses the same loop when the window holds only one copy", async () => {
-		assert.strictEqual(await flaggedWithWordWindow(WORDS.length, 4), false);
+		assert.strictEqual((await flaggedWithWordWindow(WORDS.length, 4)).flagged, false);
 	});
 
 	it("catches it again once the window holds two copies", async () => {
-		assert.strictEqual(await flaggedWithWordWindow(WORDS.length * 2, 4), true);
+		assert.strictEqual((await flaggedWithWordWindow(WORDS.length * 2, 4)).flagged, true);
 	});
 });

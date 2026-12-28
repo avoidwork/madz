@@ -180,20 +180,20 @@ describe("end()", () => {
 	it("returns the verdict and releases", async () => {
 		const d = createSegmentLoopDetector({ runner: inline });
 		for (let i = 0; i < 5; i++) d.push("reasoning", "ok ", "a");
-		assert.strictEqual(await d.end(), true);
+		assert.strictEqual((await d.end()).flagged, true);
 		assert.strictEqual(d.size(), 0);
 	});
 
 	it("returns false and releases when nothing looped", async () => {
 		const d = createSegmentLoopDetector({ runner: inline });
 		d.push("reasoning", "a fine thought. ", "a");
-		assert.strictEqual(await d.end(), false);
+		assert.strictEqual((await d.end()).flagged, false);
 		assert.strictEqual(d.size(), 0);
 	});
 
 	it("can be called on an empty detector", async () => {
 		const d = createSegmentLoopDetector({ runner: inline });
-		assert.strictEqual(await d.end(), false);
+		assert.strictEqual((await d.end()).flagged, false);
 	});
 });
 
