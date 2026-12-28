@@ -61,7 +61,11 @@ describe("release on reset", () => {
 		d.push("reasoning", "one two three. ", "a");
 		d.reset(); // turn ends while the check is still running
 		release();
-		assert.strictEqual(await d.settle(), false, "a released stream's late answer is ignored");
+		assert.strictEqual(
+			(await d.settle()).flagged,
+			false,
+			"a released stream's late answer is ignored",
+		);
 		assert.ok(captured.words.length > 0, "the task copy the worker held is its own, untouched");
 	});
 
@@ -83,7 +87,7 @@ describe("release on reset", () => {
 		d.reset();
 		d.reset();
 		for (let i = 0; i < 5; i++) d.push("reasoning", "ok ", "a");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("reset on an empty detector is a no-op", () => {
@@ -170,7 +174,7 @@ describe("maxStreams of 4", () => {
 			d.push("reasoning", "ok ", "a");
 			d.push("message", `distinct${i} `, 0);
 		}
-		assert.strictEqual(await d.settle(), true, "the looping stream was never evicted");
+		assert.strictEqual((await d.settle()).flagged, true, "the looping stream was never evicted");
 		assert.strictEqual(d.size(), 2);
 	});
 
@@ -188,6 +192,6 @@ describe("maxStreams of 4", () => {
 		const d = createSegmentLoopDetector({ runner: inline, maxStreams: 4 });
 		for (let i = 0; i < 50; i++) d.push("message", `old message ${i}. `, i);
 		for (let i = 0; i < 5; i++) d.push("message", "again ", 999);
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 });

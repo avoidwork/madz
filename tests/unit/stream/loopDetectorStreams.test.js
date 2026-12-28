@@ -21,7 +21,7 @@ describe("per-stream detection", () => {
 	it("flags a loop inside one stream", async () => {
 		const d = detector();
 		for (let i = 0; i < 5; i++) d.push("reasoning", "ok ", "a");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("does not flag when each stream repeats only below the threshold", async () => {
@@ -31,7 +31,7 @@ describe("per-stream detection", () => {
 			d.push("reasoning", "Same thing. ", id);
 			d.push("reasoning", "Same thing. ", id);
 		}
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("is not hidden by another stream interleaving into the stream", async () => {
@@ -42,7 +42,7 @@ describe("per-stream detection", () => {
 			d.push("reasoning", "ok ", "a");
 			d.push("reasoning", `unrelated${i} `, "b");
 		}
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("does not invent a loop from two streams that merely alternate", async () => {
@@ -52,7 +52,7 @@ describe("per-stream detection", () => {
 			d.push("reasoning", "x ", `a${i}`);
 			d.push("reasoning", "y ", `b${i}`);
 		}
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("keeps reasoning and message with the same id separate", async () => {
@@ -61,13 +61,13 @@ describe("per-stream detection", () => {
 			d.push("reasoning", "Same thing. ", "0");
 			d.push("message", "Same thing. ", "0");
 		}
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("keys deltas with no id by kind alone", async () => {
 		const d = detector();
 		for (let i = 0; i < 5; i++) d.push("reasoning", "ok ");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("treats a numeric id and its string form as the same stream", async () => {
@@ -77,14 +77,14 @@ describe("per-stream detection", () => {
 		d.push("message", "ok ", 0);
 		d.push("message", "ok ", "0");
 		d.push("message", "ok ", 0);
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("treats id 0 as a real stream, not as 'no id'", async () => {
 		const d = detector();
 		for (let i = 0; i < 5; i++) d.push("reasoning", "ok ", 0);
 		for (let i = 0; i < 5; i++) d.push("reasoning", "different ");
-		assert.strictEqual(await d.settle(), true, "stream 0 looped");
+		assert.strictEqual((await d.settle()).flagged, true, "stream 0 looped");
 	});
 
 	it("a word split across deltas stays inside its own stream", async () => {
@@ -96,7 +96,7 @@ describe("per-stream detection", () => {
 		d.push("reasoning", " ok ", "a");
 		d.push("reasoning", " ok ", "a");
 		d.push("reasoning", " ok ", "a");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("runs one check per stream, so concurrent streams check at the same time", async () => {
@@ -145,7 +145,7 @@ describe("tracked stream limit", () => {
 		d.push("reasoning", "x ", "b");
 		d.push("reasoning", "y ", "c"); // evicts 'old'
 		d.push("reasoning", "ok ", "old"); // starts over: only one 'ok'
-		assert.strictEqual(await d.settle(), false);
+		assert.strictEqual((await d.settle()).flagged, false);
 	});
 
 	it("does not evict a stream that keeps receiving deltas", async () => {
@@ -157,7 +157,7 @@ describe("tracked stream limit", () => {
 		d.push("reasoning", "ok ", "busy");
 		d.push("reasoning", "ok ", "busy");
 		d.push("reasoning", "ok ", "busy");
-		assert.strictEqual(await d.settle(), true);
+		assert.strictEqual((await d.settle()).flagged, true);
 	});
 
 	it("bounds memory across many short-lived streams", async () => {
@@ -185,7 +185,7 @@ describe("tracked stream limit", () => {
 		d.push("reasoning", "ok ", "b");
 		d.push("reasoning", "ok ", "b");
 		d.push("reasoning", "ok ", "b");
-		assert.strictEqual(await d.settle(), true, "b kept its history and reached 5");
+		assert.strictEqual((await d.settle()).flagged, true, "b kept its history and reached 5");
 	});
 });
 

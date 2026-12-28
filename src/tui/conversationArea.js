@@ -86,6 +86,44 @@ export function shouldAutoContinue({
 /** Silent nudge sent when the assistant narrates while `agent.silent` is enabled. */
 export const SILENT_MODE_NUDGE = "Silent mode is enabled. Stop narrating and continue the task.";
 
+/** Maximum characters of repeated text quoted in a loop nudge. */
+export const LOOP_NUDGE_QUOTE_LIMIT = 200;
+
+/** Generic loop nudge used when no loop context is available. */
+export const GENERIC_LOOP_NUDGE = "You're looping";
+
+/**
+ * Compose the loop nudge from the loop context captured at flag time.
+ *
+ * Tool loops name the repeated tool; text loops indicate the model is
+ * repeating the same text, with an optional short, sanitized quote of the
+ * repeated content. Missing context falls back to the generic message.
+ *
+ * @param {{ kind: string, detail: string } | null | undefined} loopContext - What matched when the loop was flagged
+ * @returns {string} The nudge message to send to the model
+ */
+export function composeLoopNudge(loopContext) {
+	if (!loopContext || typeof loopContext.kind !== "string") return GENERIC_LOOP_NUDGE;
+	if (loopContext.kind === "tool") {
+		const tool = typeof loopContext.detail === "string" ? loopContext.detail.trim() : "";
+		if (!tool) return GENERIC_LOOP_NUDGE;
+		return `You keep calling ${tool} with the same arguments. Try a different approach.`;
+	}
+	if (loopContext.kind === "chain" || loopContext.kind === "run") {
+		const detail =
+			typeof loopContext.detail === "string"
+				? loopContext.detail
+						// eslint-disable-next-line no-control-regex -- intentional: strip control characters from the quote
+						.replace(/[\u0000-\u001f\u007f]/g, " ")
+						.trim()
+						.slice(0, LOOP_NUDGE_QUOTE_LIMIT)
+				: "";
+		if (!detail) return GENERIC_LOOP_NUDGE;
+		return `You're repeating the same text: "${detail}". Try a different approach.`;
+	}
+	return GENERIC_LOOP_NUDGE;
+}
+
 /**
  * Decide whether to send the silent-mode nudge after a turn ends.
  *
@@ -675,7 +713,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 				return;
 			}
 			if (loop.action === "nudge") {
-				await handleChat("You're looping", { silentUser: true });
+				await handleChat(composeLoopNudge(response?.loopContext), { silentUser: true });
 				return;
 			}
 

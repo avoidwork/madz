@@ -476,14 +476,21 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 		});
 		// A detected loop abandons the stream; the caller (the TUI) sends the silent
 		// nudge, the same way it sends the reasoning-only "Continue".
-		const { content, reasoning, interrupted, lastEventType, loopDetected, silentViolation } =
-			await consumeStream(stream, streamingCallback, {
-				showToolResults,
-				loopDetector,
-				subagent: loopConfig.subagent !== false,
-				toolCalls: loopConfig.toolCallsEnabled !== false,
-				silent: config.agent?.silent === true,
-			});
+		const {
+			content,
+			reasoning,
+			interrupted,
+			lastEventType,
+			loopDetected,
+			loopContext,
+			silentViolation,
+		} = await consumeStream(stream, streamingCallback, {
+			showToolResults,
+			loopDetector,
+			subagent: loopConfig.subagent !== false,
+			toolCalls: loopConfig.toolCallsEnabled !== false,
+			silent: config.agent?.silent === true,
+		});
 		return {
 			provider: providerName,
 			content,
@@ -492,6 +499,7 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 			interrupted,
 			lastEventType,
 			loopDetected,
+			loopContext,
 			silentViolation,
 		};
 	});

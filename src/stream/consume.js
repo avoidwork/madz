@@ -104,7 +104,7 @@ function subagentTypeFromPayload(payload) {
  *   id arrives, or a tool result follows) `end()` collects the verdict and releases
  *   the detector's word and sentence lists. The detector is also reset when the
  *   stream itself ends, however it ends.
- * @returns {Promise<{content: string, reasoning: string, interrupted: boolean, lastEventType: string | null, loopDetected: boolean, silentViolation: boolean}>}
+ * @returns {Promise<{content: string, reasoning: string, interrupted: boolean, lastEventType: string | null, loopDetected: boolean, loopContext: { kind: string, detail: string } | null, silentViolation: boolean}>}
  */
 export async function consumeStream(stream, streamingCallback, options = {}) {
 	try {
@@ -121,7 +121,7 @@ export async function consumeStream(stream, streamingCallback, options = {}) {
  * @param {AsyncIterable} stream - The agent stream (subgraphs mode)
  * @param {Function} [streamingCallback] - Callback for streamed chunks
  * @param {Object} options - Options
- * @returns {Promise<{content: string, reasoning: string, interrupted: boolean, lastEventType: string | null, loopDetected: boolean, silentViolation: boolean}>}
+ * @returns {Promise<{content: string, reasoning: string, interrupted: boolean, lastEventType: string | null, loopDetected: boolean, loopContext: { kind: string, detail: string } | null, silentViolation: boolean}>}
  */
 async function drainStream(stream, streamingCallback, options) {
 	const showToolResults = options.showToolResults;
@@ -132,6 +132,8 @@ async function drainStream(stream, streamingCallback, options) {
 	let interrupted = false;
 	let lastEventType = null;
 	let loopDetected = false;
+	/** What matched when a loop was flagged: { kind, detail } or null. */
+	let loopContext = null;
 	let silentViolation = false;
 	/** Id of the last assistant message that carried text, and how many have. */
 	let lastTextMsgId = null;
@@ -151,7 +153,11 @@ async function drainStream(stream, streamingCallback, options) {
 	// any worker check still running and release the detector's lists.
 	const endMessage = async () => {
 		currentMsgId = null;
-		if (loopDetector?.end && (await loopDetector.end())) loopDetected = true;
+		const verdict = await loopDetector?.end?.();
+		if (verdict?.flagged) {
+			loopDetected = true;
+			loopContext ??= verdict.context ?? null;
+		}
 	};
 
 	// A subagent's reasoning turn is keyed by its namespace id. When it ends,
@@ -257,11 +263,19 @@ async function drainStream(stream, streamingCallback, options) {
 				if (!isSubagent) {
 					content += text;
 					const blockIndex = msg?.content?.[0]?.index;
-					if (loopDetector?.push("message", text, blockIndex)) loopDetected = true;
+					if (loopDetector?.push("message", text, blockIndex)) {
+						loopDetected = true;
+						const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+						loopContext ??= verdict?.context ?? null;
+					}
 				} else if (includeSubagent) {
 					// Subagent message text is keyed per subagent so concurrent subagents
 					// never share detector state, mirroring subagent reasoning.
-					if (loopDetector?.push("message", text, subagentId(namespace))) loopDetected = true;
+					if (loopDetector?.push("message", text, subagentId(namespace))) {
+						loopDetected = true;
+						const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+						loopContext ??= verdict?.context ?? null;
+					}
 				}
 
 				if (streamingCallback) {
@@ -284,12 +298,19 @@ async function drainStream(stream, streamingCallback, options) {
 			if (reasoningContent) {
 				if (!isSubagent) {
 					reasoning += reasoningContent;
-					if (loopDetector?.push("reasoning", reasoningContent)) loopDetected = true;
+					if (loopDetector?.push("reasoning", reasoningContent)) {
+						loopDetected = true;
+						const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+						loopContext ??= verdict?.context ?? null;
+					}
 				} else if (includeSubagent) {
 					// Subagent reasoning is keyed per subagent so concurrent subagents
 					// never share detector state.
-					if (loopDetector?.push("reasoning", reasoningContent, subagentId(namespace)))
+					if (loopDetector?.push("reasoning", reasoningContent, subagentId(namespace))) {
 						loopDetected = true;
+						const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+						loopContext ??= verdict?.context ?? null;
+					}
 				}
 				if (streamingCallback) {
 					streamingCallback({
@@ -307,12 +328,19 @@ async function drainStream(stream, streamingCallback, options) {
 					if (block?.type === "reasoning" && block.reasoning) {
 						if (!isSubagent) {
 							reasoning += block.reasoning;
-							if (loopDetector?.push("reasoning", block.reasoning, block.id)) loopDetected = true;
+							if (loopDetector?.push("reasoning", block.reasoning, block.id)) {
+								loopDetected = true;
+								const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+								loopContext ??= verdict?.context ?? null;
+							}
 						} else if (includeSubagent) {
 							// Subagent reasoning is keyed per subagent so concurrent subagents
 							// never share detector state.
-							if (loopDetector?.push("reasoning", block.reasoning, subagentId(namespace)))
+							if (loopDetector?.push("reasoning", block.reasoning, subagentId(namespace))) {
 								loopDetected = true;
+								const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+								loopContext ??= verdict?.context ?? null;
+							}
 						}
 						if (streamingCallback) {
 							streamingCallback({
@@ -382,6 +410,8 @@ async function drainStream(stream, streamingCallback, options) {
 						)
 					) {
 						loopDetected = true;
+						const verdict = loopDetector.settle ? await loopDetector.settle() : null;
+						loopContext ??= verdict?.context ?? null;
 					}
 				}
 				if (streamingCallback) {
@@ -415,7 +445,21 @@ async function drainStream(stream, streamingCallback, options) {
 
 	// Worker checks may still be in flight when the stream ends; collect them so
 	// a loop in the final deltas is not missed.
-	if (!loopDetected && loopDetector?.settle) loopDetected = await loopDetector.settle();
+	if (!loopDetected && loopDetector?.settle) {
+		const verdict = await loopDetector.settle();
+		if (verdict?.flagged) {
+			loopDetected = true;
+			loopContext ??= verdict.context ?? null;
+		}
+	}
 
-	return { content, reasoning, interrupted, lastEventType, loopDetected, silentViolation };
+	return {
+		content,
+		reasoning,
+		interrupted,
+		lastEventType,
+		loopDetected,
+		loopContext,
+		silentViolation,
+	};
 }
