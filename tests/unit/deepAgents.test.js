@@ -673,4 +673,17 @@ describe("compactAgentContext", () => {
 		assert.strictEqual(result.ok, false);
 		assert.ok(result.error.includes("no checkpointer"));
 	});
+
+	it("exports a task tool description with the available_agents placeholder", async () => {
+		const { TASK_TOOL_DESCRIPTION } = await import("../../src/agent/deepAgents.js");
+		assert.ok(typeof TASK_TOOL_DESCRIPTION === "string", "task description should be a string");
+		assert.ok(
+			TASK_TOOL_DESCRIPTION.includes("{available_agents}"),
+			"task description should carry the available_agents placeholder",
+		);
+		assert.ok(
+			TASK_TOOL_DESCRIPTION.includes("subagent"),
+			"task description should reference subagents",
+		);
+	});
 });

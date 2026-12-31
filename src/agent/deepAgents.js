@@ -48,6 +48,28 @@ import { createTurnTransformer } from "../stream/transformers/index.js";
 const KEEP_MESSAGES = loadConfig().summarization?.keepMessages;
 
 /**
+ * Custom description for the `task` tool, applied via the harness profile's
+ * `toolDescriptionOverrides`. The `{available_agents}` placeholder is replaced
+ * by deepagents with the list of available subagents. This reserves subagents
+ * for substantial, independent work rather than routine delegation, matching
+ * deepagents 1.18.0's selective-delegation profiles (#1132).
+ * @type {string}
+ */
+export const TASK_TOOL_DESCRIPTION = `Launch an ephemeral subagent to handle a well-scoped task.
+
+Available agent types and the tools they have access to:
+{available_agents}
+
+Specify subagent_type to select the agent. Usage notes:
+- Select an agent according to its description and the user's explicit requirements.
+- Launch multiple agents concurrently when their tasks are independent and their write scopes do not conflict, using a single message with multiple tool calls.
+- Each invocation is stateless by default: the agent sees only the prompt you give it and returns a single final report. Put sufficient context in the prompt — unless an agent type below says it inherits your conversation instead. State a bounded deliverable, relevant constraints, and the expected result.
+- The agent's report is not shown to the user; relay a summary yourself.
+- Tell the agent whether to create content, analyze, or only research, since it can't necessarily see the user's intent unless it inherits your conversation, as noted per agent type below.
+- If an agent's description says to use it proactively, do so without waiting to be asked.
+- Reserve subagents for substantial, independent work with their own deliverable. Do not delegate reviews, audits, re-derivations, or verification of work you are doing or have done; check it yourself with direct tools. Prefer direct tools for searches, reading code, small edits, and tightly coupled next steps.`;
+
+/**
  * Build the model-config overrides for a subagent from its per-agent
  * temperature and reasoning-effort settings. Returns an empty object when
  * neither is configured, so callers can skip creating a per-agent model.
@@ -475,6 +497,9 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		modelIdentifier,
 		createHarnessProfile({
 			excludedTools: ["execute", "grep", "ls"],
+			toolDescriptionOverrides: {
+				task: TASK_TOOL_DESCRIPTION,
+			},
 		}),
 	);
 
