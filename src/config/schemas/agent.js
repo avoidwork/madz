@@ -21,4 +21,11 @@ export const AgentSchema = z.object({
 	bundledSkills: z.boolean().default(true),
 	bundledSkillOverrides: z.array(z.string()).default([]),
 	autoContinueLimit: z.number().int().positive().default(1000),
+	/**
+	 * Declarative filesystem permissions for the orchestrator agent.
+	 * Each entry is a permission rule object understood by the deepagents SDK
+	 * (v1.9.1+). An empty array means no restrictions (default).
+	 * @type {z.ZodArray}
+	 */
+	permissions: z.array(z.any()).default([]),
 });
