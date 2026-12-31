@@ -1,4 +1,5 @@
 import { z } from "zod";
+import micromatch from "micromatch";
 import { resolve } from "node:path";
 import { createMiddleware } from "langchain";
 import { StateSchema, Command, Overwrite, ReducedValue } from "@langchain/langgraph";
@@ -221,6 +222,7 @@ async function discloseSkillTools(request, reads, resolver) {
  * `skillsMetadata` entry sent in a run's input cannot pin a file outside them.
  * @param {string} skillPath - The skill's SKILL.md path (absolute)
  * @param {string[]} sources - Configured skill source paths
+ * @param {string} cwd - Project working directory (for resolving relative sources)
  * @returns {boolean} Whether the skill path is under a configured source
  */
 function isSkillPathInSources(skillPath, sources, cwd) {
@@ -233,6 +235,52 @@ function isSkillPathInSources(skillPath, sources, cwd) {
 		const src = resolve(cwd, source).replace(/\/+$/, "");
 		return normalized === src || normalized.startsWith(`${src}/`);
 	});
+}
+
+/**
+ * Canonicalize and validate an absolute path before permission checking.
+ *
+ * Mirrors deepagents' `validatePath`: drops empty and `.` segments, rejects
+ * non-absolute paths and paths containing `..` or `~`.
+ * @param {string} raw - The raw path
+ * @returns {string} The canonical absolute path
+ */
+function canonicalizePath(raw) {
+	if (typeof raw !== "string" || raw.length === 0) return raw;
+	if (!raw.startsWith("/")) return raw;
+	const segments = raw.split("/").filter((s) => s.length > 0 && s !== ".");
+	if (segments.includes("..") || segments.includes("~")) return raw;
+	return `/${segments.join("/")}`;
+}
+
+/**
+ * Test whether a path matches a glob pattern, mirroring deepagents'
+ * `globMatch` (micromatch with `dot: true`).
+ * @param {string} path - The absolute path
+ * @param {string} pattern - The glob pattern
+ * @returns {boolean} Whether the path matches
+ */
+function globMatch(path, pattern) {
+	return micromatch.isMatch(path, pattern, { dot: true });
+}
+
+/**
+ * Evaluate filesystem permission rules against an operation and path.
+ *
+ * First-match-wins with a permissive default, mirroring deepagents'
+ * `decidePathAccess`. A rule whose `operations` includes the operation and
+ * whose `paths` glob-match the target path determines the outcome.
+ * @param {Array<{operations: string[], paths: string[], mode?: string}>} rules - Permission rules
+ * @param {string} operation - The operation (e.g. "read")
+ * @param {string} path - The absolute target path
+ * @returns {string} "allow" or "deny"
+ */
+function decidePathAccess(rules, operation, path) {
+	for (const rule of rules) {
+		if (!rule.operations.includes(operation)) continue;
+		if (rule.paths.some((pattern) => globMatch(path, pattern))) return rule.mode ?? "allow";
+	}
+	return "allow";
 }
 
 /**
@@ -253,10 +301,11 @@ function isSkillPathInSources(skillPath, sources, cwd) {
  * @param {Object} options.registry - madz `SkillRegistry` instance (already discovered)
  * @param {string[]} options.sources - Skill source paths (for the locations section)
  * @param {Array<object> | Function} [options.tools] - Tools array or resolver for `include_tools` disclosure
+ * @param {Array<{operations: string[], paths: string[], mode?: string}>} [options.permissions] - Filesystem permission rules applied when pinning a skill
  * @returns {Object} The middleware
  */
 export function createSkillsMiddleware(options = {}) {
-	const { registry, sources = [], tools = [], cwd = process.cwd() } = options;
+	const { registry, sources = [], tools = [], permissions = [], cwd = process.cwd() } = options;
 	const skillToolResolver = toSkillToolResolver(tools);
 
 	return createMiddleware({
@@ -283,6 +332,16 @@ export function createSkillsMiddleware(options = {}) {
 				// file outside the middleware's sources.
 				const skillPath = skill?.path || skill?.metadata?._path || "";
 				if (!isSkillPathInSources(skillPath, sources, cwd)) continue;
+				// Gate pinned skills by the filesystem read permission rules,
+				// mirroring deepagents 1.18.0: a skill is pinned only if
+				// `read_file` could read its SKILL.md. When no rules are
+				// configured, access is permissive (allowed).
+				if (
+					skillPath &&
+					decidePathAccess(permissions, "read", canonicalizePath(skillPath)) === "deny"
+				) {
+					continue;
+				}
 				messages.push(
 					new HumanMessage({
 						content: body,

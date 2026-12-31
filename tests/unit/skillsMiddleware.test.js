@@ -260,4 +260,53 @@ describe("createSkillsMiddleware", () => {
 		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
 		assert.strictEqual(result.messages, undefined, "skill without a path should not be pinned");
 	});
+
+	it("pins a skill whose path is allowed by the permission rules", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: (name) =>
+				name === "pinned-skill"
+					? { path: "/app/projects/madz/skills/pinned-skill/SKILL.md" }
+					: null,
+			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
+		};
+		const permissions = [
+			{ operations: ["read"], paths: ["/app/projects/madz/skills/**"], mode: "allow" },
+		];
+		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [], permissions });
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.ok(Array.isArray(result.messages), "allowed skill should be pinned");
+		assert.strictEqual(result.messages.length, 1);
+	});
+
+	it("skips a pinned skill whose path is denied by the permission rules", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: (name) =>
+				name === "pinned-skill"
+					? { path: "/app/projects/madz/skills/pinned-skill/SKILL.md" }
+					: null,
+			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
+		};
+		const permissions = [
+			{ operations: ["read"], paths: ["/app/projects/madz/skills/**"], mode: "deny" },
+		];
+		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [], permissions });
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.strictEqual(result.messages, undefined, "denied skill should not be pinned");
+	});
+
+	it("pins a skill when no permission rules are configured (permissive default)", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: (name) =>
+				name === "pinned-skill"
+					? { path: "/app/projects/madz/skills/pinned-skill/SKILL.md" }
+					: null,
+			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
+		};
+		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.strictEqual(result.messages.length, 1);
+	});
 });
