@@ -3,10 +3,10 @@
  */
 
 import { describe, it, mock } from "node:test";
-import { strictEqual, ok, deepStrictEqual } from "node:assert";
+import assert, { strictEqual, ok, deepStrictEqual } from "node:assert";
 import { renameSync } from "node:fs";
 import { join } from "node:path";
-import { getAllAgents } from "../../src/agent/agentDefinitions.js";
+import { getAllAgents, AGENT_CONFIGS } from "../../src/agent/agentDefinitions.js";
 import { getToolsForAgentTypes, TOOL_CLASSIFICATIONS } from "../../src/tools/index.js";
 
 // Wait for async prompt loading at module init
@@ -291,6 +291,116 @@ describe("Agent Definitions", () => {
 				debug.systemPrompt.includes("suppress") || debug.systemPrompt.includes("diffs"),
 				"Debug agent should suppress persona for structured output",
 			);
+		});
+	});
+
+	describe("Typed response formats", () => {
+		const ANALYTICAL_AGENTS = ["security-audit", "code-review", "performance", "testing", "debug"];
+
+		it("should carry a responseFormat for exactly the five analytical agents", () => {
+			for (const agent of ALL_AGENTS) {
+				if (ANALYTICAL_AGENTS.includes(agent.name)) {
+					ok(agent.responseFormat !== undefined, `${agent.name} should carry a responseFormat`);
+				} else {
+					ok(!("responseFormat" in agent), `${agent.name} should not carry a responseFormat key`);
+				}
+			}
+		});
+
+		it("should attach a responseFormat to every analytical AGENT_CONFIGS entry", () => {
+			for (const cfg of AGENT_CONFIGS) {
+				if (ANALYTICAL_AGENTS.includes(cfg.name)) {
+					ok(cfg.responseFormat !== undefined, `${cfg.name} config should define a responseFormat`);
+				} else {
+					ok(
+						cfg.responseFormat === undefined,
+						`${cfg.name} config should not define a responseFormat`,
+					);
+				}
+			}
+		});
+
+		it("should parse a representative payload for each analytical schema", () => {
+			const payloads = {
+				"security-audit": {
+					summary: "One critical finding.",
+					findings: [
+						{
+							title: "Unpinned dependency",
+							severity: "high",
+							location: "package.json",
+							description: "Dependency range allows a breaking update.",
+							remediation: "Pin the version.",
+						},
+					],
+				},
+				"code-review": {
+					summary: "Two findings.",
+					findings: [
+						{
+							title: "Null deref",
+							severity: "high",
+							category: "bug",
+							location: "src/foo.js:42",
+							description: "Missing null check.",
+							suggestion: "Guard the access.",
+						},
+					],
+					approved: false,
+				},
+				performance: {
+					summary: "One bottleneck.",
+					bottlenecks: [
+						{
+							title: "N+1 query",
+							impact: "high",
+							location: "src/db.js:10",
+							description: "Query per row.",
+							optimization: "Batch the query.",
+						},
+					],
+				},
+				testing: {
+					summary: "Coverage gaps found.",
+					gaps: [
+						{
+							title: "Untested error path",
+							severity: "medium",
+							location: "src/bar.js",
+							description: "Error branch untested.",
+							recommendation: "Add a failure-path test.",
+						},
+					],
+					coverageAssessment: "Adequate for core paths.",
+				},
+				debug: {
+					summary: "Root cause identified.",
+					rootCause: "Off-by-one in the window slice.",
+					location: "src/agent/deepAgents.js:340",
+					fixProposal: "Adjust the slice bound.",
+					confidence: "high",
+				},
+			};
+
+			for (const agent of ALL_AGENTS) {
+				if (agent.responseFormat === undefined) continue;
+				// toolStrategy returns a TypedToolStrategy (an array of ToolStrategy).
+				const strategy = agent.responseFormat[0] ?? agent.responseFormat;
+				const parsed = strategy.parse(payloads[agent.name]);
+				ok(parsed.summary, `${agent.name} schema should parse a representative payload`);
+			}
+		});
+
+		it("should reject a payload missing the required summary field", () => {
+			for (const agent of ALL_AGENTS) {
+				if (agent.responseFormat === undefined) continue;
+				const strategy = agent.responseFormat[0] ?? agent.responseFormat;
+				assert.throws(
+					() => strategy.parse({}),
+					(error) => error.constructor.name === "StructuredOutputParsingError",
+					`${agent.name} schema should reject a payload without summary`,
+				);
+			}
 		});
 	});
 

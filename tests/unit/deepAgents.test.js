@@ -687,3 +687,76 @@ describe("compactAgentContext", () => {
 		);
 	});
 });
+describe("createSubagentDefinitions responseFormat passthrough", () => {
+	const ANALYTICAL_AGENTS = ["security-audit", "code-review", "performance", "testing", "debug"];
+
+	it("passes responseFormat through for exactly the five analytical subagents", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { getAllAgents } = await import("../../src/agent/agentDefinitions.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = { providers: { openai: {} }, subAgentsTemperature: {} };
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config);
+		const agentDefs = await getAllAgents();
+
+		assert.ok(definitions.length > 0, "Should produce subagent definitions");
+
+		for (const def of definitions) {
+			const source = agentDefs.find((a) => a.name === def.name);
+			if (ANALYTICAL_AGENTS.includes(def.name)) {
+				assert.ok(
+					def.responseFormat !== undefined,
+					`Subagent "${def.name}" should carry a responseFormat`,
+				);
+				assert.strictEqual(
+					def.responseFormat,
+					source.responseFormat,
+					`Subagent "${def.name}" should carry the same responseFormat as its agent definition`,
+				);
+			} else {
+				assert.ok(
+					!("responseFormat" in def),
+					`Subagent "${def.name}" should not carry a responseFormat key`,
+				);
+			}
+		}
+	});
+
+	it("rejects an invalid responseFormat at definition-build time", async () => {
+		const { validateResponseFormat } = await import("../../src/agent/deepAgents.js");
+
+		assert.throws(
+			() => validateResponseFormat("broken-agent", "not-a-schema"),
+			(error) =>
+				error instanceof Error &&
+				error.message.includes("broken-agent") &&
+				error.message.includes("responseFormat"),
+			"A string responseFormat should be rejected with the agent name",
+		);
+		assert.throws(
+			() => validateResponseFormat("broken-agent", 42),
+			(error) => error instanceof Error && error.message.includes("broken-agent"),
+			"A number responseFormat should be rejected",
+		);
+		assert.throws(
+			() => validateResponseFormat("broken-agent", null),
+			(error) => error instanceof Error && error.message.includes("broken-agent"),
+			"A null responseFormat should be rejected",
+		);
+	});
+
+	it("accepts valid response formats: strategies, Zod schemas, and JSON schemas", async () => {
+		const { validateResponseFormat } = await import("../../src/agent/deepAgents.js");
+		const { z } = await import("zod");
+		const { toolStrategy, providerStrategy } = await import("langchain");
+
+		const zodSchema = z.object({ summary: z.string() });
+		const jsonSchema = { type: "object", properties: { summary: { type: "string" } } };
+
+		assert.strictEqual(validateResponseFormat("a", zodSchema), zodSchema);
+		assert.strictEqual(validateResponseFormat("a", jsonSchema), jsonSchema);
+		assert.ok(validateResponseFormat("a", toolStrategy(zodSchema)));
+		assert.ok(validateResponseFormat("a", providerStrategy(zodSchema)));
+	});
+});
