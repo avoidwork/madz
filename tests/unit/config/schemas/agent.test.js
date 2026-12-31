@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { AgentSchema } from "../../../../src/config/schemas/agent.js";
+import { AgentSchema, CallLimitsSchema } from "../../../../src/config/schemas/agent.js";
 
 describe("AgentSchema", () => {
 	it("defaults bundledSkills to true", () => {
@@ -41,5 +41,51 @@ describe("AgentSchema", () => {
 	it("rejects a non-positive autoContinueLimit", () => {
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: 0 }));
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: -1 }));
+	});
+
+	describe("callLimits", () => {
+		it("defaults callLimits with modelRunLimit 50 and toolRunLimit 100", () => {
+			const result = AgentSchema.parse({});
+			assert.strictEqual(result.callLimits.modelRunLimit, 50);
+			assert.strictEqual(result.callLimits.toolRunLimit, 100);
+			assert.strictEqual(result.callLimits.modelThreadLimit, undefined);
+			assert.strictEqual(result.callLimits.toolThreadLimit, undefined);
+		});
+
+		it("accepts custom callLimits", () => {
+			const result = AgentSchema.parse({
+				callLimits: {
+					modelRunLimit: 25,
+					modelThreadLimit: 200,
+					toolRunLimit: 50,
+					toolThreadLimit: 500,
+				},
+			});
+			assert.strictEqual(result.callLimits.modelRunLimit, 25);
+			assert.strictEqual(result.callLimits.modelThreadLimit, 200);
+			assert.strictEqual(result.callLimits.toolRunLimit, 50);
+			assert.strictEqual(result.callLimits.toolThreadLimit, 500);
+		});
+
+		it("rejects non-positive modelRunLimit", () => {
+			assert.throws(() => AgentSchema.parse({ callLimits: { modelRunLimit: 0 } }));
+			assert.throws(() => AgentSchema.parse({ callLimits: { modelRunLimit: -5 } }));
+		});
+
+		it("rejects non-positive toolRunLimit", () => {
+			assert.throws(() => AgentSchema.parse({ callLimits: { toolRunLimit: 0 } }));
+			assert.throws(() => AgentSchema.parse({ callLimits: { toolRunLimit: -1 } }));
+		});
+
+		it("rejects non-integer limits", () => {
+			assert.throws(() => AgentSchema.parse({ callLimits: { modelRunLimit: 1.5 } }));
+			assert.throws(() => AgentSchema.parse({ callLimits: { toolRunLimit: 2.7 } }));
+		});
+
+		it("CallLimitsSchema defaults are applied independently", () => {
+			const result = CallLimitsSchema.parse({});
+			assert.strictEqual(result.modelRunLimit, 50);
+			assert.strictEqual(result.toolRunLimit, 100);
+		});
 	});
 });

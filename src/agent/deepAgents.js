@@ -5,6 +5,7 @@ import {
 	registerHarnessProfile,
 	createHarnessProfile,
 } from "deepagents";
+import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
 import { join, resolve } from "node:path";
 import { InMemoryStore } from "@langchain/langgraph-checkpoint";
 import { StateSchema, MessagesValue } from "@langchain/langgraph";
@@ -679,6 +680,18 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
+			modelCallLimitMiddleware({
+				runLimit: config.agent.callLimits.modelRunLimit,
+				...(checkpointer && config.agent.callLimits.modelThreadLimit
+					? { threadLimit: config.agent.callLimits.modelThreadLimit }
+					: {}),
+			}),
+			toolCallLimitMiddleware({
+				runLimit: config.agent.callLimits.toolRunLimit,
+				...(checkpointer && config.agent.callLimits.toolThreadLimit
+					? { threadLimit: config.agent.callLimits.toolThreadLimit }
+					: {}),
+			}),
 			// Innermost: measures the request exactly as sent, against the raw response.
 			createContextCalibrationMiddleware({ model }),
 		],

@@ -10,11 +10,23 @@ export const DecisionSchema = z.object({
 });
 
 /**
+ * Call-limit configuration for runaway-loop protection.
+ * @type {z.ZodObject}
+ */
+export const CallLimitsSchema = z.object({
+	modelRunLimit: z.number().int().positive().default(50),
+	modelThreadLimit: z.number().int().positive().optional(),
+	toolRunLimit: z.number().int().positive().default(100),
+	toolThreadLimit: z.number().int().positive().optional(),
+});
+
+/**
  * Agent runtime configuration section.
  * @type {z.ZodObject}
  */
 export const AgentSchema = z.object({
 	recursionLimit: z.number().int().positive().default(1000),
+	callLimits: CallLimitsSchema.default(() => CallLimitsSchema.parse({})),
 	decision: DecisionSchema.default({}),
 	sampling: z.boolean().default(true),
 	silent: z.boolean().default(false),

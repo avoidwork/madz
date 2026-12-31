@@ -1,6 +1,9 @@
 agent:
   autoContinueLimit: 1000 # max silent "Continue" nudges when a turn ends on reasoning or a tool message
   bundledSkills: true     # false = only 'reflection' loaded from .skills/
+  callLimits:
+    modelRunLimit: 50     # max model calls per run (runaway-loop guard)
+    toolRunLimit: 100     # max tool calls per run
   bundledSkillOverrides: [] # only honored when bundledSkills is false; additive list of bundled skills to keep
   decision:
     baseUrl: ""           # empty = tool not registered
