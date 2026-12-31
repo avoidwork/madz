@@ -13,6 +13,7 @@ import { RemoveMessage } from "@langchain/core/messages";
 import {
 	modelCallLimitMiddleware,
 	toolCallLimitMiddleware,
+	piiMiddleware,
 	ToolStrategy,
 	ProviderStrategy,
 } from "langchain";
@@ -544,6 +545,54 @@ export function buildCallLimitMiddlewares(callLimits, checkpointer) {
 }
 
 /**
+ * Built-in PII detector types shipped by the langchain `piiMiddleware`.
+ * A configured detector naming anything else MUST provide a `pattern`
+ * (regex string) or it is skipped with a warning.
+ * @type {string[]}
+ */
+const BUILT_IN_PII_TYPES = ["email", "credit_card", "ip", "mac_address", "url"];
+
+/**
+ * Build the PII redaction middlewares from the `agent.pii` config section.
+ * Returns one `piiMiddleware` per configured detector, each scrubbing user
+ * messages and tool results before the model call. When the section is
+ * absent or `enabled` is false, returns an empty array and behavior is
+ * unchanged. Detectors naming an unknown type without a `pattern` are
+ * skipped with a warning — never a crash (the SDK throws at construction
+ * for unknown types).
+ * @param {{enabled?: boolean, detectors?: Array<{type: string, strategy: string, pattern?: string}>}} [piiConfig] - The `agent.pii` config section
+ * @returns {Object[]} Array of middleware instances (empty when unconfigured)
+ */
+export function buildPiiMiddlewares(piiConfig) {
+	if (!piiConfig?.enabled) return [];
+
+	const middlewares = [];
+	for (const detector of piiConfig.detectors ?? []) {
+		const isBuiltIn = BUILT_IN_PII_TYPES.includes(detector.type);
+		if (!isBuiltIn && !detector.pattern) {
+			logger.warn(
+				{
+					piiType: detector.type,
+					builtIns: BUILT_IN_PII_TYPES,
+				},
+				`[pii] Skipping unknown PII detector type "${detector.type}" — ` +
+					`provide a "pattern" regex or use one of: ${BUILT_IN_PII_TYPES.join(", ")}`,
+			);
+			continue;
+		}
+		middlewares.push(
+			piiMiddleware(detector.type, {
+				strategy: detector.strategy,
+				...(detector.pattern && { detector: detector.pattern }),
+				applyToInput: true,
+				applyToToolResults: true,
+			}),
+		);
+	}
+	return middlewares;
+}
+
+/**
  * Create a Deep Agents orchestrator with coding and utility sub-agents.
  * Uses deepagents middleware for filesystem, memory, and skills.
  * @param {import("@langchain/langgraph").BaseCheckpointSaver | null} [checkpointer=null] - Optional checkpointer
@@ -798,6 +847,9 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 						}),
 					]
 				: []),
+			// PII redaction at the model-call boundary (issue #2847). Empty
+			// when `agent.pii` is unconfigured or disabled (the default).
+			...buildPiiMiddlewares(config.agent.pii),
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
