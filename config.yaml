@@ -18,6 +18,11 @@ browser:
   networkIdleMs: 500
   sessionIdleTimeoutMs: 300000
   timeoutMs: 30000
+# callLimits: # runaway protection (opt-in): uncomment and set limits
+#   modelRunLimit: 1000      # max model calls per run (required when section present)
+#   modelThreadLimit: 5000   # max model calls per thread (optional; requires a checkpointer)
+#   toolRunLimit: 2000       # max tool calls per run (required when section present)
+#   toolThreadLimit: 10000   # max tool calls per thread (optional; requires a checkpointer)
 calendar:
   active: google
   google:
