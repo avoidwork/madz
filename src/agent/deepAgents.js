@@ -621,7 +621,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// bug survives while looking fixed.
 	const filesystemMiddleware = createEvictionAwareFilesystemMiddleware({
 		backend,
-		permissions: [],
+		permissions: config.agent.permissions,
 		model,
 	});
 
@@ -660,6 +660,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		backend,
 		stateSchema,
 		subagents: allSubagentDefinitions,
+		permissions: config.agent.permissions,
 		...(skillPaths.length > 0 && { skills: skillPaths }),
 		...(checkpointer && { checkpointer }),
 		middleware: [
