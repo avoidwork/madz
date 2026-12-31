@@ -87,6 +87,7 @@ export async function createSubagentDefinitions(
 	config,
 	backend,
 	sources = [],
+	permissions = [],
 ) {
 	const allAgents = await getAllAgents();
 	const providerConfig = getActiveProviderConfig(config);
@@ -153,6 +154,7 @@ export async function createSubagentDefinitions(
 								registry: skillRegistry,
 								sources,
 								tools: filteredTools,
+								permissions,
 							}),
 						]
 					: []),
@@ -527,6 +529,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		config,
 		backend,
 		skillPaths,
+		config.sandbox.permissions || [],
 	);
 
 	// Combine sync and async subagent definitions. The deepagents library
@@ -643,6 +646,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 							registry: skillRegistry,
 							sources: skillPaths,
 							tools: orchestratorTools,
+							permissions: config.sandbox.permissions || [],
 						}),
 					]
 				: []),
