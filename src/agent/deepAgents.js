@@ -10,7 +10,14 @@ import { join, resolve } from "node:path";
 import { InMemoryStore } from "@langchain/langgraph-checkpoint";
 import { StateSchema, MessagesValue } from "@langchain/langgraph";
 import { RemoveMessage } from "@langchain/core/messages";
-import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
+import {
+	modelCallLimitMiddleware,
+	toolCallLimitMiddleware,
+	ToolStrategy,
+	ProviderStrategy,
+} from "langchain";
+import { isSerializableSchema } from "@langchain/core/utils/standard_schema";
+import { isInteropZodObject } from "@langchain/core/utils/types";
 import { isCancelledTool } from "../shared/cancelledToolMessage.js";
 import { loadConfig } from "../config/loader.js";
 import { loadSystemPrompt } from "../memory/prompts.js";
@@ -89,6 +96,45 @@ export function buildSubAgentModelOverrides(temperature, reasoning) {
 		overrides.reasoning = { effort: reasoning };
 	}
 	return overrides;
+}
+
+/**
+ * Validate a subagent's `responseFormat` before it is attached to the
+ * definition. Accepts langchain strategy instances (`ToolStrategy`,
+ * `ProviderStrategy`), Zod object schemas, Standard Schemas, and plain
+ * JSON-schema objects — anything langchain's `transformResponseFormat` can
+ * consume. Anything else throws, so misconfiguration surfaces at
+ * definition-build time (orchestrator startup) instead of silently
+ * degrading to untyped free-text results (#2846).
+ * @param {string} agentName - Name of the agent whose format is validated
+ * @param {Object} responseFormat - The response format to validate
+ * @returns {Object} The validated response format, unchanged
+ * @throws {Error} When the format is not a valid structured-output schema
+ */
+export function validateResponseFormat(agentName, responseFormat) {
+	// A TypedToolStrategy is an array of ToolStrategy instances (langchain's
+	// `toolStrategy()` returns one), so check array elements as well.
+	const isStrategy = (value) =>
+		value instanceof ToolStrategy ||
+		value instanceof ProviderStrategy ||
+		(Array.isArray(value) &&
+			value.length > 0 &&
+			value.every((item) => item instanceof ToolStrategy || item instanceof ProviderStrategy));
+
+	if (
+		isStrategy(responseFormat) ||
+		isInteropZodObject(responseFormat) ||
+		isSerializableSchema(responseFormat) ||
+		(typeof responseFormat === "object" &&
+			responseFormat !== null &&
+			!Array.isArray(responseFormat) &&
+			"properties" in responseFormat)
+	) {
+		return responseFormat;
+	}
+	throw new Error(
+		`Invalid responseFormat for subagent "${agentName}": expected a Zod schema, Standard Schema, JSON schema object, or langchain ToolStrategy/ProviderStrategy`,
+	);
 }
 
 /**
@@ -189,6 +235,16 @@ export async function createSubagentDefinitions(
 		// Attach skills array only if this agent has coding-specific skills
 		if (agentSkills.length > 0) {
 			definition.skills = agentSkills;
+		}
+
+		// Validate and pass through the structured-output response format so the
+		// compiled subagent returns schema-validated typed results. Invalid
+		// schemas throw here (definition-build time) rather than silently
+		// degrading to free text. The `...agentDef` spread already carries the
+		// key when present; validation runs unconditionally so a malformed
+		// value can never reach the orchestrator.
+		if (agentDef.responseFormat !== undefined) {
+			definition.responseFormat = validateResponseFormat(agentDef.name, agentDef.responseFormat);
 		}
 
 		return definition;

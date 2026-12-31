@@ -6,6 +6,8 @@
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { toolStrategy } from "langchain";
 import { loadConfig } from "../config/loader.js";
 import { logger } from "../shared/logger.js";
 
@@ -46,9 +48,104 @@ const NETWORK_EGRESS_TOKEN = "<!-- NETWORK_EGRESS_INSTRUCTION -->";
 const NETWORK_EGRESS_INSTRUCTION =
 	"### NETWORK EGRESS\nShell commands that call `gh` (or any network service) must be executed with network egress enabled. The `restrictedProcess` tool denies network by default, so `gh` calls fail with a connection error unless `network: true` is passed.";
 
+// Severity enum shared by the analytical response schemas. Lowercase string
+// literals keep the JSON schema simple for the model.
+const SEVERITY = z.enum(["critical", "high", "medium", "low", "info"]);
+
+// Structured-output response schemas for the analytical subagents. Each is a
+// Zod object wrapped with langchain's `toolStrategy` — the provider-agnostic
+// structured-output strategy that works with any function-calling model,
+// unlike `providerStrategy` which requires native JSON-schema support in the
+// model profile. Every schema carries a required `summary` string so the
+// subagent can always convey narrative context alongside the structured data.
+// deepagents compiles each subagent with its `responseFormat`, so the final
+// result is a schema-validated object instead of free-text prose (#2846).
+const SECURITY_AUDIT_RESPONSE = toolStrategy(
+	z.object({
+		summary: z.string().describe("Narrative overview of the security posture."),
+		findings: z
+			.array(
+				z.object({
+					title: z.string().describe("Short title of the finding."),
+					severity: SEVERITY.describe("Severity of the finding."),
+					location: z.string().describe("File, dependency, or component affected."),
+					description: z.string().describe("What the vulnerability is and its impact."),
+					remediation: z.string().describe("How to fix or mitigate the finding."),
+				}),
+			)
+			.describe("Security findings, most severe first."),
+	}),
+);
+
+const CODE_REVIEW_RESPONSE = toolStrategy(
+	z.object({
+		summary: z.string().describe("Narrative overview of the review."),
+		findings: z
+			.array(
+				z.object({
+					title: z.string().describe("Short title of the finding."),
+					severity: SEVERITY.describe("Severity of the finding."),
+					category: z
+						.enum(["bug", "security", "performance", "style", "maintainability"])
+						.describe("Category of the finding."),
+					location: z.string().describe("File and line (or range) affected."),
+					description: z.string().describe("What is wrong and why it matters."),
+					suggestion: z.string().describe("Concrete fix or improvement."),
+				}),
+			)
+			.describe("Review findings, most severe first."),
+		approved: z.boolean().describe("Whether the reviewed code is approved as-is."),
+	}),
+);
+
+const PERFORMANCE_RESPONSE = toolStrategy(
+	z.object({
+		summary: z.string().describe("Narrative overview of the performance analysis."),
+		bottlenecks: z
+			.array(
+				z.object({
+					title: z.string().describe("Short title of the bottleneck."),
+					impact: z.enum(["high", "medium", "low"]).describe("Performance impact."),
+					location: z.string().describe("Code path or resource affected."),
+					description: z.string().describe("Why this is a bottleneck."),
+					optimization: z.string().describe("Suggested optimization."),
+				}),
+			)
+			.describe("Identified bottlenecks, highest impact first."),
+	}),
+);
+
+const TESTING_RESPONSE = toolStrategy(
+	z.object({
+		summary: z.string().describe("Narrative overview of the testing analysis."),
+		gaps: z
+			.array(
+				z.object({
+					title: z.string().describe("Short title of the coverage gap."),
+					severity: SEVERITY.describe("Risk posed by the gap."),
+					location: z.string().describe("Module or behavior lacking coverage."),
+					description: z.string().describe("What is untested and why it matters."),
+					recommendation: z.string().describe("Test or coverage improvement to add."),
+				}),
+			)
+			.describe("Coverage gaps, highest risk first."),
+		coverageAssessment: z.string().describe("Overall assessment of current test coverage."),
+	}),
+);
+
+const DEBUG_RESPONSE = toolStrategy(
+	z.object({
+		summary: z.string().describe("Narrative overview of the debugging session."),
+		rootCause: z.string().describe("The identified root cause of the problem."),
+		location: z.string().describe("File and line (or range) where the root cause lives."),
+		fixProposal: z.string().describe("Concrete fix proposal, including code when applicable."),
+		confidence: z.enum(["high", "medium", "low"]).describe("Confidence in the root cause."),
+	}),
+);
+
 /**
  * Agent configuration entries.
- * @type {{ name: string, promptFile: string, description: string }[]}
+ * @type {{ name: string, promptFile: string, description: string, responseFormat?: Object }[]}
  */
 export const AGENT_CONFIGS = [
 	{
@@ -68,12 +165,14 @@ export const AGENT_CONFIGS = [
 		promptFile: "DEBUG.md",
 		description:
 			"Specialized agent for error tracing, reproduction, and fix proposals with dedicated context.",
+		responseFormat: DEBUG_RESPONSE,
 	},
 	{
 		name: "code-review",
 		promptFile: "CODE_REVIEW.md",
 		description:
 			"Specialized agent for structured code reviews covering bugs, security, style, and performance.",
+		responseFormat: CODE_REVIEW_RESPONSE,
 	},
 	{
 		name: "research",
@@ -85,6 +184,7 @@ export const AGENT_CONFIGS = [
 		name: "testing",
 		promptFile: "TESTING.md",
 		description: "Specialized agent for test generation, gap analysis, and coverage improvements.",
+		responseFormat: TESTING_RESPONSE,
 	},
 	{
 		name: "documentation",
@@ -97,12 +197,14 @@ export const AGENT_CONFIGS = [
 		promptFile: "SECURITY_AUDIT.md",
 		description:
 			"Specialized agent for security scanning, dependency auditing, and vulnerability detection.",
+		responseFormat: SECURITY_AUDIT_RESPONSE,
 	},
 	{
 		name: "performance",
 		promptFile: "PERFORMANCE.md",
 		description:
 			"Specialized agent for performance benchmarking, bottleneck identification, and optimization suggestions.",
+		responseFormat: PERFORMANCE_RESPONSE,
 	},
 	{
 		name: "textEditor",
@@ -128,14 +230,23 @@ export const AGENT_CONFIGS = [
  * @param {string} name - Agent name identifier
  * @param {string} promptFile - Prompt filename (e.g., "CODING.md")
  * @param {string} description - Agent description
- * @returns {Promise<{ name: string, description: string, systemPrompt: string }>}
+ * @param {Object} [responseFormat] - Structured-output response format
+ *   (a langchain strategy) carried through to the built definition so the
+ *   subagent returns typed results. Omitted from the definition when absent.
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }>}
  */
-async function createAgentDefinition(name, promptFile, description) {
+async function createAgentDefinition(name, promptFile, description, responseFormat) {
 	const agent = {
 		name,
 		description,
 		systemPrompt: "",
 	};
+
+	// Carry the structured-output response format through only when present,
+	// so non-analytical agents do not carry an undefined `responseFormat` key.
+	if (responseFormat !== undefined) {
+		agent.responseFormat = responseFormat;
+	}
 
 	try {
 		let prompt = await readFile(join(PROMPTS_DIR, promptFile), "utf-8");
@@ -159,7 +270,7 @@ async function createAgentDefinition(name, promptFile, description) {
 
 /**
  * Lazily-loaded agent definitions, populated on the first `getAllAgents()` call.
- * @type {{ name: string, description: string, systemPrompt: string }[] | null}
+ * @type {{ name: string, description: string, systemPrompt: string, responseFormat?: Object }[] | null}
  */
 let agents = null;
 
@@ -167,12 +278,14 @@ let agents = null;
  * Build all agent definitions from the consolidated config.
  * Loads prompts asynchronously on first call and caches the resolved array so
  * subsequent calls return the cached result without re-reading the prompt files.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string }[]>}
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }[]>}
  */
 async function buildAllAgents() {
 	if (agents === null) {
 		agents = await Promise.all(
-			AGENT_CONFIGS.map((cfg) => createAgentDefinition(cfg.name, cfg.promptFile, cfg.description)),
+			AGENT_CONFIGS.map((cfg) =>
+				createAgentDefinition(cfg.name, cfg.promptFile, cfg.description, cfg.responseFormat),
+			),
 		);
 	}
 
@@ -181,7 +294,7 @@ async function buildAllAgents() {
 
 /**
  * Get all agent definitions.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string }[]>}
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }[]>}
  */
 export async function getAllAgents() {
 	return buildAllAgents();
