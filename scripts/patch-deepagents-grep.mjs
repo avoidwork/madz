@@ -51,6 +51,7 @@ try {
 
 const targets = files.filter((file) => file.endsWith(".js") || file.endsWith(".cjs"));
 let patched = 0;
+let alreadyPatched = 0;
 
 for (const file of targets) {
 	const target = join(distDir, file);
@@ -63,6 +64,7 @@ for (const file of targets) {
 
 	if (!src.includes(from)) {
 		if (src.includes(to)) {
+			alreadyPatched++;
 			console.log(`[patch-deepagents-grep] Already patched — skipping ${file}`);
 		}
 		continue;
@@ -73,7 +75,7 @@ for (const file of targets) {
 	console.log(`[patch-deepagents-grep] Patched ${file}`);
 }
 
-if (patched === 0) {
+if (patched === 0 && alreadyPatched === 0) {
 	console.error(
 		`[patch-deepagents-grep] No bundle contained the expected BUILTIN_TOOL_NAMES definition — file may have changed. Skipping.`,
 	);
