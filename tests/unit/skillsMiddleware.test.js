@@ -273,7 +273,13 @@ describe("createSkillsMiddleware", () => {
 		const permissions = [
 			{ operations: ["read"], paths: ["/app/projects/madz/skills/**"], mode: "allow" },
 		];
-		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [], permissions });
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			permissions,
+			cwd: "/app/projects/madz",
+		});
 		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
 		assert.ok(Array.isArray(result.messages), "allowed skill should be pinned");
 		assert.strictEqual(result.messages.length, 1);
@@ -305,7 +311,12 @@ describe("createSkillsMiddleware", () => {
 					: null,
 			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
 		};
-		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			cwd: "/app/projects/madz",
+		});
 		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
 		assert.strictEqual(result.messages.length, 1);
 	});
