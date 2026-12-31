@@ -2,6 +2,7 @@ import {
 	createDeepAgent,
 	createSummarizationMiddleware,
 	CompositeBackend,
+	StoreBackend,
 	registerHarnessProfile,
 	createHarnessProfile,
 } from "deepagents";
@@ -32,6 +33,7 @@ import {
 import { createEmailProvider, validateProviderConfig } from "../tools/email/index.js";
 import { createCoreBackend } from "./coreBackend.js";
 import { createContextBackend } from "./contextBackend.js";
+import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js";
 import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
@@ -591,12 +593,23 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	const contextBackend = createContextBackend();
 	const contextRoute = "/" + config.memory.contextDir.replace(/^\.?\//, "");
 
+	// Persistent store for cross-session memory. Null when agent.memory is
+	// disabled, in which case the agent falls back to an ephemeral InMemoryStore
+	// and no /memories/ route is registered.
+	const persistentStore = createPersistentStore(config);
+
 	// Composite backend shared by the orchestrator, the summarization middleware
 	// (which offloads conversation history to it), and the subagent filesystem
 	// middleware built below — deepagents binds each subagent's filesystem tools
 	// and eviction writes to the same backend the agent uses.
 	const backend = new CompositeBackend(coreBackend, {
 		[contextRoute]: contextBackend,
+		...(persistentStore && {
+			"/memories/": new StoreBackend({
+				store: persistentStore,
+				namespace: createNamespaceFactory(config.agent.memory.namespace),
+			}),
+		}),
 	});
 
 	// Create subagent definitions with filtered tools and agent-specific skills
@@ -709,7 +722,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		tools: orchestratorTools,
 		systemPrompt,
 		generalPurposeAgent: false,
-		store: new InMemoryStore(),
+		store: persistentStore ?? new InMemoryStore(),
 		backend,
 		stateSchema,
 		subagents: allSubagentDefinitions,

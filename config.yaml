@@ -5,6 +5,10 @@ agent:
   decision:
     baseUrl: ""           # empty = tool not registered
     model: tev1:4b
+  memory:                 # cross-session persistent memory for the agent store channel
+    enabled: true         # false = ephemeral InMemoryStore, no /memories/ route
+    namespace: thread     # store namespace strategy: thread | assistant | static
+    # storePath: memory/store/store.json # persistent store file (default under app memory dir)
   recursionLimit: 100000
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
