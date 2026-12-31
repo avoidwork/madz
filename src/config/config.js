@@ -16,6 +16,7 @@ import { SchedulesSchema } from "./schemas/schedules.js";
 import { TuiSchema } from "./schemas/tui.js";
 import { WebRelaySchema } from "./schemas/webRelay.js";
 import { AgentSchema } from "./schemas/agent.js";
+import { CallLimitsSchema } from "./schemas/callLimits.js";
 import { PersistenceSchema } from "./schemas/persistence.js";
 import { SkillAgentMapSchema } from "./schemas/skillAgentMap.js";
 import { SubAgentsTemperatureSchema } from "./schemas/subAgentsTemperature.js";
@@ -45,6 +46,7 @@ export {
 	SchedulesSchema,
 	TuiSchema,
 	AgentSchema,
+	CallLimitsSchema,
 	PersistenceSchema,
 	SkillAgentMapSchema,
 	VectorConfigSchema,
@@ -89,6 +91,7 @@ export const ConfigSchema = z.object({
 	tui: TuiSchema.default({}),
 	webRelay: WebRelaySchema.default({}),
 	agent: AgentSchema.default({}),
+	callLimits: CallLimitsSchema,
 	persistence: PersistenceSchema.default({}),
 	skillAgentMap: SkillAgentMapSchema,
 	appPath: z.string().default(""),

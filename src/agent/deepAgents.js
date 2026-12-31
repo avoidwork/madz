@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { InMemoryStore } from "@langchain/langgraph-checkpoint";
 import { StateSchema, MessagesValue } from "@langchain/langgraph";
 import { RemoveMessage } from "@langchain/core/messages";
+import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
 import { isCancelledTool } from "../shared/cancelledToolMessage.js";
 import { loadConfig } from "../config/loader.js";
 import { loadSystemPrompt } from "../memory/prompts.js";
@@ -433,6 +434,58 @@ export async function compactAgentContext(agent, config, sessionState, options =
 }
 
 /**
+ * Build the call-limit middlewares for runaway protection from the
+ * `callLimits` config section. Returns an empty array when no limits are
+ * configured (limits are opt-in), so the default config registers neither
+ * middleware and behavior is unchanged.
+ *
+ * Thread-level counting requires state persisted across runs, so `threadLimit`
+ * is only passed when a checkpointer is present; run limits always apply.
+ * @param {Object} callLimits - The `callLimits` config section (may be empty)
+ * @param {Object|null} checkpointer - Optional checkpointer instance
+ * @returns {Object[]} Array of middleware instances (empty when unconfigured)
+ */
+export function buildCallLimitMiddlewares(callLimits, checkpointer) {
+	const { modelRunLimit, modelThreadLimit, toolRunLimit, toolThreadLimit } = callLimits ?? {};
+
+	const hasModelLimits = modelRunLimit !== undefined || modelThreadLimit !== undefined;
+	const hasToolLimits = toolRunLimit !== undefined || toolThreadLimit !== undefined;
+	if (!hasModelLimits && !hasToolLimits) return [];
+
+	const middlewares = [];
+
+	// Thread limits are only meaningful with a checkpointer: thread counts
+	// persist in checkpointer state across runs. Without one, only run limits
+	// are passed (run protection still applies).
+	if (hasModelLimits) {
+		middlewares.push(
+			modelCallLimitMiddleware({
+				runLimit: modelRunLimit,
+				...(checkpointer &&
+					modelThreadLimit !== undefined && {
+						threadLimit: modelThreadLimit,
+					}),
+			}),
+		);
+	}
+	if (hasToolLimits) {
+		// toolCallLimitMiddleware throws when both limits are undefined, so it
+		// is only constructed when at least one tool limit is present.
+		middlewares.push(
+			toolCallLimitMiddleware({
+				runLimit: toolRunLimit,
+				...(checkpointer &&
+					toolThreadLimit !== undefined && {
+						threadLimit: toolThreadLimit,
+					}),
+			}),
+		);
+	}
+
+	return middlewares;
+}
+
+/**
  * Create a Deep Agents orchestrator with coding and utility sub-agents.
  * Uses deepagents middleware for filesystem, memory, and skills.
  * @param {import("@langchain/langgraph").BaseCheckpointSaver | null} [checkpointer=null] - Optional checkpointer
@@ -679,6 +732,9 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
+			// Runaway protection: per-run/per-thread model and tool call caps.
+			// Empty when `callLimits` is unconfigured (opt-in).
+			...buildCallLimitMiddlewares(config.callLimits, checkpointer),
 			// Innermost: measures the request exactly as sent, against the raw response.
 			createContextCalibrationMiddleware({ model }),
 		],
