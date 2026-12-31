@@ -145,7 +145,7 @@ const DEBUG_RESPONSE = toolStrategy(
 
 /**
  * Agent configuration entries.
- * @type {{ name: string, promptFile: string, description: string, responseFormat?: Object }[]}
+ * @type {{ name: string, promptFile: string, description: string, responseFormat?: Object, mode?: string }[]}
  */
 export const AGENT_CONFIGS = [
 	{
@@ -166,6 +166,9 @@ export const AGENT_CONFIGS = [
 		description:
 			"Specialized agent for error tracing, reproduction, and fix proposals with dedicated context.",
 		responseFormat: DEBUG_RESPONSE,
+		// Fork-capable (#2848): needs the error trace and surrounding conversation.
+		// Honored only when agent.subagentForkMode is enabled in config.
+		mode: "fork",
 	},
 	{
 		name: "code-review",
@@ -173,12 +176,16 @@ export const AGENT_CONFIGS = [
 		description:
 			"Specialized agent for structured code reviews covering bugs, security, style, and performance.",
 		responseFormat: CODE_REVIEW_RESPONSE,
+		// Fork-capable (#2848): needs the full diff discussion, not just a summary.
+		mode: "fork",
 	},
 	{
 		name: "research",
 		promptFile: "RESEARCH.md",
 		description:
 			"Specialized agent for multi-step research with source tracking and comprehensive reports.",
+		// Fork-capable (#2848): needs prior context about the user's goal.
+		mode: "fork",
 	},
 	{
 		name: "testing",
@@ -233,9 +240,13 @@ export const AGENT_CONFIGS = [
  * @param {Object} [responseFormat] - Structured-output response format
  *   (a langchain strategy) carried through to the built definition so the
  *   subagent returns typed results. Omitted from the definition when absent.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }>}
+ * @param {string} [mode] - Context mode ("fork") declaring the agent is
+ *   fork-capable (#2848). Carried through to the built definition only when
+ *   present; whether the SDK honors it is gated at definition-build time in
+ *   createSubagentDefinitions() on agent.subagentForkMode.
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }>}
  */
-async function createAgentDefinition(name, promptFile, description, responseFormat) {
+async function createAgentDefinition(name, promptFile, description, responseFormat, mode) {
 	const agent = {
 		name,
 		description,
@@ -246,6 +257,12 @@ async function createAgentDefinition(name, promptFile, description, responseForm
 	// so non-analytical agents do not carry an undefined `responseFormat` key.
 	if (responseFormat !== undefined) {
 		agent.responseFormat = responseFormat;
+	}
+
+	// Carry the fork-mode declaration through only when present, so isolated
+	// agents do not carry an undefined `mode` key (mirrors responseFormat).
+	if (mode !== undefined) {
+		agent.mode = mode;
 	}
 
 	try {
@@ -270,7 +287,7 @@ async function createAgentDefinition(name, promptFile, description, responseForm
 
 /**
  * Lazily-loaded agent definitions, populated on the first `getAllAgents()` call.
- * @type {{ name: string, description: string, systemPrompt: string, responseFormat?: Object }[] | null}
+ * @type {{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }[] | null}
  */
 let agents = null;
 
@@ -278,13 +295,19 @@ let agents = null;
  * Build all agent definitions from the consolidated config.
  * Loads prompts asynchronously on first call and caches the resolved array so
  * subsequent calls return the cached result without re-reading the prompt files.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }[]>}
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }[]>}
  */
 async function buildAllAgents() {
 	if (agents === null) {
 		agents = await Promise.all(
 			AGENT_CONFIGS.map((cfg) =>
-				createAgentDefinition(cfg.name, cfg.promptFile, cfg.description, cfg.responseFormat),
+				createAgentDefinition(
+					cfg.name,
+					cfg.promptFile,
+					cfg.description,
+					cfg.responseFormat,
+					cfg.mode,
+				),
 			),
 		);
 	}
@@ -294,7 +317,7 @@ async function buildAllAgents() {
 
 /**
  * Get all agent definitions.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }[]>}
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }[]>}
  */
 export async function getAllAgents() {
 	return buildAllAgents();

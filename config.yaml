@@ -12,6 +12,7 @@ agent:
   recursionLimit: 100000
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
+  subagentForkMode: false # true = code-review/debug/research inherit parent history (breaks prompt caching)
 api:
   downloadsDir: downloads/
   maxBodySize: 10485760
