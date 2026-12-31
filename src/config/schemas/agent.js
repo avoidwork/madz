@@ -58,6 +58,15 @@ export const AgentSchema = z.object({
 	memory: AgentMemorySchema.default(AgentMemorySchema.parse({})),
 	sampling: z.boolean().default(true),
 	silent: z.boolean().default(false),
+	/**
+	 * Global kill switch for subagent fork mode (#2848). When false (default),
+	 * any `mode: "fork"` declared on an agent definition is stripped before the
+	 * subagent spec reaches the deepagents SDK, so all subagents run isolated.
+	 * When true, fork-capable agents inherit the parent's conversation history
+	 * (compacted) — at the cost of prompt-cache prefixes.
+	 * @type {z.ZodBoolean}
+	 */
+	subagentForkMode: z.boolean().default(false),
 	bundledSkills: z.boolean().default(true),
 	bundledSkillOverrides: z.array(z.string()).default([]),
 	autoContinueLimit: z.number().int().positive().default(1000),

@@ -266,6 +266,15 @@ export async function createSubagentDefinitions(
 			definition.responseFormat = validateResponseFormat(agentDef.name, agentDef.responseFormat);
 		}
 
+		// Gate fork mode on the global agent.subagentForkMode flag (#2848). When
+		// the flag is off (default), strip `mode` so the SDK's isolated default
+		// applies and prompt-cache prefixes are preserved; when on, fork-capable
+		// definitions keep `mode: "fork"` and inherit the parent's compacted
+		// conversation history. Gating here keeps AGENT_CONFIGS declarative.
+		if (config.agent?.subagentForkMode !== true) {
+			delete definition.mode;
+		}
+
 		return definition;
 	});
 }
