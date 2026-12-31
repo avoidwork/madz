@@ -9,6 +9,14 @@ agent:
     enabled: true         # false = ephemeral InMemoryStore, no /memories/ route
     namespace: thread     # store namespace strategy: thread | assistant | static
     # storePath: memory/store/store.json # persistent store file (default under app memory dir)
+# pii:                    # PII redaction at the model-call boundary (opt-in)
+#   enabled: false        # true = scrub user messages + tool results before the model call
+#   detectors:            # defaults: email/redact + credit_card/mask
+#     - type: email       # built-in: email | credit_card | ip | mac_address | url
+#       strategy: redact  # strategy: redact | mask | hash | block
+#     - type: employee_id # custom types require a "pattern" regex, e.g.:
+#       strategy: hash
+#       pattern: "EMP-[0-9]+"
   recursionLimit: 100000
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response

@@ -22,6 +22,33 @@ export const AgentMemorySchema = z.object({
 });
 
 /**
+ * A single PII detector rule. `type` names a built-in detector (email,
+ * credit_card, ip, mac_address, url) or a custom type; `pattern` is a regex
+ * string that turns a custom type into a concrete detector. `strategy`
+ * controls how matches are handled before the model call.
+ * @type {z.ZodObject}
+ */
+export const PiiDetectorSchema = z.object({
+	type: z.string(),
+	strategy: z.enum(["redact", "mask", "hash", "block"]),
+	pattern: z.string().optional(),
+});
+
+/**
+ * PII redaction configuration for the model-call boundary. Opt-in: when
+ * `enabled` is false (the default) no PII middleware is registered and
+ * behavior is unchanged. Defaults to email/redact + credit_card/mask.
+ * @type {z.ZodObject}
+ */
+export const PiiSchema = z.object({
+	enabled: z.boolean().default(false),
+	detectors: z.array(PiiDetectorSchema).default([
+		{ type: "email", strategy: "redact" },
+		{ type: "credit_card", strategy: "mask" },
+	]),
+});
+
+/**
  * Agent runtime configuration section.
  * @type {z.ZodObject}
  */
@@ -50,4 +77,9 @@ export const AgentSchema = z.object({
 	 * @type {z.ZodArray}
 	 */
 	permissions: z.array(z.any()).default([]),
+	/**
+	 * PII redaction at the model-call boundary (issue #2847).
+	 * @type {z.ZodObject}
+	 */
+	pii: PiiSchema.default(PiiSchema.parse({})),
 });
