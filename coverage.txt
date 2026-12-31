@@ -2,17 +2,18 @@
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ file                           | line % | branch % | funcs % | uncovered lines
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ index.js                       |  35.99 |    68.75 |   20.83 | 86-87 96 184-186 189-191 203-207 216-226 228-415 428-492 500-508 519-520 524-525 540-559 570-602 611-636 643-653 660-691 698-717 719-772 774-815 818-827
+ℹ index.js                       |  35.40 |    68.75 |   20.83 | 86-87 96 184-186 189-191 203-207 216-226 228-415 428-506 514-522 533-534 538-539 554-573 584-616 625-650 657-667 674-705 712-731 733-786 788-829 832-841
 ℹ src                            |        |          |         | 
 ℹ  agent                         |        |          |         | 
-ℹ   agentDefinitions.js          | 100.00 |    88.89 |  100.00 | 
+ℹ   agentDefinitions.js          | 100.00 |    90.00 |  100.00 | 
 ℹ   compaction.js                |  97.69 |    73.21 |  100.00 | 86-87 140 142-143
 ℹ   contextBackend.js            | 100.00 |   100.00 |  100.00 | 
 ℹ   coreBackend.js               | 100.00 |   100.00 |  100.00 | 
-ℹ   deepAgents.js                |  94.51 |    73.73 |   80.95 | 221-222 246 262-264 394-401 430-431 436-437 554-556 569-575 663-667 675-679
+ℹ   deepAgents.js                |  95.77 |    77.91 |   84.62 | 305-306 330 346-348 478-485 614-615 620-621 753-755 768-774 870-874 882-886
 ℹ   effectiveMessages.js         | 100.00 |   100.00 |  100.00 | 
 ℹ   evictionCeiling.js           | 100.00 |   100.00 |  100.00 | 
-ℹ   skillsMiddleware.js          |  95.58 |    63.08 |   90.48 | 99-102 115-116 183-185 306-310
+ℹ   skillsMiddleware.js          |  96.07 |    65.56 |   92.86 | 101-104 117-118 185-187 343-344 396-400
+ℹ   storeBackend.js              |  97.27 |    85.42 |  100.00 | 70-74
 ℹ  config                        |        |          |         | 
 ℹ   config.js                    | 100.00 |   100.00 |  100.00 | 
 ℹ   loader.js                    |  97.32 |    90.67 |   92.59 | 97-98 391-392 519-520 588-591 610 612 768-772 782-785
@@ -22,6 +23,7 @@
 ℹ    agent.js                    | 100.00 |   100.00 |  100.00 | 
 ℹ    api.js                      | 100.00 |   100.00 |  100.00 | 
 ℹ    browser.js                  | 100.00 |   100.00 |  100.00 | 
+ℹ    callLimits.js               | 100.00 |   100.00 |  100.00 | 
 ℹ    confluence.js               | 100.00 |   100.00 |  100.00 | 
 ℹ    image.js                    | 100.00 |   100.00 |  100.00 | 
 ℹ    jira.js                     | 100.00 |   100.00 |  100.00 | 
@@ -79,7 +81,7 @@
 ℹ   pathResolver.js              | 100.00 |    91.67 |  100.00 | 
 ℹ   urlFilter.js                 |  96.88 |    89.13 |  100.00 | 74-77
 ℹ  scheduler                     |        |          |         | 
-ℹ   cron.js                      |  97.32 |    91.01 |   94.44 | 99-100 116-127 559-560
+ℹ   cron.js                      |  95.64 |    90.70 |   91.67 | 79-81 97-105 116-127 559-560
 ℹ   index.js                     | 100.00 |   100.00 |  100.00 | 
 ℹ   scheduler.js                 | 100.00 |   100.00 |  100.00 | 
 ℹ   validate.js                  |  96.43 |    88.89 |  100.00 | 30-31
@@ -93,7 +95,7 @@
 ℹ   saver.js                     |  97.65 |    87.50 |   80.00 | 67 81
 ℹ   sessionId.js                 |  95.65 |    91.67 |  100.00 | 43-44
 ℹ   shutdown.js                  |  97.06 |    94.74 |  100.00 | 53-54
-ℹ   stateManager.js              | 100.00 |    97.67 |  100.00 | 
+ℹ   stateManager.js              |  97.00 |    91.89 |   94.74 | 68-73
 ℹ   window.js                    | 100.00 |    92.86 |  100.00 | 
 ℹ  shared                        |        |          |         | 
 ℹ   cancelledToolMessage.js      | 100.00 |    89.47 |  100.00 | 
@@ -107,10 +109,10 @@
 ℹ   types.js                     | 100.00 |   100.00 |  100.00 | 
 ℹ   validator.js                 | 100.00 |   100.00 |  100.00 | 
 ℹ  stream                        |        |          |         | 
-ℹ   consume.js                   |  96.67 |    90.76 |  100.00 | 20 312-316 318-325
+ℹ   consume.js                   |  96.34 |    90.83 |  100.00 | 20 337-344 346-353
 ℹ   interrupt.js                 | 100.00 |   100.00 |  100.00 | 
 ℹ   loopCheck.js                 | 100.00 |    97.56 |  100.00 | 
-ℹ   loopDetector.js              |  99.35 |    93.42 |  100.00 | 242-243
+ℹ   loopDetector.js              |  99.38 |    93.75 |  100.00 | 251-252
 ℹ   loopDetectorWorker.js        | 100.00 |   100.00 |  100.00 | 
 ℹ   namespace.js                 | 100.00 |   100.00 |  100.00 | 
 ℹ   transformers                 |        |          |         | 
@@ -169,9 +171,9 @@
 ℹ   decision                     |        |          |         | 
 ℹ    index.js                    |  98.25 |    96.88 |   66.67 | 103-105
 ℹ   diagram                      |        |          |         | 
-ℹ    index.js                    |  95.37 |    74.19 |   75.00 | 100-101 147-148 159-164
+ℹ    index.js                    |  94.91 |    73.33 |   66.67 | 73 100-101 147-148 159-164
 ℹ   discovery                    |        |          |         | 
-ℹ    index.js                    |  91.10 |    57.89 |   87.50 | 60 76-77 80-81 106-107 120-121 156-157 168-173 189 191 207-208
+ℹ    index.js                    |  91.32 |    62.79 |   87.50 | 60 76-77 80-81 106-107 120-121 161-162 173-178 194 196 212-213
 ℹ   dns                          |        |          |         | 
 ℹ    index.js                    | 100.00 |   100.00 |  100.00 | 
 ℹ    lookup.js                   |  98.68 |    96.15 |   98.70 | 38-42 66-67
@@ -194,7 +196,7 @@
 ℹ   git                          |        |          |         | 
 ℹ    index.js                    |  88.20 |    66.03 |   84.14 | 352-354 407-408 421-424 509-511 543-544 595 613-618 710-711 716-724 770-772 803-804 836-838 904-907 923-926 949-955 989 991-995 997-1000 1012-1016 1060-1064 1108-1110 1144-1153 1155-1158 1166-1172 1195-1200 1202-1208 1210-1219 1221-1231 1233-1236 1243-1247 1257-1264 1312-1313 1315-1320 1412-1413 1435-1436 1444-1445 1452-1453 1455-1461 1483 1487-1489 1494-1497 1549-1556 1560-1568 1571-1574 1576-1579 1788-1793
 ℹ   graphql                      |        |          |         | 
-ℹ    index.js                    |  97.85 |    98.15 |   93.75 | 57-68
+ℹ    index.js                    |  97.50 |    97.20 |   93.75 | 47-48 57-68
 ℹ   image                        |        |          |         | 
 ℹ    index.js                    |  94.13 |    80.18 |   83.33 | 134-135 158-159 189-190 192-193 203-204 210-211 221-222 238-239 246-247 253-254 276-277 279-280 290-291 297-298 305-306
 ℹ   index.js                     |  96.78 |    98.58 |   62.50 | 584-587 604-606 621-624 639-641 707-710 726-729 815-819
@@ -245,10 +247,10 @@
 ℹ   sampling                     |        |          |         | 
 ℹ    index.js                    |  99.52 |    83.33 |  100.00 | 27
 ℹ   session                      |        |          |         | 
-ℹ    index.js                    |  99.04 |    87.50 |  100.00 | 56
+ℹ    index.js                    |  99.07 |    87.50 |  100.00 | 56
 ℹ    reflection.js               |  95.63 |    83.02 |  100.00 | 55-59 124-125 141-142
 ℹ    search.js                   |  95.71 |    70.69 |  100.00 | 69-70 96-97 113-114 152-153 174-175
-ℹ    state.js                    | 100.00 |    85.71 |  100.00 | 
+ℹ    state.js                    | 100.00 |    75.00 |  100.00 | 
 ℹ   skills                       |        |          |         | 
 ℹ    create.js                   |  90.25 |    86.27 |  100.00 | 85-86 119-126 146-153 169-171 186-187
 ℹ    index.js                    |  78.86 |    77.78 |   50.00 | 56 58 85-108
@@ -339,19 +341,19 @@
 ℹ   loadAgents.js                |  74.29 |    78.57 |   50.00 | 25-26 41 56-70
 ℹ   project.js                   | 100.00 |   100.00 |  100.00 | 
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ all files                      |  92.05 |    85.13 |   86.78 | 
+ℹ all files                      |  92.15 |    85.05 |   86.82 | 
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ end of coverage report
 
 ✖ failing tests:
 
 test at tests/integration/tools/poppy/discovery.test.js:43:2
-✖ fetches and validates a poppy.json from a local HTTPS server (14.1815ms)
+✖ fetches and validates a poppy.json from a local HTTPS server (15.724291ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/integration/tools/poppy/discovery.test.js:45:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/integration/tools/poppy/discovery.test.js:45:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7) {
     generatedMessage: true,
@@ -363,12 +365,12 @@ test at tests/integration/tools/poppy/discovery.test.js:43:2
   }
 
 test at tests/integration/tools/poppy/discovery.test.js:51:2
-✖ returns a cached result on a second call (1.356167ms)
+✖ returns a cached result on a second call (1.662708ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/integration/tools/poppy/discovery.test.js:54:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/integration/tools/poppy/discovery.test.js:54:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -381,9 +383,9 @@ test at tests/integration/tools/poppy/discovery.test.js:51:2
   }
 
 test at tests/integration/vector/full-flow.test.js:62:2
-✖ scans, chunks, embeds, stores, and queries source files (165.536333ms)
+✖ scans, chunks, embeds, stores, and queries source files (167.783667ms)
   AssertionError [ERR_ASSERTION]: Expected at least 2 indexed files, got 0
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/integration/vector/full-flow.test.js:74:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/integration/vector/full-flow.test.js:74:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7) {
     generatedMessage: false,
@@ -395,9 +397,9 @@ test at tests/integration/vector/full-flow.test.js:62:2
   }
 
 test at tests/integration/vector/full-flow.test.js:88:2
-✖ skips unchanged files on re-index (35.122083ms)
+✖ skips unchanged files on re-index (16.941209ms)
   AssertionError [ERR_ASSERTION]: Expected files to be skipped on re-index
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/integration/vector/full-flow.test.js:101:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/integration/vector/full-flow.test.js:101:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -409,22 +411,97 @@ test at tests/integration/vector/full-flow.test.js:88:2
     diff: 'simple'
   }
 
+test at tests/unit/scheduler/cron.test.js:230:2
+✖ writes .env.cron with all env variables (1.637666ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/scheduler/cron.test.js:232:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/unit/scheduler/cron.test.js:248:2
+✖ escapes single quotes in values (0.202833ms)
+  Error: ENOENT: no such file or directory, open '/app/projects/madz.worktrees/5ac02ea45559ad61/.env.cron'
+      at readFileSync (node:fs:627:20)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/scheduler/cron.test.js:251:19)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/app/projects/madz.worktrees/5ac02ea45559ad61/.env.cron'
+  }
+
+test at tests/unit/scheduler/cron.test.js:255:2
+✖ is idempotent — overwrites on second call without duplication (0.231417ms)
+  Error: ENOENT: no such file or directory, open '/app/projects/madz.worktrees/5ac02ea45559ad61/.env.cron'
+      at readFileSync (node:fs:627:20)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/scheduler/cron.test.js:258:19)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/app/projects/madz.worktrees/5ac02ea45559ad61/.env.cron'
+  }
+
+test at tests/unit/scheduler/cron.test.js:263:2
+✖ returns error when writeFile fails (invalid path) (2.597417ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(result.error)
+  
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/scheduler/cron.test.js:266:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1453:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests/unit/scheduler/cron.test.js:1585:2
+✖ skips variables whose names are not valid shell identifiers (0.546333ms)
+  Error: ENOENT: no such file or directory, open '/app/projects/madz.worktrees/5ac02ea45559ad61/memory/__test_env_cron__/.env.cron'
+      at readFileSync (node:fs:627:20)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/scheduler/cron.test.js:1588:19)
+      at async Test.run (node:internal/test_runner/test:1453:7) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/app/projects/madz.worktrees/5ac02ea45559ad61/memory/__test_env_cron__/.env.cron'
+  }
+
 test at tests/unit/tools/codeIndex.test.js:44:2
-✖ creates store and embedder internally and runs reindex (167.838125ms)
+✖ creates store and embedder internally and runs reindex (181.64675ms)
   Error: Indexing failed: all 1 file(s) errored (first: src/a.js: Failed to load tokenizer for Xenova/all-MiniLM-L6-v2: fetch failed. Chunking requires the tokenizer; falling back to line-based splitting would silently truncate chunks, so this is fatal.)
-      at file:///app/projects/madz.worktrees/dc06df8e5b42e011/src/vector/indexerWorker.js:118:11
+      at file:///app/projects/madz.worktrees/5ac02ea45559ad61/src/vector/indexerWorker.js:118:11
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
 
 test at tests/unit/tools/codeIndex.test.js:64:2
-✖ applies defaults when config fields are omitted (44.928625ms)
+✖ applies defaults when config fields are omitted (52.824167ms)
   Error: Indexing failed: all 1 file(s) errored (first: src/a.js: Failed to load tokenizer for Xenova/all-MiniLM-L6-v2: fetch failed. Chunking requires the tokenizer; falling back to line-based splitting would silently truncate chunks, so this is fatal.)
-      at file:///app/projects/madz.worktrees/dc06df8e5b42e011/src/vector/indexerWorker.js:118:11
+      at file:///app/projects/madz.worktrees/5ac02ea45559ad61/src/vector/indexerWorker.js:118:11
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
 
 test at tests/unit/tools/codeSearch.test.js:215:2
-✖ handles store open failure gracefully (2.192458ms)
+✖ handles store open failure gracefully (1.521916ms)
   AssertionError [ERR_ASSERTION]: Got: No matching code found. Try running the indexCode tool first to index your source code.
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/tools/codeSearch.test.js:225:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/tools/codeSearch.test.js:225:10)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
     generatedMessage: false,
@@ -436,12 +513,12 @@ test at tests/unit/tools/codeSearch.test.js:215:2
   }
 
 test at tests/unit/tools/pdf.test.js:93:3
-✖ generates a valid PDF from HTML (124.879042ms)
+✖ generates a valid PDF from HTML (147.436417ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/tools/pdf.test.js:100:11)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/tools/pdf.test.js:100:11)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -454,12 +531,12 @@ test at tests/unit/tools/pdf.test.js:93:3
   }
 
 test at tests/unit/tools/pdf.test.js:110:3
-✖ generates PDF with custom page options (16.036916ms)
+✖ generates PDF with custom page options (17.305625ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/tools/pdf.test.js:121:11)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/tools/pdf.test.js:121:11)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -472,12 +549,12 @@ test at tests/unit/tools/pdf.test.js:110:3
   }
 
 test at tests/unit/tools/pdf.test.js:145:3
-✖ generates a valid PDF from markdown (33.490416ms)
+✖ generates a valid PDF from markdown (34.359291ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/tools/pdf.test.js:152:11)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/tools/pdf.test.js:152:11)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -490,12 +567,12 @@ test at tests/unit/tools/pdf.test.js:145:3
   }
 
 test at tests/unit/tools/pdf.test.js:161:3
-✖ generates PDF with custom CSS (17.645167ms)
+✖ generates PDF with custom CSS (23.698917ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/tools/pdf.test.js:169:11)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/tools/pdf.test.js:169:11)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -508,12 +585,12 @@ test at tests/unit/tools/pdf.test.js:161:3
   }
 
 test at tests/unit/vector/audit-fixes.test.js:102:2
-✖ skips secrets and symlink escapes, removes deleted files, reports errorDetails (179.8445ms)
+✖ skips secrets and symlink escapes, removes deleted files, reports errorDetails (183.682875ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/audit-fixes.test.js:120:11)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/audit-fixes.test.js:120:11)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7) {
     generatedMessage: true,
@@ -525,12 +602,12 @@ test at tests/unit/vector/audit-fixes.test.js:102:2
   }
 
 test at tests/unit/vector/indexer.test.js:143:2
-✖ indexes files and tracks them in the DB (155.891708ms)
+✖ indexes files and tracks them in the DB (131.08525ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:161:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:161:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7) {
     generatedMessage: true,
@@ -542,12 +619,12 @@ test at tests/unit/vector/indexer.test.js:143:2
   }
 
 test at tests/unit/vector/indexer.test.js:175:2
-✖ skips unchanged files on re-index (20.906708ms)
+✖ skips unchanged files on re-index (20.689292ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:193:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:193:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -560,12 +637,12 @@ test at tests/unit/vector/indexer.test.js:175:2
   }
 
 test at tests/unit/vector/indexer.test.js:197:2
-✖ force re-indexes all files (20.417042ms)
+✖ force re-indexes all files (21.652709ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:216:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:216:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -578,12 +655,12 @@ test at tests/unit/vector/indexer.test.js:197:2
   }
 
 test at tests/unit/vector/indexer.test.js:266:2
-✖ forces a full reindex when the embedding model identity changes (21.381208ms)
+✖ forces a full reindex when the embedding model identity changes (29.011458ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:287:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:287:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -596,12 +673,12 @@ test at tests/unit/vector/indexer.test.js:266:2
   }
 
 test at tests/unit/vector/indexer.test.js:301:2
-✖ prunes deleted files from the cache and store on a forced reindex (26.009458ms)
+✖ prunes deleted files from the cache and store on a forced reindex (47.043584ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:322:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:322:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -614,12 +691,12 @@ test at tests/unit/vector/indexer.test.js:301:2
   }
 
 test at tests/unit/vector/indexer.test.js:340:2
-✖ prunes deleted files on a config-change reindex (25.752209ms)
+✖ prunes deleted files on a config-change reindex (31.710583ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:360:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:360:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -632,12 +709,12 @@ test at tests/unit/vector/indexer.test.js:340:2
   }
 
 test at tests/unit/vector/indexer.test.js:407:2
-✖ repopulates the index when the DB is lost but state would have survived (issue 2371) (25.709209ms)
+✖ repopulates the index when the DB is lost but state would have survived (issue 2371) (32.709209ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:428:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:428:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -650,12 +727,12 @@ test at tests/unit/vector/indexer.test.js:407:2
   }
 
 test at tests/unit/vector/indexer.test.js:448:2
-✖ detects content changed under a preserved mtime and size (rsync -a case) (32.440083ms)
+✖ detects content changed under a preserved mtime and size (rsync -a case) (25.0555ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:467:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:467:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -668,12 +745,12 @@ test at tests/unit/vector/indexer.test.js:448:2
   }
 
 test at tests/unit/vector/indexer.test.js:480:2
-✖ skips a touched file whose content is byte-identical (26.094417ms)
+✖ skips a touched file whose content is byte-identical (24.81475ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:503:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:503:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -686,12 +763,12 @@ test at tests/unit/vector/indexer.test.js:480:2
   }
 
 test at tests/unit/vector/indexer.test.js:517:2
-✖ reindexes a file whose size changed even if mtime is preserved (20.299083ms)
+✖ reindexes a file whose size changed even if mtime is preserved (22.937625ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:536:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:536:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -704,12 +781,12 @@ test at tests/unit/vector/indexer.test.js:517:2
   }
 
 test at tests/unit/vector/indexer.test.js:549:2
-✖ no-op reindex performs zero file reads (23.639417ms)
+✖ no-op reindex performs zero file reads (26.58975ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:568:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:568:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -722,12 +799,12 @@ test at tests/unit/vector/indexer.test.js:549:2
   }
 
 test at tests/unit/vector/indexer.test.js:593:2
-✖ refuses symlinks in the stat fast path (35.5485ms)
+✖ refuses symlinks in the stat fast path (36.077791ms)
   AssertionError [ERR_ASSERTION]: Only the real file may be indexed
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:616:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:616:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -740,12 +817,12 @@ test at tests/unit/vector/indexer.test.js:593:2
   }
 
 test at tests/unit/vector/indexer.test.js:622:2
-✖ reuses cached embeddings for identical chunk text across files (22.443375ms)
+✖ reuses cached embeddings for identical chunk text across files (22.678209ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 2
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:649:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:649:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -758,12 +835,12 @@ test at tests/unit/vector/indexer.test.js:622:2
   }
 
 test at tests/unit/vector/indexer.test.js:656:2
-✖ reuses embeddings across a branch switch back (git blob SHA fast path) (47.65075ms)
+✖ reuses embeddings across a branch switch back (git blob SHA fast path) (51.719ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:687:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:687:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -776,12 +853,12 @@ test at tests/unit/vector/indexer.test.js:656:2
   }
 
 test at tests/unit/vector/indexer.test.js:715:2
-✖ reindexes a dirty file even though the git index SHA is unchanged (47.416708ms)
+✖ reindexes a dirty file even though the git index SHA is unchanged (48.897833ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:739:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:739:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
@@ -794,12 +871,12 @@ test at tests/unit/vector/indexer.test.js:715:2
   }
 
 test at tests/unit/vector/indexer.test.js:751:2
-✖ falls back to the stat+hash path in a non-git directory (19.018791ms)
+✖ falls back to the stat+hash path in a non-git directory (20.740541ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/dc06df8e5b42e011/tests/unit/vector/indexer.test.js:769:10)
+      at TestContext.<anonymous> (file:///app/projects/madz.worktrees/5ac02ea45559ad61/tests/unit/vector/indexer.test.js:769:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1453:7)
       at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
