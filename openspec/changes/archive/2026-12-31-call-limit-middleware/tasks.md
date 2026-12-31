@@ -17,8 +17,8 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Run `npm run test`, `npm run lint`, and `npm run coverage`; confirm all exit 0. Verify: script exit codes.
-- [ ] 4.2 Verify the app starts: `npm start` under a 10s timeout exits without crashing. Verify: no unhandled error output.
+- [x] 4.1 Run `npm run test`, `npm run lint`, and `npm run coverage`; confirm all exit 0. Verify: script exit codes.
+- [x] 4.2 Verify the app starts: `npm start` under a 10s timeout exits without crashing. Verify: no unhandled error output.
 
 ## Workflow follow-up
 
