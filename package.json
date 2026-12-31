@@ -119,7 +119,7 @@
     "jsdom": "^31.0.1",
     "jsonpath-plus": "^11.2.2",
     "marked": "^18.4.0",
-    "mermaid": "^12.4.1",
+    "mermaid": "^13.0.0",
     "mongodb": "^8.0.0",
     "mysql2": "^3.26.1",
     "node-emoji": "^2.2.0",
