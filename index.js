@@ -96,6 +96,23 @@ const currentSessionConfig = () => ({
 	configurable: { thread_id: sessionState.getSessionId() },
 });
 
+/**
+ * Build the per-run runtime context passed in the agent stream options
+ * (issue #2849). Only non-sensitive metadata belongs here — never secrets.
+ * Fields with no available value are omitted; the contextSchema defines them
+ * as optional. `userId` and `featureFlags` have no producer yet and are
+ * defined by the schema for future use.
+ * @returns {Object} Context object validated by the agent's contextSchema
+ */
+function buildRunContext() {
+	const context = {};
+	const sessionId = sessionState?.getSessionId?.();
+	if (sessionId) context.sessionId = sessionId;
+	if (providerConfig?.model) context.model = providerConfig.model;
+	context.cwd = process.cwd();
+	return context;
+}
+
 // ---------------------------------------------------------------------------
 // Module state (populated by bootstrap(); exported as live bindings)
 // ---------------------------------------------------------------------------
@@ -468,6 +485,7 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 		}
 		const stream = await agent.stream(input, {
 			configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
+			context: buildRunContext(),
 			maxTokens: providerConfig.maxTokens,
 			signal,
 			recursionLimit: config.agent?.recursionLimit,
