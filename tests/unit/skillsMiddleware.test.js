@@ -192,12 +192,73 @@ describe("createSkillsMiddleware", () => {
 	it("supports pinnedSkills via beforeModel", async () => {
 		const registry = {
 			getCatalog: () => [],
+			get: (name) =>
+				name === "pinned-skill"
+					? { path: "/app/projects/madz/skills/pinned-skill/SKILL.md" }
+					: null,
 			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
 		};
-		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			cwd: "/app/projects/madz",
+		});
 		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
 		assert.ok(Array.isArray(result.messages), "pinned skill should produce messages");
 		assert.strictEqual(result.messages.length, 1);
+	});
+
+	it("pins a skill whose SKILL.md is under a configured source", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: (name) =>
+				name === "pinned-skill"
+					? { path: "/app/projects/madz/skills/pinned-skill/SKILL.md" }
+					: null,
+			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
+		};
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			cwd: "/app/projects/madz",
+		});
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.strictEqual(result.messages.length, 1);
+	});
+
+	it("does not pin a skill whose SKILL.md is outside the configured sources", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: (name) =>
+				name === "pinned-skill" ? { path: "/app/projects/madz/other/pinned-skill/SKILL.md" } : null,
+			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
+		};
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			cwd: "/app/projects/madz",
+		});
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.strictEqual(result.messages, undefined, "skill outside sources should not be pinned");
+	});
+
+	it("does not pin a skill with no resolvable path", async () => {
+		const registry = {
+			getCatalog: () => [],
+			get: () => ({ path: "" }),
+			getSkillBody: async () => "Pinned body",
+		};
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			cwd: "/app/projects/madz",
+		});
+		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
+		assert.strictEqual(result.messages, undefined, "skill without a path should not be pinned");
 	});
 
 	it("pins a skill whose path is allowed by the permission rules", async () => {
@@ -212,7 +273,13 @@ describe("createSkillsMiddleware", () => {
 		const permissions = [
 			{ operations: ["read"], paths: ["/app/projects/madz/skills/**"], mode: "allow" },
 		];
-		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [], permissions });
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			permissions,
+			cwd: "/app/projects/madz",
+		});
 		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
 		assert.ok(Array.isArray(result.messages), "allowed skill should be pinned");
 		assert.strictEqual(result.messages.length, 1);
@@ -244,7 +311,12 @@ describe("createSkillsMiddleware", () => {
 					: null,
 			getSkillBody: async (name) => (name === "pinned-skill" ? "Pinned body" : null),
 		};
-		const mw = createSkillsMiddleware({ registry, sources: ["skills/"], tools: [] });
+		const mw = createSkillsMiddleware({
+			registry,
+			sources: ["skills/"],
+			tools: [],
+			cwd: "/app/projects/madz",
+		});
 		const result = await mw.beforeModel({ pinnedSkills: ["pinned-skill"] });
 		assert.strictEqual(result.messages.length, 1);
 	});

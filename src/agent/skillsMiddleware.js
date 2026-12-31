@@ -1,5 +1,6 @@
 import { z } from "zod";
 import micromatch from "micromatch";
+import { resolve } from "node:path";
 import { createMiddleware } from "langchain";
 import { StateSchema, Command, Overwrite, ReducedValue } from "@langchain/langgraph";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
@@ -213,6 +214,30 @@ async function discloseSkillTools(request, reads, resolver) {
 }
 
 /**
+ * Test whether a skill's SKILL.md path lives under one of the configured skill
+ * sources.
+ *
+ * Mirrors deepagents 1.18.0's `isSkillPathInSources`: a skill is only pinned
+ * when its SKILL.md is in one of the skills middleware's sources, so a
+ * `skillsMetadata` entry sent in a run's input cannot pin a file outside them.
+ * @param {string} skillPath - The skill's SKILL.md path (absolute)
+ * @param {string[]} sources - Configured skill source paths
+ * @param {string} cwd - Project working directory (for resolving relative sources)
+ * @returns {boolean} Whether the skill path is under a configured source
+ */
+function isSkillPathInSources(skillPath, sources, cwd) {
+	if (!skillPath) return false;
+	const normalized = skillPath.replace(/\/+$/, "");
+	return sources.some((source) => {
+		// Sources may be relative (e.g. "skills/") while the skill path is
+		// absolute. Resolve relative sources against the project cwd so the
+		// comparison is apples-to-apples.
+		const src = resolve(cwd, source).replace(/\/+$/, "");
+		return normalized === src || normalized.startsWith(`${src}/`);
+	});
+}
+
+/**
  * Canonicalize and validate an absolute path before permission checking.
  *
  * Mirrors deepagents' `validatePath`: drops empty and `.` segments, rejects
@@ -280,7 +305,7 @@ function decidePathAccess(rules, operation, path) {
  * @returns {Object} The middleware
  */
 export function createSkillsMiddleware(options = {}) {
-	const { registry, sources = [], tools = [], permissions = [] } = options;
+	const { registry, sources = [], tools = [], permissions = [], cwd = process.cwd() } = options;
 	const skillToolResolver = toSkillToolResolver(tools);
 
 	return createMiddleware({
@@ -301,11 +326,16 @@ export function createSkillsMiddleware(options = {}) {
 				const skill = registry?.get?.(name);
 				const body = await registry?.getSkillBody?.(name);
 				if (!body) continue;
+				// Restrict pinning to skills whose SKILL.md is in one of the
+				// configured sources, mirroring deepagents 1.18.0 (#1163): a
+				// `skillsMetadata` entry sent in a run's input cannot pin a
+				// file outside the middleware's sources.
+				const skillPath = skill?.path || skill?.metadata?._path || "";
+				if (!isSkillPathInSources(skillPath, sources, cwd)) continue;
 				// Gate pinned skills by the filesystem read permission rules,
 				// mirroring deepagents 1.18.0: a skill is pinned only if
 				// `read_file` could read its SKILL.md. When no rules are
 				// configured, access is permissive (allowed).
-				const skillPath = skill?.path || skill?.metadata?._path || "";
 				if (
 					skillPath &&
 					decidePathAccess(permissions, "read", canonicalizePath(skillPath)) === "deny"
