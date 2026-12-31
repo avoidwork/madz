@@ -48,6 +48,7 @@ import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
 import { createTurnTransformer } from "../stream/transformers/index.js";
+import { z } from "zod";
 
 /**
  * Cached number of recent messages kept verbatim after compaction. Read once
@@ -79,6 +80,23 @@ Specify subagent_type to select the agent. Usage notes:
 - Tell the agent whether to create content, analyze, or only research, since it can't necessarily see the user's intent unless it inherits your conversation, as noted per agent type below.
 - If an agent's description says to use it proactively, do so without waiting to be asked.
 - Reserve subagents for substantial, independent work with their own deliverable. Do not delegate reviews, audits, re-derivations, or verification of work you are doing or have done; check it yourself with direct tools. Prefer direct tools for searches, reading code, small edits, and tightly coupled next steps.`;
+
+/**
+ * Schema for the per-run runtime context (issue #2849). Passed to
+ * `createDeepAgent` as `contextSchema`: the SDK validates the context at
+ * invocation time and propagates it to subagents; tools read the validated
+ * values from `runtime.context`. All fields are optional and only
+ * non-sensitive metadata belongs here — never secrets. Unknown fields are
+ * stripped by Zod's default object behavior (strict allowlist semantics).
+ * @type {import("zod").ZodObject}
+ */
+export const contextSchema = z.object({
+	userId: z.string().optional(),
+	sessionId: z.string().optional(),
+	featureFlags: z.record(z.string(), z.boolean()).optional(),
+	model: z.string().optional(),
+	cwd: z.string().optional(),
+});
 
 /**
  * Build the model-config overrides for a subagent from its per-agent
@@ -839,6 +857,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		store: persistentStore ?? new InMemoryStore(),
 		backend,
 		stateSchema,
+		contextSchema,
 		subagents: allSubagentDefinitions,
 		permissions: config.agent.permissions,
 		...(skillPaths.length > 0 && { skills: skillPaths }),
