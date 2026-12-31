@@ -10,12 +10,25 @@ export const DecisionSchema = z.object({
 });
 
 /**
+ * Cross-session persistent memory configuration for the agent store channel.
+ * Controls whether the orchestrator uses a durable store (and the `/memories/`
+ * composite-backend route) or falls back to the ephemeral InMemoryStore.
+ * @type {z.ZodObject}
+ */
+export const AgentMemorySchema = z.object({
+	enabled: z.boolean().default(true),
+	namespace: z.enum(["thread", "assistant", "static"]).default("thread"),
+	storePath: z.string().optional(),
+});
+
+/**
  * Agent runtime configuration section.
  * @type {z.ZodObject}
  */
 export const AgentSchema = z.object({
 	recursionLimit: z.number().int().positive().default(1000),
 	decision: DecisionSchema.default({}),
+	memory: AgentMemorySchema.default(AgentMemorySchema.parse({})),
 	sampling: z.boolean().default(true),
 	silent: z.boolean().default(false),
 	bundledSkills: z.boolean().default(true),

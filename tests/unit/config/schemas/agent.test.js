@@ -42,4 +42,49 @@ describe("AgentSchema", () => {
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: 0 }));
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: -1 }));
 	});
+
+	it("defaults memory.enabled to true", () => {
+		const result = AgentSchema.parse({});
+		assert.strictEqual(result.memory.enabled, true);
+	});
+
+	it("defaults memory.namespace to thread", () => {
+		const result = AgentSchema.parse({});
+		assert.strictEqual(result.memory.namespace, "thread");
+	});
+
+	it("leaves memory.storePath unset by default", () => {
+		const result = AgentSchema.parse({});
+		assert.strictEqual(result.memory.storePath, undefined);
+	});
+
+	it("applies memory defaults when the section is an empty object", () => {
+		const result = AgentSchema.parse({ memory: {} });
+		assert.strictEqual(result.memory.enabled, true);
+		assert.strictEqual(result.memory.namespace, "thread");
+	});
+
+	it("accepts custom memory values", () => {
+		const result = AgentSchema.parse({
+			memory: { enabled: false, namespace: "static", storePath: "custom/store.json" },
+		});
+		assert.strictEqual(result.memory.enabled, false);
+		assert.strictEqual(result.memory.namespace, "static");
+		assert.strictEqual(result.memory.storePath, "custom/store.json");
+	});
+
+	it("accepts each valid memory namespace", () => {
+		for (const namespace of ["thread", "assistant", "static"]) {
+			const result = AgentSchema.parse({ memory: { namespace } });
+			assert.strictEqual(result.memory.namespace, namespace);
+		}
+	});
+
+	it("rejects an invalid memory namespace", () => {
+		assert.throws(() => AgentSchema.parse({ memory: { namespace: "bogus" } }));
+	});
+
+	it("rejects a non-boolean memory.enabled", () => {
+		assert.throws(() => AgentSchema.parse({ memory: { enabled: "yes" } }));
+	});
 });
