@@ -26,11 +26,11 @@ const EXCLUDED_DIRS = ["**/node_modules/**", "**/.git/**"];
  * @param {number} maxResults - Max results
  * @returns {Promise<{ok: boolean, matches: string[], count: number, error?: string}>} Search results
  */
-export async function nativeSearch(pattern, resolvedPath, maxResults) {
+export async function nativeSearch(pattern, resolvedPath, maxResults, ignoreCase = false) {
 	const results = [];
 	let regex;
 	try {
-		regex = new RegExp(pattern);
+		regex = new RegExp(pattern, ignoreCase ? "i" : "");
 	} catch (err) {
 		return { ok: false, matches: [], count: 0, error: `Invalid search pattern: ${err.message}` };
 	}
@@ -146,9 +146,14 @@ export async function grepImpl(input, options) {
 
 	try {
 		const limit = input.maxResults || 20;
-		const rgArgs = ["--line-number", "--no-heading", "-n", input.pattern, resolved.path].filter(
-			Boolean,
-		);
+		const rgArgs = [
+			"--line-number",
+			"--no-heading",
+			"-n",
+			...(input.ignoreCase ? ["--ignore-case"] : []),
+			input.pattern,
+			resolved.path,
+		].filter(Boolean);
 		const { stdout } = await execFileAsync("rg", rgArgs, { timeout: 10000, encoding: "utf-8" });
 		const output = (stdout ?? "").trim();
 
@@ -167,7 +172,7 @@ export async function grepImpl(input, options) {
 		}
 		// Only fall back to native search when ripgrep is genuinely unavailable.
 		if (err.code === "ENOENT") {
-			return nativeSearch(input.pattern, resolved.path, input.maxResults || 20);
+			return nativeSearch(input.pattern, resolved.path, input.maxResults || 20, input.ignoreCase);
 		}
 		return { ok: false, error: err.message };
 	}
@@ -231,6 +236,7 @@ export const discovery = tool(
 				.positive()
 				.optional()
 				.describe("Maximum number of results to return (grep action)"),
+			ignoreCase: z.boolean().optional().describe("Case-insensitive literal search (grep action)"),
 		}),
 	},
 );

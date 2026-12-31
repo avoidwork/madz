@@ -237,6 +237,43 @@ describe("tools - discovery", () => {
 			assert.strictEqual(result.ok, false);
 			assert.match(result.error, /Invalid search pattern/);
 		});
+
+		it("matches case-insensitively when ignoreCase is set", async () => {
+			const dir = join(TEST_DIR, "grepcase");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "a.txt"), "Foo\nBAR\nbaz\n");
+			const result = await grepImpl({ path: dir, pattern: "foo", ignoreCase: true }, getOptions());
+			assert.strictEqual(result.ok, true);
+			assert.ok(
+				result.matches.some((m) => m.includes("Foo")),
+				"should match Foo case-insensitively",
+			);
+			assert.ok(result.count > 0);
+		});
+
+		it("does not match case-insensitively when ignoreCase is not set", async () => {
+			const dir = join(TEST_DIR, "grepcase2");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "a.txt"), "Foo\nBAR\nbaz\n");
+			const result = await grepImpl({ path: dir, pattern: "foo" }, getOptions());
+			assert.strictEqual(result.ok, true);
+			assert.ok(
+				!result.matches.some((m) => m.includes("Foo")),
+				"should not match Foo case-sensitively",
+			);
+		});
+
+		it("nativeSearch matches case-insensitively when ignoreCase is set", async () => {
+			const dir = join(TEST_DIR, "grepcase3");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "a.txt"), "Alpha\nbeta\n");
+			const result = await nativeSearch("alpha", dir, 20, true);
+			assert.strictEqual(result.ok, true);
+			assert.ok(
+				result.matches.some((m) => m.includes("Alpha")),
+				"should match Alpha case-insensitively",
+			);
+		});
 	});
 
 	describe("discoveryImpl dispatch", () => {
