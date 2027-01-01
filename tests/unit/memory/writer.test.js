@@ -54,4 +54,23 @@ describe("memory/writer", () => {
 		await assert.rejects(writeMemoryFile("../outside", "t", {}), { code: "EPATHESCAPE" });
 		await assert.rejects(writeMemoryFile("/tmp/abs", "t", {}), { code: "EPATHESCAPE" });
 	});
+
+	it("refuses writes under a read-only namespace", async () => {
+		// Namespace paths resolve against config.appPath (the writer's base).
+		const namespaces = [{ path: "memory/__test_writer_unit__/", readOnly: true }];
+		const before = await readdir(join(loadConfig().cwd, SUB)).catch(() => []);
+		await assert.rejects(writeMemoryFile(SUB, "t", {}, "x", { namespaces }), {
+			name: "ReadOnlyNamespaceError",
+			code: "EREADONLYNS",
+		});
+		// No new file was created by the refused write.
+		const after = await readdir(join(loadConfig().cwd, SUB)).catch(() => []);
+		assert.strictEqual(after.length, before.length);
+	});
+
+	it("allows writes when the namespace is not read-only", async () => {
+		const namespaces = [{ path: "memory/__test_writer_unit__/", readOnly: false }];
+		const p = await writeMemoryFile(SUB, "ok", {}, "x", { namespaces });
+		assert.ok(p.endsWith(".md"));
+	});
 });

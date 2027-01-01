@@ -28,4 +28,34 @@ describe("MemorySchema", () => {
 		});
 		assert.strictEqual(result.checkpointsDir, "memory/checkpoints/");
 	});
+
+	it("defaults namespaces to an empty array when absent", () => {
+		const result = MemorySchema.parse({});
+		assert.deepStrictEqual(result.namespaces, []);
+	});
+
+	it("preserves valid namespace declarations", () => {
+		const result = MemorySchema.parse({
+			namespaces: [
+				{ path: "knowledge/", readOnly: true },
+				{ path: "context/", readOnly: false },
+			],
+		});
+		assert.deepStrictEqual(result.namespaces, [
+			{ path: "knowledge/", readOnly: true },
+			{ path: "context/", readOnly: false },
+		]);
+	});
+
+	it("rejects namespace entries with an empty path", () => {
+		assert.throws(() => MemorySchema.parse({ namespaces: [{ path: "", readOnly: true }] }));
+	});
+
+	it("rejects namespace entries missing readOnly", () => {
+		assert.throws(() => MemorySchema.parse({ namespaces: [{ path: "knowledge/" }] }));
+	});
+
+	it("rejects namespace entries with a non-boolean readOnly", () => {
+		assert.throws(() => MemorySchema.parse({ namespaces: [{ path: "k/", readOnly: "yes" }] }));
+	});
 });

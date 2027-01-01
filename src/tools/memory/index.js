@@ -4,11 +4,13 @@ import { writeFile, readFile, readdir, unlink, access } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { loadConfig } from "../../config/loader.js";
 import { parseFrontmatter } from "../../memory/reader.js";
+import { assertWritableMemoryPath } from "../../memory/namespaces.js";
 
 const config = loadConfig();
 // Resolve app files against the immutable application root, not the mutable
 // process.cwd() that the TUI moves via safeChdir() on a /projects switch.
-const cwd = loadConfig().appPath;
+// appPath is pinned at runtime; fall back to cwd before it is set.
+const cwd = loadConfig().appPath || loadConfig().cwd;
 
 const DEFAULT_MAX_ENTRIES = 100;
 
@@ -143,11 +145,15 @@ async function deleteEntry(key, contextDir, cwdParam = cwd) {
  * @param {z.infer<typeof MemorySchema>} input - The tool input
  * @param {object} options - Runtime options
  * @param {number} options.maxEntries - Maximum memory entries (default 100)
+ * @param {Array<{ path: string, readOnly: boolean }>} [options.namespaces] - Read-only namespace declarations
+ * @param {string} [options.memoryDir] - Absolute memory directory (namespace base)
  * @returns {Promise<object>} Result of the operation
  */
 export async function memoryImpl(input, options) {
 	const maxEntries = options.maxEntries || DEFAULT_MAX_ENTRIES;
 	const contextDir = options.contextDir || "memory/context/";
+	const namespaces = options.namespaces || [];
+	const memoryDir = options.memoryDir || cwd;
 	const { action } = input;
 	const actions = ["create", "read", "update", "delete", "list"];
 
@@ -165,6 +171,15 @@ export async function memoryImpl(input, options) {
 					return { ok: false, error: "create requires: key and value" };
 				}
 				const cleanedKey = sanitizeKey(input.key);
+				try {
+					assertWritableMemoryPath(
+						getEntryPath(cleanedKey, contextDir, cwd),
+						namespaces,
+						memoryDir,
+					);
+				} catch (err) {
+					return { ok: false, error: err.message };
+				}
 				const existing = await loadEntry(cleanedKey, contextDir, cwd);
 				if (existing && existing.found && existing.key && existing.key !== input.key) {
 					return {
@@ -201,6 +216,15 @@ export async function memoryImpl(input, options) {
 					return { ok: false, error: "update requires: key and value" };
 				}
 				const cleanedKey = sanitizeKey(input.key);
+				try {
+					assertWritableMemoryPath(
+						getEntryPath(cleanedKey, contextDir, cwd),
+						namespaces,
+						memoryDir,
+					);
+				} catch (err) {
+					return { ok: false, error: err.message };
+				}
 				const existing = await loadEntry(cleanedKey, contextDir, cwd);
 				if (!existing || !existing.found) {
 					return {
@@ -229,6 +253,15 @@ export async function memoryImpl(input, options) {
 					return { ok: false, error: "delete requires: key" };
 				}
 				const cleanedKey = sanitizeKey(input.key);
+				try {
+					assertWritableMemoryPath(
+						getEntryPath(cleanedKey, contextDir, cwd),
+						namespaces,
+						memoryDir,
+					);
+				} catch (err) {
+					return { ok: false, error: err.message };
+				}
 				const deleted = await deleteEntry(cleanedKey, contextDir, cwd);
 				if (!deleted) {
 					return { ok: false, error: `Memory not found: "${cleanedKey}"` };
@@ -278,6 +311,8 @@ export const memory = tool(
 		memoryImpl(input, {
 			maxEntries: config.memory.maxEntries || 100,
 			contextDir: config.memory.contextDir,
+			namespaces: config.memory.namespaces || [],
+			memoryDir: cwd,
 		}),
 	{
 		name: "memory",
