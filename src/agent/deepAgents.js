@@ -265,6 +265,21 @@ export async function createSubagentDefinitions(
 			],
 		};
 
+		// Per-subagent interrupt policy (#2873). Resolution order: the
+		// `subAgentsInterruptOn` config override wins over the definition's
+		// own `interruptOn` field; when neither exists the key is omitted so
+		// the deepagents SDK's `agentParams.interruptOn ?? defaultInterruptOn`
+		// resolution inherits the orchestrator's configuration. An explicit
+		// empty object disables interrupts for this subagent. Tool names are
+		// validated against the subagent's filtered tool set at build time so
+		// dead config fails fast instead of silently never interrupting.
+		const interruptOverride = config.subAgentsInterruptOn?.[agentDef.name];
+		const resolvedInterruptOn = interruptOverride ?? agentDef.interruptOn;
+		if (resolvedInterruptOn !== undefined) {
+			validateInterruptToolNames(agentDef.name, resolvedInterruptOn, filteredToolNames);
+			definition.interruptOn = resolvedInterruptOn;
+		}
+
 		// Attach skills array only if this agent has coding-specific skills
 		if (agentSkills.length > 0) {
 			definition.skills = agentSkills;
@@ -291,6 +306,33 @@ export async function createSubagentDefinitions(
 
 		return definition;
 	});
+}
+
+/**
+ * Validate a subagent's resolved interrupt policy against its tool set.
+ *
+ * Every tool name in the policy must be among the subagent's filtered tools.
+ * An unknown name throws a descriptive error identifying the subagent and the
+ * offending tool, so dead interrupt config fails fast at definition-build time
+ * rather than silently never interrupting. Validation is skipped when the
+ * subagent carries no tools (there is nothing to gate, and definitions built
+ * with an empty tool set — as in the fallback tests — are unaffected).
+ *
+ * @param {string} agentName - The subagent name (for error messages)
+ * @param {Object} interruptOn - The resolved interrupt policy (tool name → config)
+ * @param {string[]} toolNames - The subagent's filtered tool names
+ * @throws {Error} When a policy tool name is not in the subagent's tool set
+ */
+export function validateInterruptToolNames(agentName, interruptOn, toolNames) {
+	if (toolNames.length === 0) return;
+	const available = new Set(toolNames);
+	for (const toolName of Object.keys(interruptOn)) {
+		if (!available.has(toolName)) {
+			throw new Error(
+				`Invalid interruptOn config for subagent "${agentName}": tool "${toolName}" is not available to this subagent`,
+			);
+		}
+	}
 }
 
 /**

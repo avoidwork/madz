@@ -50,4 +50,46 @@ describe("surfaceInterrupt", () => {
 		assert.strictEqual(surfaceInterrupt("values", { messages: [] }, cb), false);
 		assert.strictEqual(surfaceInterrupt("values", null, cb), false);
 	});
+
+	it("detects an interrupt regardless of the originating subagent namespace (#2873)", () => {
+		// Subagent-originated interrupts arrive on the parent stream with the
+		// same __interrupt__ shape; detection must be namespace-agnostic.
+		const events = [];
+		const payload = {
+			[INTERRUPT]: [{ id: "i-sub", value: { question: "Approve write?" } }],
+		};
+		const paused = surfaceInterrupt("values", payload, (e) => events.push(e));
+		assert.strictEqual(paused, true);
+		assert.strictEqual(events.length, 1);
+		assert.strictEqual(events[0].interruptId, "i-sub");
+	});
+
+	it("does not crash on a HITL tool-approval payload without question/choices", () => {
+		// HumanInTheLoopMiddleware interrupts carry action requests, not a
+		// clarify question. The consumer must not throw on such payloads.
+		const events = [];
+		const payload = {
+			[INTERRUPT]: [
+				{
+					id: "i-hitl",
+					value: {
+						action_requests: [
+							{ name: "write_file", args: { path: "/tmp/x" }, description: "Write file" },
+						],
+						review_configs: [{ action_name: "write_file" }],
+					},
+				},
+			],
+		};
+		assert.doesNotThrow(() => {
+			const paused = surfaceInterrupt("values", payload, (e) => events.push(e));
+			assert.strictEqual(paused, true);
+		});
+		// The pause is reported; a clarify event is emitted only when the
+		// payload carries a question (HITL action requests do not).
+		assert.strictEqual(events.length, 1);
+		assert.strictEqual(events[0].type, "clarify");
+		assert.strictEqual(events[0].interruptId, "i-hitl");
+		assert.strictEqual(events[0].question, undefined);
+	});
 });
