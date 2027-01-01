@@ -1,22 +1,18 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import { createAguiHandler } from "../../../src/web/aguiServer.js";
+import { registerAguiRoutes } from "../../../src/web/aguiServer.js";
 import { createServer, request } from "node:http";
+import { woodland } from "woodland";
 
 /**
- * Wrap an AG-UI handler in a minimal HTTP server for testing.
- * @param {Object} options - Handler options (config, dispatchProvider, etc.).
+ * Mount the AG-UI routes on a woodland app inside a minimal HTTP server.
+ * @param {Object} options - Registrar options (config, dispatchProvider, etc.).
  * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
  */
 function mountHandler(options) {
-	const handler = createAguiHandler(options);
-	const server = createServer(async (req, res) => {
-		const handled = await handler(req, res);
-		if (!handled) {
-			res.writeHead(404, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Not found" }));
-		}
-	});
+	const app = woodland({ origins: ["http://localhost:3000"] });
+	registerAguiRoutes(app, options);
+	const server = createServer(app.route);
 	return {
 		server,
 		close: () =>
@@ -221,7 +217,11 @@ describe("aguiServer", () => {
 	});
 
 	describe("CORS", () => {
-		it("responds to OPTIONS preflight", async () => {
+		// CORS is woodland's job, not the route handlers': woodland owns the
+		// Origin allowlist, the Access-Control-* headers, and the preflight
+		// reply. These tests assert woodland answers preflight correctly for
+		// the registered AG-UI routes.
+		it("answers OPTIONS preflight for an allowed origin", async () => {
 			const res = await httpReq(port, "OPTIONS", "/agui", null, {
 				Origin: "http://localhost:3000",
 			});
@@ -229,11 +229,11 @@ describe("aguiServer", () => {
 			assert.strictEqual(res.headers["access-control-allow-origin"], "http://localhost:3000");
 		});
 
-		it("does not set CORS headers for disallowed origins", async () => {
+		it("denies OPTIONS preflight for a disallowed origin", async () => {
 			const res = await httpReq(port, "OPTIONS", "/agui", null, {
 				Origin: "http://evil.com",
 			});
-			assert.strictEqual(res.status, 204);
+			assert.strictEqual(res.status, 403);
 			assert.strictEqual(res.headers["access-control-allow-origin"], undefined);
 		});
 	});

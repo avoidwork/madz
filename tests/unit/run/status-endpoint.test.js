@@ -6,7 +6,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { createServer } from "node:http";
-import { createAgentProtocolHandler } from "../../../src/agentProtocol/server.js";
+import { woodland } from "woodland";
+import { registerAgentProtocolRoutes } from "../../../src/agentProtocol/server.js";
 import { RunManager, RunStatus } from "../../../src/run/manager.js";
 
 describe("GET /runs/:id/status", () => {
@@ -17,19 +18,14 @@ describe("GET /runs/:id/status", () => {
 	before(async () => {
 		runManager = new RunManager();
 
-		const handler = createAgentProtocolHandler({
+		const app = woodland({ origins: ["http://localhost:3000"] });
+		registerAgentProtocolRoutes(app, {
 			config: { auth: {} },
 			dispatchProvider: async () => ({ content: "test" }),
 			runManager,
 		});
 
-		server = createServer(async (req, res) => {
-			const handled = await handler(req, res);
-			if (!handled) {
-				res.writeHead(404, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ detail: "Not found" }));
-			}
-		});
+		server = createServer(app.route);
 		await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 		const addr = server.address();
 		baseUrl = `http://127.0.0.1:${addr.port}`;

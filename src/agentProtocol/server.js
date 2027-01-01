@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { logger } from "../shared/logger.js";
-import { applyCorsHeaders, resolveAllowedOrigins } from "../web/origins.js";
 import { createAuthMiddleware, ROLE_WEIGHT } from "./auth.js";
 import { createThreadRegistry, createStore } from "./threads.js";
 import {
@@ -18,64 +17,17 @@ import {
 } from "./protocol.js";
 
 // ---------------------------------------------------------------------------
-// Agent Protocol Route Handler
+// Agent Protocol Routes
 // ---------------------------------------------------------------------------
 // Self-hosted, LangGraph Platform-compatible route family exposing the madz
-// orchestrator over /runs, /threads, /store, and /assistants. Built on
-// node:http with zero new runtime dependencies, mirroring the
-// src/web/aguiServer.js pattern: manual routing, SSE framing, CORS allowlist,
-// and connection caps. Mounted as routes on the consolidated woodland-based
-// web server — there is no dedicated port.
+// orchestrator over /runs, /threads, /store, and /assistants. Registered as
+// discrete woodland routes on the consolidated web server — there is no
+// dedicated port. woodland owns routing, CORS, and the Origin allowlist;
+// these handlers own the Agent Protocol semantics (auth, RBAC, SSE framing,
+// connection caps) and the request body, which woodland does not parse.
 
 const DEFAULT_MAX_BODY_SIZE = 1024 * 1024; // 1 MB
 const DEFAULT_MAX_CONCURRENT_RUNS = 10;
-
-/**
- * Parse a JSON request body with a hard size cap enforced during the read.
- * @param {import("node:http").IncomingMessage} req - The request.
- * @param {number} maxBodySize - Maximum accepted body size in bytes.
- * @returns {Promise<{ok: true, body: any}|{ok: false, status: number, error: string}>}
- */
-function parseBody(req, maxBodySize) {
-	return new Promise((resolve) => {
-		const chunks = [];
-		let size = 0;
-		req.on("data", (chunk) => {
-			size += chunk.length;
-			if (size > maxBodySize) {
-				resolve({ ok: false, status: 413, error: "Request body too large" });
-				req.destroy();
-				return;
-			}
-			chunks.push(chunk);
-		});
-		req.on("end", () => {
-			try {
-				resolve({ ok: true, body: JSON.parse(Buffer.concat(chunks).toString() || "{}") });
-			} catch (err) {
-				resolve({ ok: false, status: 400, error: `Invalid JSON body: ${err.message}` });
-			}
-		});
-		req.on("error", () => {
-			resolve({ ok: false, status: 400, error: "Invalid request body" });
-		});
-	});
-}
-
-/**
- * Write a JSON response.
- * @param {import("node:http").ServerResponse} res - The response.
- * @param {number} status - The HTTP status.
- * @param {object} payload - The JSON body.
- */
-function writeJson(res, status, payload) {
-	const body = JSON.stringify(payload);
-	res.writeHead(status, {
-		"Content-Type": "application/json",
-		"Content-Length": Buffer.byteLength(body),
-	});
-	res.end(body);
-}
 
 /**
  * Format a Zod validation error into a field-level message.
@@ -90,34 +42,79 @@ function zodMessage(err) {
 }
 
 /**
- * Create the Agent Protocol route handler for the consolidated web server.
+ * Register the Agent Protocol routes on a woodland app.
  *
- * The handler owns the Agent Protocol route family: `/runs/wait`,
- * `/runs/stream`, `/runs/:id/status`, `/threads`, `/threads/:id(/state)`,
- * `/store/items`, `/store/items/search`, `/assistants`, `/ok`, and CORS
- * preflight for those paths. Requests outside the family return `false` so
- * the server can dispatch to other route families.
+ * Discrete routes for the whole family: `/ok`, `/assistants`, `/threads`,
+ * `/threads/:threadId`, `/threads/:threadId/state`, `/store/items`,
+ * `/store/items/search`, `/runs/wait`, `/runs/stream`, and
+ * `/runs/:runId/status`. Call only when `webRelay.agentProtocol.enabled` is
+ * true.
  *
+ * @param {Object} app - The woodland application instance.
  * @param {Object} options
  * @param {Object} [options.config] - The `webRelay.agentProtocol` config section.
- * @param {Object} [options.webRelay] - The `webRelay` config section; its
- *   `allowedOrigins` list is the single shared Origin allowlist.
  * @param {Function} options.dispatchProvider - The agent dispatch function
  *   (`(message, provider, streamingCallback, signal) => Promise<{content, interrupted}>`).
  * @param {Object} [options.threadStore] - Optional `{ registry, store, checkpointer }`
  *   overrides (used by tests). Defaults to fresh in-memory instances.
- * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>}
+ * @param {Object} [options.runManager] - Optional run-state manager backing
+ *   `GET /runs/:runId/status`.
+ * @returns {void}
  */
-export function createAgentProtocolHandler({
+export function registerAgentProtocolRoutes(app, {
 	config = {},
-	webRelay = {},
 	dispatchProvider,
 	threadStore = {},
 	runManager = null,
 }) {
-	const allowedOrigins = resolveAllowedOrigins(webRelay);
 	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
 	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
+
+	// woodland's `bodyLimit` middleware attaches a `data` listener and calls
+	// `next()` without consuming the stream, so the body is still readable — but
+	// the route handler runs before the stream ends. Node delivers the same
+	// chunks to every listener, so attaching here captures the body for every
+	// route; the promise is what routes await, not a field that may not be set
+	// yet.
+	app.always((req, res, next) => {
+		if (req.method === "GET" || req.method === "HEAD") return next();
+		const chunks = [];
+		let size = 0;
+		const body = new Promise((resolve) => {
+			/**
+			 * Parse the accumulated body and settle the promise.
+			 * @param {Buffer} raw - The concatenated request body.
+			 * @returns {void}
+			 */
+			function finish(raw) {
+				const text = raw.toString();
+				if (!text) {
+					resolve({ ok: true, body: {} });
+					return;
+				}
+				try {
+					resolve({ ok: true, body: JSON.parse(text) });
+				} catch (err) {
+					resolve({ ok: false, status: 400, error: `Invalid JSON body: ${err.message}` });
+				}
+			}
+			req.on("data", (chunk) => {
+				size += chunk.length;
+				if (size > maxBodySize) {
+					resolve({ ok: false, status: 413, error: "Request body too large" });
+					req.destroy();
+					return;
+				}
+				chunks.push(chunk);
+			});
+			req.on("end", () => finish(Buffer.concat(chunks)));
+			req.on("error", () =>
+				resolve({ ok: false, status: 400, error: "Invalid request body" }),
+			);
+		});
+		req.madzBody = body;
+		next();
+	});
 
 	const auth = createAuthMiddleware(config.auth || {});
 	if (!auth.configured) {
@@ -134,11 +131,6 @@ export function createAgentProtocolHandler({
 	let activeRuns = 0;
 	/** @type {Set<string>} Thread ids with a run in flight. */
 	const runningThreads = new Set();
-
-	/** Apply CORS headers for allowlisted origins. */
-	function setCorsHeaders(res, req) {
-		applyCorsHeaders(res, req, allowedOrigins, "GET, POST, PATCH, DELETE, OPTIONS");
-	}
 
 	/**
 	 * Resolve the thread for a run request, creating one when absent or owned
@@ -219,30 +211,286 @@ export function createAgentProtocolHandler({
 		return tuple?.checkpoint?.channel_values ?? {};
 	}
 
-	/** Handle `POST /runs/wait`. */
-	async function handleRunWait(req, res, body, identity) {
+	/**
+	 * Authenticate a request and enforce the write-role and content-type gates.
+	 *
+	 * Viewers may only read: every state-changing method is denied up front.
+	 * State-changing methods must also send `application/json`.
+	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {Promise<{ok: true, identity: object}|{ok: false}>} The identity,
+	 *   or false when the request was already answered.
+	 */
+	async function authenticate(req, res) {
+		const authResult = await auth.authenticate(req.headers.authorization);
+		if (!authResult.ok) {
+			res.status(401).json({ detail: "Unauthorized" });
+			return { ok: false };
+		}
+		const identity = { userId: authResult.userId, role: authResult.role };
+
+		const isWrite = !["GET", "HEAD"].includes(req.method);
+		if (isWrite && !hasRole(identity, "member")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return { ok: false };
+		}
+		if (isWrite) {
+			const contentType = req.headers["content-type"] || "";
+			if (!contentType.includes("application/json")) {
+				res.status(415).json({ detail: "Content-Type must be application/json" });
+				return { ok: false };
+			}
+		}
+		return { ok: true, identity };
+	}
+
+		/**
+	 * Read the request body captured by the body-capture middleware, replying
+	 * with an error on failure.
+	 *
+	 * The middleware attaches its `data` listener before any handler awaits, so
+	 * `req.madzBody` is always settled by the time a route runs. It is awaited
+	 * here anyway: the stream may still be in flight when the handler is reached.
+	 *
+	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {Promise<object|null>} The parsed body, or null when already answered.
+	 */
+	async function readBody(req, res) {
+		const parsed = await (
+			req.madzBody ?? Promise.resolve({ ok: false, status: 400, error: "Invalid request body" })
+		);
+		if (!parsed.ok) {
+			res.status(parsed.status).json({ detail: parsed.error });
+			return null;
+		}
+		return parsed.body;
+	}
+
+	/**
+	 * Look up an owned thread by id, replying 404 when absent or foreign.
+	 *
+	 * Ownership is checked before any role denial so 404s never confirm
+	 * existence to a non-owner.
+	 * @param {string} rawThreadId - The raw (URL-encoded) thread id.
+	 * @param {object} identity - The authenticated identity.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {object|null} The thread, or null when already answered.
+	 */
+	function requireThread(rawThreadId, identity, res) {
+		const threadId = decodeURIComponent(rawThreadId);
+		const thread = registry.get(threadId);
+		if (!thread || !ownsThread(thread, identity.userId)) {
+			res.status(404).json({ detail: "Thread not found" });
+			return null;
+		}
+		return thread;
+	}
+
+	/**
+	 * Guard a run against the concurrency cap and a second run on the same thread.
+	 * @param {object} thread - The resolved thread.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {boolean} True when the run may proceed.
+	 */
+	function claimThread(thread, res) {
+		if (activeRuns >= maxConcurrentRuns) {
+			res.status(429).json({ detail: "Too many concurrent runs" });
+			return false;
+		}
+		if (runningThreads.has(thread.thread_id)) {
+			res.status(409).json({ detail: "A run is already active on this thread" });
+			return false;
+		}
+		return true;
+	}
+
+	// Liveness — unauthenticated
+	app.get("/ok", (req, res) => {
+		res.status(200).json({ status: "ok", activeRuns });
+	});
+
+	// Assistant catalogue
+	app.get("/assistants", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		res.status(200).json([
+			{
+				assistant_id: "agent",
+				assistant_name: "madz",
+				metadata: {},
+				graph_id: "agent",
+				config: {},
+			},
+		]);
+	});
+
+	// POST /threads — create
+	app.post("/threads", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		if (!hasRole(authed.identity, "member")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return;
+		}
+		res.status(200).json(registry.create({}, authed.identity.userId));
+	});
+
+	// GET /threads/:threadId
+	app.get("/threads/:threadId", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		res.status(200).json(thread);
+	});
+
+	// PATCH /threads/:threadId
+	app.patch("/threads/:threadId", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		if (!hasRole(authed.identity, "member")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return;
+		}
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		const body = await readBody(req, res);
+		if (!body) return;
+		const parsed = ThreadPatchSchema.safeParse(body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		res.status(200).json(registry.patch(thread.thread_id, parsed.data));
+	});
+
+	// DELETE /threads/:threadId
+	app.delete("/threads/:threadId", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		if (!hasRole(authed.identity, "admin")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return;
+		}
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		registry.remove(thread.thread_id);
+		res.status(200).json({ status: "deleted" });
+	});
+
+	// GET /threads/:threadId/state
+	app.get("/threads/:threadId/state", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		try {
+			const values = await readState(thread);
+			res.status(200).json({
+				values,
+				checkpoint_id: null,
+				created_at: thread.updated_at,
+				metadata: {},
+			});
+		} catch (err) {
+			res.status(err.statusCode || 500).json({
+				detail: err.statusCode ? err.message : "State read failed",
+			});
+		}
+	});
+
+	// POST /threads/:threadId/state
+	app.post("/threads/:threadId/state", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		const body = await readBody(req, res);
+		if (!body) return;
+		const parsed = ThreadStateUpdateSchema.safeParse(body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		if (!checkpointer) {
+			res.status(503).json({ detail: "No checkpointer configured" });
+			return;
+		}
+		// Apply the update as a checkpoint write on the thread.
+		await checkpointer.putWrites(
+			{ configurable: { thread_id: thread.thread_id } },
+			"",
+			"__agent_protocol__",
+			{ values: parsed.data.values },
+		);
+		res.status(200).json({ status: "success" });
+	});
+
+	// POST /store/items
+	app.post("/store/items", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		if (!hasRole(authed.identity, "member")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return;
+		}
+		const body = await readBody(req, res);
+		if (!body) return;
+		const parsed = StoreItemSchema.safeParse(body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		res.status(200).json(
+			store.put(
+				scopeNamespace(parsed.data.namespace, authed.identity.userId),
+				parsed.data.key,
+				parsed.data.value,
+			),
+		);
+	});
+
+	// POST /store/items/search
+	app.post("/store/items/search", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const body = await readBody(req, res);
+		if (!body) return;
+		const parsed = StoreSearchSchema.safeParse(body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		res.status(200).json(
+			store.search(scopeNamespace(parsed.data.namespace, authed.identity.userId), {
+				limit: parsed.data.limit,
+				offset: parsed.data.offset,
+			}),
+		);
+	});
+
+	// POST /runs/wait — blocking run
+	app.post("/runs/wait", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const body = await readBody(req, res);
+		if (!body) return;
+
 		const parsed = RunCreateSchema.safeParse(body);
 		if (!parsed.success) {
-			writeJson(res, 400, { detail: zodMessage(parsed.error) });
+			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
 		}
-		if (activeRuns >= maxConcurrentRuns) {
-			writeJson(res, 429, { detail: "Too many concurrent runs" });
-			return;
-		}
-
-		const thread = resolveThread(parsed.data.thread_id, identity.userId);
-		if (runningThreads.has(thread.thread_id)) {
-			writeJson(res, 409, { detail: "A run is already active on this thread" });
-			return;
-		}
+		const thread = resolveThread(parsed.data.thread_id, authed.identity.userId);
+		if (!claimThread(thread, res)) return;
 
 		const runId = randomUUID();
 		runningThreads.add(thread.thread_id);
 		activeRuns++;
 		try {
 			const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, null);
-			writeJson(res, 200, {
+			res.status(200).json({
 				run_id: runId,
 				thread_id: thread.thread_id,
 				status: "success",
@@ -250,30 +498,27 @@ export function createAgentProtocolHandler({
 			});
 		} catch (err) {
 			logger.error(`[agentProtocol] Run error: ${err.message}`);
-			writeJson(res, 500, { detail: "Run failed" });
+			res.status(500).json({ detail: "Run failed" });
 		} finally {
 			activeRuns--;
 			runningThreads.delete(thread.thread_id);
 		}
-	}
+	});
 
-	/** Handle `POST /runs/stream` with an SSE response. */
-	async function handleRunStream(req, res, body, identity) {
+	// POST /runs/stream — SSE run
+	app.post("/runs/stream", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const body = await readBody(req, res);
+		if (!body) return;
+
 		const parsed = RunCreateSchema.safeParse(body);
 		if (!parsed.success) {
-			writeJson(res, 400, { detail: zodMessage(parsed.error) });
+			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
 		}
-		if (activeRuns >= maxConcurrentRuns) {
-			writeJson(res, 429, { detail: "Too many concurrent runs" });
-			return;
-		}
-
-		const thread = resolveThread(parsed.data.thread_id, identity.userId);
-		if (runningThreads.has(thread.thread_id)) {
-			writeJson(res, 409, { detail: "A run is already active on this thread" });
-			return;
-		}
+		const thread = resolveThread(parsed.data.thread_id, authed.identity.userId);
+		if (!claimThread(thread, res)) return;
 
 		const runId = randomUUID();
 		res.writeHead(200, {
@@ -312,282 +557,25 @@ export function createAgentProtocolHandler({
 			runningThreads.delete(thread.thread_id);
 			res.end();
 		}
-	}
+	});
 
-	/** Handle `/threads` and `/threads/{id}` routes. */
-	async function handleThreads(req, res, pathname, body, identity) {
-		// POST /threads — create
-		if (req.method === "POST" && pathname === "/threads") {
-			if (!hasRole(identity, "member")) {
-				writeJson(res, 403, { detail: "Forbidden" });
-				return;
-			}
-			writeJson(res, 200, registry.create({}, identity.userId));
+	// GET /runs/:runId/status — poll run state without streaming
+	app.get("/runs/:runId/status", async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const runState = runManager?.getRun(req.params.runId);
+		if (!runState) {
+			res.status(404).json({ detail: "Run not found" });
 			return;
 		}
-
-		const match = pathname.match(/^\/threads\/([^/]+)(\/state)?$/);
-		if (!match) {
-			writeJson(res, 404, { detail: "Not found" });
-			return;
-		}
-		const threadId = decodeURIComponent(match[1]);
-		const isState = Boolean(match[2]);
-		const thread = registry.get(threadId);
-		// Ownership is checked before role denial so 403s never confirm existence.
-		if (!thread || !ownsThread(thread, identity.userId)) {
-			writeJson(res, 404, { detail: "Thread not found" });
-			return;
-		}
-
-		if (isState) {
-			if (req.method === "GET") {
-				try {
-					const values = await readState(thread);
-					writeJson(res, 200, {
-						values,
-						checkpoint_id: null,
-						created_at: thread.updated_at,
-						metadata: {},
-					});
-				} catch (err) {
-					writeJson(res, err.statusCode || 500, {
-						detail: err.statusCode ? err.message : "State read failed",
-					});
-				}
-				return;
-			}
-			if (req.method === "POST") {
-				const parsed = ThreadStateUpdateSchema.safeParse(body);
-				if (!parsed.success) {
-					writeJson(res, 400, { detail: zodMessage(parsed.error) });
-					return;
-				}
-				if (!checkpointer) {
-					writeJson(res, 503, { detail: "No checkpointer configured" });
-					return;
-				}
-				// Apply the update as a checkpoint write on the thread.
-				await checkpointer.putWrites(
-					{ configurable: { thread_id: thread.thread_id } },
-					"",
-					"__agent_protocol__",
-					{ values: parsed.data.values },
-				);
-				writeJson(res, 200, { status: "success" });
-				return;
-			}
-		}
-
-		if (req.method === "GET") {
-			writeJson(res, 200, thread);
-			return;
-		}
-		if (req.method === "PATCH") {
-			if (!hasRole(identity, "member")) {
-				writeJson(res, 403, { detail: "Forbidden" });
-				return;
-			}
-			const parsed = ThreadPatchSchema.safeParse(body);
-			if (!parsed.success) {
-				writeJson(res, 400, { detail: zodMessage(parsed.error) });
-				return;
-			}
-			writeJson(res, 200, registry.patch(threadId, parsed.data));
-			return;
-		}
-		if (req.method === "DELETE") {
-			if (!hasRole(identity, "admin")) {
-				writeJson(res, 403, { detail: "Forbidden" });
-				return;
-			}
-			registry.remove(threadId);
-			writeJson(res, 200, { status: "deleted" });
-			return;
-		}
-		writeJson(res, 405, { detail: "Method not allowed" });
-	}
-
-	/** Handle `/store/items` and `/store/items/search`. */
-	async function handleStore(req, res, pathname, body, identity) {
-		if (req.method === "POST" && pathname === "/store/items") {
-			if (!hasRole(identity, "member")) {
-				writeJson(res, 403, { detail: "Forbidden" });
-				return;
-			}
-			const parsed = StoreItemSchema.safeParse(body);
-			if (!parsed.success) {
-				writeJson(res, 400, { detail: zodMessage(parsed.error) });
-				return;
-			}
-			writeJson(
-				res,
-				200,
-				store.put(
-					scopeNamespace(parsed.data.namespace, identity.userId),
-					parsed.data.key,
-					parsed.data.value,
-				),
-			);
-			return;
-		}
-		if (req.method === "POST" && pathname === "/store/items/search") {
-			const parsed = StoreSearchSchema.safeParse(body);
-			if (!parsed.success) {
-				writeJson(res, 400, { detail: zodMessage(parsed.error) });
-				return;
-			}
-			writeJson(
-				res,
-				200,
-				store.search(scopeNamespace(parsed.data.namespace, identity.userId), {
-					limit: parsed.data.limit,
-					offset: parsed.data.offset,
-				}),
-			);
-			return;
-		}
-		writeJson(res, 404, { detail: "Not found" });
-	}
-
-	return async function handleAgentProtocolRequest(req, res) {
-		const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-		const pathname = url.pathname;
-
-		// Route-family membership: only Agent Protocol paths are handled.
-		const isAgentProtocolPath =
-			pathname === "/ok" ||
-			pathname === "/assistants" ||
-			pathname === "/threads" ||
-			pathname.startsWith("/threads/") ||
-			pathname === "/store/items" ||
-			pathname === "/store/items/search" ||
-			pathname === "/runs/wait" ||
-			pathname === "/runs/stream" ||
-			/^\/runs\/([^/]+)\/status$/.test(pathname) ||
-			(req.method === "OPTIONS" &&
-				["/ok", "/assistants", "/threads", "/store/items", "/store/items/search"].includes(
-					pathname,
-				));
-		if (!isAgentProtocolPath) return false;
-
-		setCorsHeaders(res, req);
-
-		// CORS preflight
-		if (req.method === "OPTIONS") {
-			res.writeHead(204);
-			res.end();
-			return true;
-		}
-
-		// Liveness — unauthenticated
-		if (req.method === "GET" && pathname === "/ok") {
-			writeJson(res, 200, { status: "ok", activeRuns });
-			return true;
-		}
-
-		// Authentication on everything else
-		const authResult = await auth.authenticate(req.headers.authorization);
-		if (!authResult.ok) {
-			writeJson(res, 401, { detail: "Unauthorized" });
-			return true;
-		}
-		const identity = { userId: authResult.userId, role: authResult.role };
-
-		// Viewers may only read: deny every state-changing method up front.
-		if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method) && !hasRole(identity, "member")) {
-			writeJson(res, 403, { detail: "Forbidden" });
-			return true;
-		}
-
-		// JSON content-type enforcement for all state-changing methods
-		if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) {
-			const contentType = req.headers["content-type"] || "";
-			if (!contentType.includes("application/json")) {
-				writeJson(res, 415, { detail: "Content-Type must be application/json" });
-				return true;
-			}
-		}
-
-		try {
-			if (pathname === "/runs/wait" && req.method === "POST") {
-				const parsed = await parseBody(req, maxBodySize);
-				if (!parsed.ok) {
-					writeJson(res, parsed.status, { detail: parsed.error });
-					return true;
-				}
-				await handleRunWait(req, res, parsed.body, identity);
-				return true;
-			}
-			if (pathname === "/runs/stream" && req.method === "POST") {
-				const parsed = await parseBody(req, maxBodySize);
-				if (!parsed.ok) {
-					writeJson(res, parsed.status, { detail: parsed.error });
-					return true;
-				}
-				await handleRunStream(req, res, parsed.body, identity);
-				return true;
-			}
-			if (pathname === "/assistants" && req.method === "GET") {
-				writeJson(res, 200, [
-					{
-						assistant_id: "agent",
-						assistant_name: "madz",
-						metadata: {},
-						graph_id: "agent",
-						config: {},
-					},
-				]);
-				return true;
-			}
-			if (pathname === "/threads" || pathname.startsWith("/threads/")) {
-				let body = {};
-				if (["POST", "PATCH"].includes(req.method)) {
-					const parsed = await parseBody(req, maxBodySize);
-					if (!parsed.ok) {
-						writeJson(res, parsed.status, { detail: parsed.error });
-						return true;
-					}
-					body = parsed.body;
-				}
-				await handleThreads(req, res, pathname, body, identity);
-				return true;
-			}
-			if (pathname === "/store/items" || pathname === "/store/items/search") {
-				const parsed = await parseBody(req, maxBodySize);
-				if (!parsed.ok) {
-					writeJson(res, parsed.status, { detail: parsed.error });
-					return true;
-				}
-				await handleStore(req, res, pathname, parsed.body, identity);
-				return true;
-			}
-			// GET /runs/:id/status — poll run state without streaming
-			const runStatusMatch = pathname.match(/^\/runs\/([^/]+)\/status$/);
-			if (runStatusMatch && req.method === "GET") {
-				const runId = runStatusMatch[1];
-				const runState = runManager?.getRun(runId);
-				if (!runState) {
-					writeJson(res, 404, { detail: "Run not found" });
-					return true;
-				}
-				writeJson(res, 200, {
-					runId: runState.runId,
-					status: runState.status,
-					threadId: runState.threadId,
-					createdAt: runState.createdAt,
-					updatedAt: runState.updatedAt,
-					eventCount: runState.buffer.getEventCount(),
-					lastSeq: runState.buffer.getLatestSeq(),
-				});
-				return true;
-			}
-			writeJson(res, 404, { detail: "Not found" });
-			return true;
-		} catch (err) {
-			logger.error(`[agentProtocol] Unhandled error: ${err.message}`);
-			writeJson(res, 500, { detail: "Internal server error" });
-			return true;
-		}
-	};
+		res.status(200).json({
+			runId: runState.runId,
+			status: runState.status,
+			threadId: runState.threadId,
+			createdAt: runState.createdAt,
+			updatedAt: runState.updatedAt,
+			eventCount: runState.buffer.getEventCount(),
+			lastSeq: runState.buffer.getLatestSeq(),
+		});
+	});
 }

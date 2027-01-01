@@ -106,87 +106,81 @@ function validateSandboxPath(relPath, sandboxRoot, allowedPaths) {
 }
 
 /**
- * Create the sandbox API request handler.
+ * Register the sandbox API routes on a woodland app.
+ *
+ * Three discrete GET routes: `/api/sandbox/files`, `/api/sandbox/file`, and
+ * `/api/sandbox/diff`. woodland answers anything else on those paths with 405
+ * and unknown `/api/sandbox/*` paths with 404.
+ * @param {Object} app - The woodland application instance.
  * @param {Object} opts
  * @param {string} opts.sandboxRoot - Absolute path to the sandbox workspace root
  * @param {string[]} opts.allowedPaths - Sandbox allowed paths for validation
- * @returns {Function} Request handler `(req, res) => void`
+ * @returns {void}
  */
-export function createSandboxApi({ sandboxRoot, allowedPaths }) {
+export function registerSandboxRoutes(app, { sandboxRoot, allowedPaths }) {
 	/**
 	 * Handle GET /api/sandbox/files
 	 */
-	async function handleFileList(req, res) {
+	app.get("/api/sandbox/files", async (req, res) => {
 		try {
 			const entries = await listRecursive(sandboxRoot, sandboxRoot);
-			res.writeHead(200, { "Content-Type": "application/json" });
-			res.end(JSON.stringify(entries));
+			res.status(200).json(entries);
 		} catch {
-			res.writeHead(500, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Internal server error" }));
+			res.status(500).json({ error: "Internal server error" });
 		}
-	}
+	});
 
 	/**
 	 * Handle GET /api/sandbox/file?path=<relative>
 	 */
-	async function handleFileContent(req, res, url) {
-		const relPath = url.searchParams.get("path");
+	app.get("/api/sandbox/file", async (req, res) => {
+		const relPath = req.parsed.searchParams.get("path");
 		if (!relPath) {
-			res.writeHead(400, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Missing 'path' parameter" }));
+			res.status(400).json({ error: "Missing 'path' parameter" });
 			return;
 		}
 
 		const validation = validateSandboxPath(relPath, sandboxRoot, allowedPaths);
 		if (!validation.valid) {
-			res.writeHead(403, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Access denied" }));
+			res.status(403).json({ error: "Access denied" });
 			return;
 		}
 
 		try {
 			const info = await stat(validation.absPath);
 			if (info.isDirectory()) {
-				res.writeHead(400, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Path is a directory" }));
+				res.status(400).json({ error: "Path is a directory" });
 				return;
 			}
 			if (info.size > MAX_FILE_SIZE) {
-				res.writeHead(413, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "File too large" }));
+				res.status(413).json({ error: "File too large" });
 				return;
 			}
 			const content = await readFile(validation.absPath, "utf-8");
 			const mime = detectMime(validation.absPath);
-			res.writeHead(200, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ path: relPath, content, mime, size: info.size }));
+			res.status(200).json({ path: relPath, content, mime, size: info.size });
 		} catch (err) {
 			if (err.code === "ENOENT") {
-				res.writeHead(404, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "File not found" }));
+				res.status(404).json({ error: "File not found" });
 			} else {
-				res.writeHead(500, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Internal server error" }));
+				res.status(500).json({ error: "Internal server error" });
 			}
 		}
-	}
+	});
 
 	/**
 	 * Handle GET /api/sandbox/diff?path=<relative>
 	 */
-	async function handleFileDiff(req, res, url) {
-		const relPath = url.searchParams.get("path");
+	app.get("/api/sandbox/diff", async (req, res) => {
+		const relPath = req.parsed.searchParams.get("path");
 		if (!relPath) {
-			res.writeHead(400, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Missing 'path' parameter" }));
+			res.status(400).json({ error: "Missing 'path' parameter" });
 			return;
 		}
 
 		const validation = validateSandboxPath(relPath, sandboxRoot, allowedPaths);
 		if (!validation.valid) {
-			res.writeHead(403, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Access denied" }));
+			res.status(403).json({ error: "Access denied" });
 			return;
 		}
 
@@ -203,43 +197,10 @@ export function createSandboxApi({ sandboxRoot, allowedPaths }) {
 					},
 				);
 			});
-			res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-			res.end(stdout);
+			res.status(200).send(stdout, 200, { "Content-Type": "text/plain; charset=utf-8" });
 		} catch {
 			// If git is not available or the repo doesn't exist, return empty diff
-			res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-			res.end("");
+			res.status(200).send("", 200, { "Content-Type": "text/plain; charset=utf-8" });
 		}
-	}
-
-	/**
-	 * Main request handler — routes sandbox API requests.
-	 * @param {import("node:http").IncomingMessage} req
-	 * @param {import("node:http").ServerResponse} res
-	 * @returns {boolean} True if the request was handled
-	 */
-	return function handleSandboxRequest(req, res) {
-		const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-		const pathname = url.pathname;
-
-		if (!pathname.startsWith("/api/sandbox/")) return false;
-
-		if (req.method !== "GET") {
-			res.writeHead(405, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Method not allowed" }));
-			return true;
-		}
-
-		if (pathname === "/api/sandbox/files") {
-			handleFileList(req, res);
-		} else if (pathname === "/api/sandbox/file") {
-			handleFileContent(req, res, url);
-		} else if (pathname === "/api/sandbox/diff") {
-			handleFileDiff(req, res, url);
-		} else {
-			res.writeHead(404, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Not found" }));
-		}
-		return true;
-	};
+	});
 }

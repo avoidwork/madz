@@ -1,34 +1,29 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert";
 import { createServer } from "node:http";
-import { createAcpHttpHandler } from "../../src/acp/httpTransport.js";
+import { woodland } from "woodland";
+import { registerAcpRoutes } from "../../src/acp/httpTransport.js";
 import { ErrorCodes } from "../../src/acp/protocol.js";
 
 // ---------------------------------------------------------------------------
 // Integration: ACP HTTP route family on the consolidated web server
 // ---------------------------------------------------------------------------
-// Mounts the ACP route handler on a minimal HTTP server (simulating the
-// webRelay's dispatch loop) and exercises the JSON-RPC endpoint end to end:
-// initialize, streaming message dispatch, malformed input (400), auth
-// failures (401), concurrency limits, request timeout, and SSE client
-// disconnects.
+// Mounts the ACP route on a woodland app inside a minimal HTTP server and
+// exercises the JSON-RPC endpoint end to end: initialize, streaming message
+// dispatch, malformed input (400), auth failures (401), concurrency limits,
+// request timeout, and SSE client disconnects.
 
 const servers = [];
 
 /**
- * Start a minimal HTTP server that dispatches to the ACP route handler.
- * @param {Object} options - Handler options (config included).
+ * Start a minimal HTTP server with the ACP route registered on woodland.
+ * @param {Object} options - Registrar options (config included).
  * @returns {Promise<{ baseUrl: string, stop: () => Promise<void> }>}
  */
 async function startServer(options) {
-	const handler = createAcpHttpHandler(options);
-	const server = createServer(async (req, res) => {
-		const handled = await handler(req, res);
-		if (!handled && !res.writableEnded) {
-			res.writeHead(404, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Not found" }));
-		}
-	});
+	const app = woodland({ origins: ["http://localhost:3000"] });
+	registerAcpRoutes(app, options);
+	const server = createServer(app.route);
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const { port } = server.address();
 	const baseUrl = `http://127.0.0.1:${port}`;

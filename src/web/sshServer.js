@@ -5,7 +5,7 @@ import { WebSocketServer } from "ws";
 import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
 import { sandboxBus, FILE_EVENTS } from "./sandboxEvents.js";
-import { createSandboxApi } from "./sandboxApi.js";
+import { registerSandboxRoutes } from "./sandboxApi.js";
 import { isOriginAllowed, resolveAllowedOrigins } from "./origins.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -52,81 +52,74 @@ export function parseTerminalSize(searchParams) {
  * validation on every upgrade is the primary defense against cross-site
  * WebSocket hijacking (CSWSH).
  *
- * Optional route families mount on the same port when their config toggles
- * are enabled: the AG-UI routes (`config.webRelay.agui.enabled`) and the
- * Agent Protocol routes (`config.webRelay.agentProtocol.enabled`). Both need
- * agent-engine dependencies, so they are injected by the caller (index.js)
- * rather than imported here.
+ * Optional route families register on the same port when their config toggles
+ * are enabled: the AG-UI routes (`config.webRelay.agui.enabled`), the Agent
+ * Protocol routes (`config.webRelay.agentProtocol.enabled`), and the ACP route
+ * (`config.acp.enabled` with `config.acp.transport === "http"`). The AG-UI,
+ * Agent Protocol, and ACP routes need agent-engine dependencies, so their
+ * registration functions are injected by the caller (index.js) rather than
+ * imported here.
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
- * @param {Function} [opts.aguiHandler] - AG-UI route handler from
- *   `createAguiHandler` (mounted when `webRelay.agui.enabled`).
- * @param {Function} [opts.agentProtocolHandler] - Agent Protocol route handler
- *   from `createAgentProtocolHandler` (mounted when
- *   `webRelay.agentProtocol.enabled`).
- * @param {Function} [opts.acpHandler] - ACP route handler from
- *   `createAcpHttpHandler` (mounted when `acp.enabled` and
- *   `acp.transport === "http"`).
+ * @param {Function} [opts.registerAguiRoutes] - Registers the AG-UI routes
+ *   (called when `webRelay.agui.enabled`).
+ * @param {Function} [opts.registerAgentProtocolRoutes] - Registers the Agent
+ *   Protocol routes (called when `webRelay.agentProtocol.enabled`).
+ * @param {Function} [opts.registerAcpRoutes] - Registers the ACP route (called
+ *   when `acp.enabled` and `acp.transport === "http"`).
+ * @param {Object} [opts.aguiOptions] - Options forwarded to the AG-UI registrar.
+ * @param {Object} [opts.agentProtocolOptions] - Options forwarded to the Agent
+ *   Protocol registrar.
+ * @param {Object} [opts.acpOptions] - Options forwarded to the ACP registrar.
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
 export function createSshWebServer({
 	config,
 	pty = ptyModule,
-	aguiHandler = null,
-	agentProtocolHandler = null,
-	acpHandler = null,
+	registerAguiRoutes = null,
+	registerAgentProtocolRoutes = null,
+	registerAcpRoutes = null,
+	aguiOptions = {},
+	agentProtocolOptions = {},
+	acpOptions = {},
 }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = resolveAllowedOrigins(web);
 	const maxSessions = web.maxSessions ?? 5;
 	let sessionCount = 0;
 
-	// Route families: only mounted when enabled in config AND a handler was
-	// injected. Each handler returns false for paths outside its family.
-	const routeHandlers = [];
-	if (web.agui?.enabled && aguiHandler) routeHandlers.push(aguiHandler);
-	if (web.agentProtocol?.enabled && agentProtocolHandler) {
-		routeHandlers.push(agentProtocolHandler);
-	}
-	if (config?.acp?.enabled && config.acp.transport === "http" && acpHandler) {
-		routeHandlers.push(acpHandler);
-	}
-
 	// Sandbox API setup
 	const sandboxRoot = config?.sandbox?.paths?.[0] ?? process.cwd();
 	const sandboxAllowedPaths = config?.sandbox?.paths ?? [process.cwd()];
-	const handleSandboxRequest = createSandboxApi({
-		sandboxRoot,
-		allowedPaths: sandboxAllowedPaths,
+
+	// Woodland is the web server. It owns routing, the Origin allowlist, the
+	// Access-Control-* headers, CORS preflight, 404/405 for unregistered paths,
+	// and the static frontend from `web/`. Every route family registers discrete
+	// routes on it — there is no manual dispatch loop and no hand-rolled CORS.
+	//
+	// `corsExpose` lists the request headers a cross-origin client may send;
+	// woodland echoes it as Access-Control-Allow-Headers on preflight. Without
+	// it the Agent Protocol's Authorization header would be rejected.
+	const app = woodland({
+		autoIndex: true,
+		origins: allowedOrigins,
+		corsExpose: "Content-Type, Authorization",
 	});
 
-	// Woodland serves the static frontend from `web/`. It is the web server.
-	const app = woodland({ autoIndex: true });
+	registerSandboxRoutes(app, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
+	if (web.agui?.enabled && registerAguiRoutes) registerAguiRoutes(app, aguiOptions);
+	if (web.agentProtocol?.enabled && registerAgentProtocolRoutes) {
+		registerAgentProtocolRoutes(app, agentProtocolOptions);
+	}
+	if (config?.acp?.enabled && config.acp.transport === "http" && registerAcpRoutes) {
+		registerAcpRoutes(app, acpOptions);
+	}
+
 	app.files("/", WEB_DIR);
 
-	// Wrap the request handler: sandbox API routes first, then the optional
-	// AG-UI / Agent Protocol route families, then the static frontend.
-	const requestHandler = (req, res) => {
-		if (handleSandboxRequest(req, res)) return;
-		const dispatch = async () => {
-			for (const handler of routeHandlers) {
-				// eslint-disable-next-line no-await-in-loop -- sequential route families
-				const handled = await handler(req, res);
-				if (handled) return;
-			}
-			app.route(req, res);
-		};
-		dispatch().catch(() => {
-			if (!res.headersSent) {
-				res.writeHead(500, { "Content-Type": "application/json" });
-			}
-			res.end(JSON.stringify({ error: "Internal server error" }));
-		});
-	};
-
-	const server = createServer(requestHandler);
+	const server = createServer(app.route);
 	const wss = new WebSocketServer({ noServer: true });
 	const sandboxWss = new WebSocketServer({ noServer: true });
 

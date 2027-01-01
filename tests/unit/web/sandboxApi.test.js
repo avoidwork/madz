@@ -1,10 +1,11 @@
-import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
+import { describe, it, beforeEach, afterEach } from "node:test";
 import { createServer, request } from "node:http";
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createSandboxApi } from "../../../src/web/sandboxApi.js";
+import { woodland } from "woodland";
+import { registerSandboxRoutes } from "../../../src/web/sandboxApi.js";
 
 /**
  * Make an HTTP request to the server and return the response.
@@ -44,17 +45,15 @@ describe("sandboxApi", () => {
 		await mkdir(join(sandboxDir, "node_modules"), { recursive: true });
 		await writeFile(join(sandboxDir, "node_modules", "pkg.js"), "// dep\n");
 
-		const handler = createSandboxApi({
+		// The sandbox API registers discrete routes on woodland; woodland owns
+		// routing, 404/405 handling, and the response lifecycle.
+		const app = woodland({ autoIndex: false });
+		registerSandboxRoutes(app, {
 			sandboxRoot: sandboxDir,
 			allowedPaths: [sandboxDir],
 		});
 
-		server = createServer((req, res) => {
-			if (!handler(req, res)) {
-				res.writeHead(404);
-				res.end("Not found");
-			}
-		});
+		server = createServer(app.route);
 
 		await new Promise((resolve) => {
 			server.listen(0, "127.0.0.1", () => {
@@ -127,18 +126,8 @@ describe("sandboxApi", () => {
 
 	describe("method validation", () => {
 		it("returns 405 for POST requests", async () => {
-			return new Promise((resolve, reject) => {
-				const req = request(
-					{ hostname: "127.0.0.1", port, method: "POST", path: "/api/sandbox/files" },
-					(res) => {
-						assert.strictEqual(res.statusCode, 405);
-						res.on("data", () => {});
-						res.on("end", resolve);
-					},
-				);
-				req.on("error", reject);
-				req.end();
-			});
+			const { status } = await httpReq(port, "POST", "/api/sandbox/files");
+			assert.strictEqual(status, 405);
 		});
 	});
 

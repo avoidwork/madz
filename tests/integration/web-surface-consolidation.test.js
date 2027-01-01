@@ -14,8 +14,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { request as httpRequest } from "node:http";
 import { createSshWebServer } from "../../src/web/sshServer.js";
-import { createAguiHandler } from "../../src/web/aguiServer.js";
-import { createAgentProtocolHandler } from "../../src/agentProtocol/server.js";
+import { registerAguiRoutes } from "../../src/web/aguiServer.js";
+import { registerAgentProtocolRoutes } from "../../src/agentProtocol/server.js";
 import { createThreadRegistry, createStore } from "../../src/agentProtocol/threads.js";
 
 /**
@@ -63,30 +63,6 @@ describe("web-surface-consolidation", () => {
 			return { content: `Echo: ${message}`, interrupted: false };
 		};
 
-		const aguiHandler = createAguiHandler({
-			config: {
-				enabled: true,
-				allowedOrigins: ["http://localhost:3000"],
-				maxConnections: 5,
-				streamEnabled: true,
-			},
-			dispatchProvider: stubDispatch,
-		});
-
-		const agentProtocolHandler = createAgentProtocolHandler({
-			config: {
-				enabled: true,
-				allowedOrigins: ["http://localhost:3000"],
-				maxBodySize: 1024 * 1024,
-				maxConcurrentRuns: 5,
-			},
-			dispatchProvider: stubDispatch,
-			threadStore: {
-				registry: createThreadRegistry(),
-				store: createStore(),
-			},
-		});
-
 		serverInfo = createSshWebServer({
 			config: {
 				webRelay: {
@@ -107,8 +83,28 @@ describe("web-surface-consolidation", () => {
 					close: () => {},
 				}),
 			},
-			aguiHandler,
-			agentProtocolHandler,
+			registerAguiRoutes,
+			aguiOptions: {
+				config: {
+					enabled: true,
+					maxConnections: 5,
+					streamEnabled: true,
+				},
+				dispatchProvider: stubDispatch,
+			},
+			registerAgentProtocolRoutes,
+			agentProtocolOptions: {
+				config: {
+					enabled: true,
+					maxBodySize: 1024 * 1024,
+					maxConcurrentRuns: 5,
+				},
+				dispatchProvider: stubDispatch,
+				threadStore: {
+					registry: createThreadRegistry(),
+					store: createStore(),
+				},
+			},
 		});
 
 		await new Promise((r) => serverInfo.server.listen(0, "127.0.0.1", r));
@@ -195,14 +191,16 @@ describe("web-surface-consolidation", () => {
 					close: () => {},
 				}),
 			},
-			aguiHandler: createAguiHandler({
+			registerAguiRoutes,
+			aguiOptions: {
 				config: {},
 				dispatchProvider: async () => ({ content: "", interrupted: false }),
-			}),
-			agentProtocolHandler: createAgentProtocolHandler({
+			},
+			registerAgentProtocolRoutes,
+			agentProtocolOptions: {
 				config: {},
 				dispatchProvider: async () => ({ content: "", interrupted: false }),
-			}),
+			},
 		});
 		await new Promise((r) => bare.server.listen(0, "127.0.0.1", r));
 		const barePort = bare.server.address().port;

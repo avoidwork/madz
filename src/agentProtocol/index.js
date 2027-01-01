@@ -1,4 +1,4 @@
-export { createAgentProtocolHandler } from "./server.js";
+export { registerAgentProtocolRoutes } from "./server.js";
 export { createAuthMiddleware, parseApiKeys, ROLES, ROLE_WEIGHT } from "./auth.js";
 export { resolveUserPermissions } from "./permissions.js";
 export { createThreadRegistry, createStore } from "./threads.js";

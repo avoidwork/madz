@@ -56,9 +56,9 @@ describe("WebRelayAguiSchema", () => {
 		assert.strictEqual(result.enabled, false);
 	});
 
-	it("defaults allowedOrigins to http://localhost:3000", () => {
+	it("carries no allowedOrigins — the list lives on webRelay", () => {
 		const result = WebRelayAguiSchema.parse({});
-		assert.deepStrictEqual(result.allowedOrigins, ["http://localhost:3000"]);
+		assert.strictEqual(result.allowedOrigins, undefined);
 	});
 
 	it("defaults maxConnections to 10", () => {
@@ -89,9 +89,9 @@ describe("WebRelayAgentProtocolSchema", () => {
 		assert.strictEqual(result.enabled, false);
 	});
 
-	it("defaults allowedOrigins to http://localhost:3000", () => {
+	it("carries no allowedOrigins — the list lives on webRelay", () => {
 		const result = WebRelayAgentProtocolSchema.parse({});
-		assert.deepStrictEqual(result.allowedOrigins, ["http://localhost:3000"]);
+		assert.strictEqual(result.allowedOrigins, undefined);
 	});
 
 	it("defaults maxBodySize to 1 MB", () => {

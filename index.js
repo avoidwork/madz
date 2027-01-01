@@ -828,90 +828,76 @@ async function runWebServer() {
 		process.exit(1);
 	}
 
-	const { createAguiHandler } = await import("./src/web/aguiServer.js");
-	const { createAgentProtocolHandler } = await import("./src/agentProtocol/server.js");
-
-	const aguiHandler = webConfig.agui?.enabled
-		? createAguiHandler({
-				config: webConfig.agui,
-				webRelay: webConfig,
-				dispatchProvider: (message, _provider, streamingCallback, signal) =>
-					callProvider(message, streamingCallback, signal),
-				resumeProvider: (answer, streamingCallback, signal) =>
-					resumeProvider(answer, streamingCallback, signal),
-				getState: async () => {
-					try {
-						const state = await agent.getState(currentSessionConfig());
-						return state?.values
-							? { todos: state.values.todos, messages: state.values.messages?.length }
-							: null;
-					} catch {
-						return null;
-					}
-				},
-			})
-		: null;
-
-	const agentProtocolHandler = webConfig.agentProtocol?.enabled
-		? createAgentProtocolHandler({
-				config: webConfig.agentProtocol,
-				webRelay: webConfig,
-				dispatchProvider: (message, _provider, streamingCallback, signal) =>
-					callProvider(message, streamingCallback, signal),
-				threadStore: { checkpointer },
-			})
-		: null;
-
-	// ACP HTTP route family: mounts POST /acp on the consolidated web server
-	// when acp.enabled and acp.transport === "http". No separate server.
-	const { createAcpHttpHandler } = await import("./src/acp/httpTransport.js");
-	const acpHandler =
-		config.acp?.enabled && config.acp.transport === "http"
-			? createAcpHttpHandler({
-					dispatchMessage: (message, _provider, streamingCallback, signal) =>
-						callProvider(message, streamingCallback, signal),
-					listTools: () => {
-						const tools = [];
-						if (registry) {
-							for (const skill of registry.list()) {
-								if (!skill.disabled) {
-									tools.push({ name: skill.name, description: skill.description || "" });
-								}
-							}
-						}
-						return tools;
-					},
-					listSkills: () => {
-						const skills = [];
-						if (registry) {
-							for (const skill of registry.list()) {
-								if (!skill.disabled) {
-									skills.push({
-										name: skill.name,
-										description: skill.description || "",
-										metadata: skill.metadata || {},
-									});
-								}
-							}
-						}
-						return skills;
-					},
-					config: config.acp,
-				})
-			: null;
+	const { registerAguiRoutes } = await import("./src/web/aguiServer.js");
+	const { registerAgentProtocolRoutes } = await import("./src/agentProtocol/server.js");
+	const { registerAcpRoutes } = await import("./src/acp/httpTransport.js");
 
 	const { server } = createSshWebServer({
 		config,
-		aguiHandler,
-		agentProtocolHandler,
-		acpHandler,
+		registerAguiRoutes,
+		registerAgentProtocolRoutes,
+		registerAcpRoutes,
+		aguiOptions: {
+			config: webConfig.agui,
+			dispatchProvider: (message, _provider, streamingCallback, signal) =>
+				callProvider(message, streamingCallback, signal),
+			resumeProvider: (answer, streamingCallback, signal) =>
+				resumeProvider(answer, streamingCallback, signal),
+			getState: async () => {
+				try {
+					const state = await agent.getState(currentSessionConfig());
+					return state?.values
+						? { todos: state.values.todos, messages: state.values.messages?.length }
+						: null;
+				} catch {
+					return null;
+				}
+			},
+		},
+		agentProtocolOptions: {
+			config: webConfig.agentProtocol,
+			dispatchProvider: (message, _provider, streamingCallback, signal) =>
+				callProvider(message, streamingCallback, signal),
+			threadStore: { checkpointer },
+		},
+		acpOptions: {
+			dispatchMessage: (message, _provider, streamingCallback, signal) =>
+				callProvider(message, streamingCallback, signal),
+			listTools: () => {
+				const tools = [];
+				if (registry) {
+					for (const skill of registry.list()) {
+						if (!skill.disabled) {
+							tools.push({ name: skill.name, description: skill.description || "" });
+						}
+					}
+				}
+				return tools;
+			},
+			listSkills: () => {
+				const skills = [];
+				if (registry) {
+					for (const skill of registry.list()) {
+						if (!skill.disabled) {
+							skills.push({
+								name: skill.name,
+								description: skill.description || "",
+								metadata: skill.metadata || {},
+							});
+						}
+					}
+				}
+				return skills;
+			},
+			config: config.acp,
+		},
 	});
 
 	server.listen(webConfig.port, webConfig.host, () => {
 		const families = ["terminal", "sandbox"];
-		if (aguiHandler) families.push("agui");
-		if (agentProtocolHandler) families.push("agentProtocol");
-		if (acpHandler) families.push("acp");
+		if (webConfig.agui?.enabled) families.push("agui");
+		if (webConfig.agentProtocol?.enabled) families.push("agentProtocol");
+		if (config.acp?.enabled && config.acp.transport === "http") families.push("acp");
 		logger.info(
 			`[web] Consolidated web server listening on http://${webConfig.host}:${webConfig.port} (${families.join(", ")})`,
 		);

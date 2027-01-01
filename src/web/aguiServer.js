@@ -1,15 +1,18 @@
 /**
- * AG-UI Protocol Route Handler
+ * AG-UI Protocol Routes
  *
- * Serves the AG-UI event stream over Server-Sent Events (SSE) as a route
- * family on the consolidated woodland-based web server. AG-UI clients connect
- * to `POST /agui` with a JSON body containing the user message, and receive a
- * stream of typed AG-UI events until the run completes.
+ * Registers the AG-UI route family as discrete woodland routes on the
+ * consolidated web server. AG-UI clients connect to `POST /agui` with a JSON
+ * body containing the user message, and receive a stream of typed AG-UI
+ * events over Server-Sent Events until the run completes.
  *
- * The handler integrates with madz's existing agent infrastructure:
+ * The routes integrate with madz's existing agent infrastructure:
  * - Uses the same LangGraph agent and checkpointer
  * - Maps stream events via `aguiMapper.js`
- * - Supports CORS configuration for cross-origin frontend access
+ *
+ * CORS is not handled here: woodland owns the Origin allowlist
+ * (`woodland({ origins })`), the Access-Control-* headers, and the preflight
+ * reply. These handlers only produce the response body.
  *
  * @see https://github.com/ag-ui-protocol/ag-ui
  */
@@ -17,10 +20,12 @@
 import { createAguiMapper } from "./aguiMapper.js";
 import { createLangGraphStreamMapper } from "./langGraphStream.js";
 import { logger } from "../shared/logger.js";
-import { applyCorsHeaders, resolveAllowedOrigins } from "./origins.js";
 
 /**
  * Parse the request body as JSON.
+ *
+ * woodland does not parse request bodies (`req.body` is left empty), so the
+ * body is read here.
  * @param {import("node:http").IncomingMessage} req - The request.
  * @returns {Promise<Object>} The parsed body.
  */
@@ -49,285 +54,215 @@ function writeSSE(res, event) {
 }
 
 /**
- * Create the AG-UI route handler for the consolidated web server.
+ * Write the SSE response headers.
+ * @param {import("node:http").ServerResponse} res - The response.
+ */
+function writeSSEHeaders(res) {
+	res.writeHead(200, {
+		"Content-Type": "text/event-stream",
+		"Cache-Control": "no-cache",
+		Connection: "keep-alive",
+	});
+}
+
+/**
+ * Validate an AG-UI request body.
+ * @param {Object} body - The parsed request body.
+ * @returns {string|null} An error message, or null when the body is valid.
+ */
+function validateBody(body) {
+	if (!body.message && !body.resume) return "Missing 'message' or 'resume' field";
+	return null;
+}
+
+/**
+ * Register the AG-UI routes on a woodland app.
  *
- * The handler owns the `/agui` route family: `POST /agui`, `POST /agui/stream`,
- * and `GET /agui/health`, plus CORS preflight for those paths. Requests outside
- * the family return `false` so the server can dispatch to other route families.
+ * Three discrete routes: `GET /agui/health`, `POST /agui`, and
+ * `POST /agui/stream`. Call only when `webRelay.agui.enabled` is true.
  *
+ * @param {Object} app - The woodland application instance.
  * @param {Object} options
  * @param {Object} [options.config] - The AG-UI config section (`config.webRelay.agui`).
- * @param {Object} [options.webRelay] - The `webRelay` config section; its
- *   `allowedOrigins` list is the single shared Origin allowlist.
  * @param {Function} options.dispatchProvider - The agent dispatch function.
  * @param {Function} [options.resumeProvider] - The agent resume function.
  * @param {Function} [options.getState] - Function to get current agent state.
- * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>}
+ * @returns {void}
  */
-export function createAguiHandler({
-	config,
-	webRelay,
-	dispatchProvider,
-	resumeProvider,
-	getState,
-}) {
+export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvider, getState }) {
 	const aguiConfig = config || {};
-	const allowedOrigins = resolveAllowedOrigins(webRelay);
 	const maxConnections = aguiConfig.maxConnections || 10;
 	const streamEnabled = aguiConfig.streamEnabled !== false;
 	let activeConnections = 0;
 
-	return async function handleAguiRequest(req, res) {
-		const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+	/**
+	 * Read and validate the request body, replying with an error when either
+	 * step fails.
+	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {Promise<Object|null>} The parsed body, or null when already answered.
+	 */
+	async function readValidatedBody(req, res) {
+		let body;
+		try {
+			body = await parseBody(req);
+		} catch (err) {
+			res.status(400).json({ error: err.message });
+			return null;
+		}
+		const invalid = validateBody(body);
+		if (invalid) {
+			res.status(400).json({ error: invalid });
+			return null;
+		}
+		return body;
+	}
 
-		// CORS preflight for the AG-UI family
-		if (req.method === "OPTIONS" && url.pathname === "/agui") {
-			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
-			res.writeHead(204);
-			res.end();
-			return true;
+	/**
+	 * Read the current agent state, tolerating an unavailable store.
+	 * @returns {Promise<Object|null>} The state, or null.
+	 */
+	async function safeState() {
+		if (!getState) return null;
+		try {
+			return await getState();
+		} catch {
+			return null;
+		}
+	}
+
+	// Health check
+	app.get("/agui/health", (req, res) => {
+		res.status(200).json({ status: "ok", activeConnections });
+	});
+
+	// Main AG-UI endpoint — streams typed AG-UI events
+	app.post("/agui", async (req, res) => {
+		if (activeConnections >= maxConnections) {
+			res.status(429).json({ error: "Too many active connections" });
+			return;
 		}
 
-		// Health check
-		if (req.method === "GET" && url.pathname === "/agui/health") {
-			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
-			res.writeHead(200, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ status: "ok", activeConnections }));
-			return true;
-		}
+		const body = await readValidatedBody(req, res);
+		if (!body) return;
 
-		// Main AG-UI endpoint
-		if (req.method === "POST" && url.pathname === "/agui") {
-			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
+		writeSSEHeaders(res);
+		activeConnections++;
+		const mapper = createAguiMapper({
+			threadId: body.threadId,
+			runId: body.runId,
+		});
 
-			// Rate limit
-			if (activeConnections >= maxConnections) {
-				res.writeHead(429, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Too many active connections" }));
-				return true;
-			}
-
-			let body;
-			try {
-				body = await parseBody(req);
-			} catch (err) {
-				res.writeHead(400, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: err.message }));
-				return true;
-			}
-
-			// Validate required fields
-			if (!body.message && !body.resume) {
-				res.writeHead(400, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Missing 'message' or 'resume' field" }));
-				return true;
-			}
-
-			// Set up SSE response
-			res.writeHead(200, {
-				"Content-Type": "text/event-stream",
-				"Cache-Control": "no-cache",
-				Connection: "keep-alive",
-			});
-
-			activeConnections++;
-			const mapper = createAguiMapper({
-				threadId: body.threadId,
-				runId: body.runId,
-			});
-
-			// Emit RUN_STARTED
+		try {
 			const startEvent = mapper.emitRunStarted();
 			if (startEvent) writeSSE(res, startEvent);
 
-			// Emit initial state snapshot if available
-			if (getState) {
-				try {
-					const state = await getState();
-					if (state) {
-						writeSSE(res, mapper.emitStateSnapshot(state));
-					}
-				} catch {
-					// State unavailable — skip snapshot
-				}
-			}
+			const state = await safeState();
+			if (state) writeSSE(res, mapper.emitStateSnapshot(state));
 
-			try {
-				// Dispatch to the agent
-				const streamingCallback = (chunk) => {
-					const events = mapper.mapEvent(chunk);
-					for (const event of events) {
-						writeSSE(res, event);
-					}
-				};
-
-				let response;
-				if (body.resume) {
-					response = await resumeProvider(body.resume, streamingCallback);
-				} else {
-					response = await dispatchProvider(body.message, null, streamingCallback);
-				}
-
-				// Flush any open messages/tool calls
-				const flushEvents = mapper.flush();
-				for (const event of flushEvents) {
+			const streamingCallback = (chunk) => {
+				for (const event of mapper.mapEvent(chunk)) {
 					writeSSE(res, event);
 				}
-
-				// Emit state delta if state changed
-				if (getState) {
-					try {
-						const state = await getState();
-						if (state) {
-							writeSSE(res, mapper.emitStateDelta(state));
-						}
-					} catch {
-						// State unavailable — skip delta
-					}
-				}
-
-				// Emit RUN_FINISHED
-				writeSSE(
-					res,
-					mapper.emitRunFinished({
-						content: response.content,
-						interrupted: response.interrupted,
-					}),
-				);
-			} catch (err) {
-				logger.error(`[agui] Run error: ${err.message}`);
-				writeSSE(res, mapper.emitRunError(err.message));
-			} finally {
-				activeConnections--;
-				res.end();
-			}
-			return true;
-		}
-
-		// LangGraph-protocol stream channel (useStream clients)
-		if (req.method === "POST" && url.pathname === "/agui/stream") {
-			if (!streamEnabled) {
-				res.writeHead(404, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Not found" }));
-				return true;
-			}
-			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
-
-			// Rate limit
-			if (activeConnections >= maxConnections) {
-				res.writeHead(429, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Too many active connections" }));
-				return true;
-			}
-
-			let body;
-			try {
-				body = await parseBody(req);
-			} catch (err) {
-				res.writeHead(400, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: err.message }));
-				return true;
-			}
-
-			// Validate required fields
-			if (!body.message && !body.resume) {
-				res.writeHead(400, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ error: "Missing 'message' or 'resume' field" }));
-				return true;
-			}
-
-			// Set up SSE response
-			res.writeHead(200, {
-				"Content-Type": "text/event-stream",
-				"Cache-Control": "no-cache",
-				Connection: "keep-alive",
-			});
-
-			activeConnections++;
-			let closed = false;
-			res.on("close", () => {
-				closed = true;
-			});
-
-			/** Monotonic SSE event id for reconnection/dedupe. */
-			let eventId = 0;
-			/**
-			 * Write a LangGraph stream part as an SSE frame with a monotonic id.
-			 * @param {Object} part - The stream part.
-			 */
-			const writePart = (part) => {
-				if (closed) return;
-				eventId += 1;
-				res.write(`id: ${eventId}\ndata: ${JSON.stringify(part)}\n\n`);
 			};
 
-			const mapper = createLangGraphStreamMapper({
-				threadId: body.threadId,
-				runId: body.runId,
-			});
+			const response = body.resume
+				? await resumeProvider(body.resume, streamingCallback)
+				: await dispatchProvider(body.message, null, streamingCallback);
 
-			// Emit metadata first
+			for (const event of mapper.flush()) {
+				writeSSE(res, event);
+			}
+
+			const delta = await safeState();
+			if (delta) writeSSE(res, mapper.emitStateDelta(delta));
+
+			writeSSE(
+				res,
+				mapper.emitRunFinished({
+					content: response.content,
+					interrupted: response.interrupted,
+				}),
+			);
+		} catch (err) {
+			logger.error(`[agui] Run error: ${err.message}`);
+			writeSSE(res, mapper.emitRunError(err.message));
+		} finally {
+			activeConnections--;
+			res.end();
+		}
+	});
+
+	// LangGraph-protocol stream channel (useStream clients)
+	app.post("/agui/stream", async (req, res) => {
+		if (!streamEnabled) {
+			res.status(404).json({ error: "Not found" });
+			return;
+		}
+		if (activeConnections >= maxConnections) {
+			res.status(429).json({ error: "Too many active connections" });
+			return;
+		}
+
+		const body = await readValidatedBody(req, res);
+		if (!body) return;
+
+		writeSSEHeaders(res);
+		activeConnections++;
+		let closed = false;
+		res.on("close", () => {
+			closed = true;
+		});
+
+		/** Monotonic SSE event id for reconnection/dedupe. */
+		let eventId = 0;
+		/**
+		 * Write a LangGraph stream part as an SSE frame with a monotonic id.
+		 * @param {Object} part - The stream part.
+		 */
+		const writePart = (part) => {
+			if (closed) return;
+			eventId += 1;
+			res.write(`id: ${eventId}\ndata: ${JSON.stringify(part)}\n\n`);
+		};
+
+		const mapper = createLangGraphStreamMapper({
+			threadId: body.threadId,
+			runId: body.runId,
+		});
+
+		try {
 			const meta = mapper.emitMetadata();
 			if (meta) writePart(meta);
 
-			// Emit initial state snapshot if available
-			if (getState) {
-				try {
-					const state = await getState();
-					if (state && !closed) {
-						writePart(mapper.emitValues(state));
-					}
-				} catch {
-					// State unavailable — skip snapshot
+			const state = await safeState();
+			if (state && !closed) writePart(mapper.emitValues(state));
+
+			const streamingCallback = (chunk) => {
+				for (const part of mapper.mapEvent(chunk)) {
+					writePart(part);
 				}
-			}
+			};
 
-			try {
-				// Dispatch to the agent
-				const streamingCallback = (chunk) => {
-					const parts = mapper.mapEvent(chunk);
-					for (const part of parts) {
-						writePart(part);
-					}
-				};
+			const response = body.resume
+				? await resumeProvider(body.resume, streamingCallback)
+				: await dispatchProvider(body.message, null, streamingCallback);
 
-				let response;
-				if (body.resume) {
-					response = await resumeProvider(body.resume, streamingCallback);
-				} else {
-					response = await dispatchProvider(body.message, null, streamingCallback);
-				}
+			const delta = await safeState();
+			if (delta && !closed) writePart(mapper.emitUpdates(delta));
 
-				// Emit state delta if state changed
-				if (getState && !closed) {
-					try {
-						const state = await getState();
-						if (state) {
-							writePart(mapper.emitUpdates(state));
-						}
-					} catch {
-						// State unavailable — skip delta
-					}
-				}
-
-				// Emit terminal end part
-				writePart(
-					mapper.emitEnd({
-						content: response.content,
-						interrupted: response.interrupted,
-					}),
-				);
-			} catch (err) {
-				logger.error(`[agui] Stream error: ${err.message}`);
-				writePart(mapper.emitError(err.message));
-			} finally {
-				activeConnections--;
-				res.end();
-			}
-			return true;
+			writePart(
+				mapper.emitEnd({
+					content: response.content,
+					interrupted: response.interrupted,
+				}),
+			);
+		} catch (err) {
+			logger.error(`[agui] Stream error: ${err.message}`);
+			writePart(mapper.emitError(err.message));
+		} finally {
+			activeConnections--;
+			res.end();
 		}
-
-		// Not an AG-UI route — let the server dispatch elsewhere
-		return false;
-	};
+	});
 }

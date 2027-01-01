@@ -4,15 +4,15 @@ import { buildErrorResponse, AcpMethods, ErrorCodes } from "./protocol.js";
 import { logger } from "../shared/logger.js";
 
 // ---------------------------------------------------------------------------
-// ACP HTTP Route Family — mounts on the consolidated woodland web server
+// ACP HTTP Route — registers on the consolidated woodland web server
 // ---------------------------------------------------------------------------
-// Exposes the ACP JSON-RPC interface as a route family on the existing
-// woodland-based web server (src/web/sshServer.js), following the same
-// pattern as the AG-UI and Agent Protocol route families. No separate
+// Exposes the ACP JSON-RPC interface as a discrete woodland route on the
+// existing woodland-based web server (src/web/sshServer.js), following the
+// same pattern as the AG-UI and Agent Protocol route families. No separate
 // server, no separate port — one woodland server, one port.
 //
-// The handler returns false for paths outside its family (not POST /acp),
-// so the webRelay's dispatch loop falls through to other families.
+// woodland owns routing and CORS; this module owns the ACP JSON-RPC
+// semantics and the request body, which woodland does not parse.
 
 /**
  * Read a JSON request body from the request stream.
@@ -63,25 +63,25 @@ function writeSseFrame(res, event, data) {
 }
 
 /**
- * Create the ACP HTTP route family handler for the consolidated web server.
+ * Register the ACP route on a woodland app.
  *
- * Returns a handler function compatible with the webRelay's route-family
- * dispatch loop: it returns `true` if it handled the request (POST /acp),
- * `false` otherwise (letting other families or the static frontend serve it).
+ * One discrete route: `POST /acp`. Call only when `acp.enabled` and
+ * `acp.transport === "http"`.
  *
  * One ACP handler is shared across all requests (the initialize gate and
  * concurrency counter live in handler state); only the response sink is
  * per-request.
  *
+ * @param {Object} app - The woodland application instance.
  * @param {Object} options
  * @param {Function} options.dispatchMessage - Async handler for agent messages
  * @param {Function} [options.listTools] - Returns available tools
  * @param {Function} [options.listSkills] - Returns available skills
  * @param {Function} [options.executeTool] - Execute a tool by name
  * @param {Object} [options.config] - The `acp` config section (auth, etc.)
- * @returns {Function} Route family handler `(req, res) => Promise<boolean>`
+ * @returns {void}
  */
-export function createAcpHttpHandler(options) {
+export function registerAcpRoutes(app, options) {
 	const { config = {} } = options;
 
 	const auth = createAuthMiddleware(config.auth || {});
@@ -102,16 +102,11 @@ export function createAcpHttpHandler(options) {
 	});
 
 	/**
-	 * Route family handler. Returns true if the request was handled (POST /acp),
-	 * false otherwise.
+	 * POST /acp — the ACP JSON-RPC endpoint.
 	 * @param {import("node:http").IncomingMessage} req - The request.
 	 * @param {import("node:http").ServerResponse} res - The response.
-	 * @returns {Promise<boolean>} Whether the request was handled.
 	 */
-	return async function acpRouteHandler(req, res) {
-		const pathname = req.url?.split("?")[0] ?? "";
-		if (req.method !== "POST" || pathname !== "/acp") return false;
-
+	app.post("/acp", async (req, res) => {
 		// Read the body BEFORE awaiting auth: woodland's route-middleware chain
 		// stalls the request stream if the handler awaits before consuming it
 		// (the bodyLimit middleware times out the headers). Buffer the body here.
@@ -120,15 +115,15 @@ export function createAcpHttpHandler(options) {
 		// Authenticate
 		const authResult = await auth.authenticate(req.headers.authorization);
 		if (!authResult.ok) {
-			res.writeHead(401, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ error: "Unauthorized" }));
-			return true;
+			res.status(401).json({ error: "Unauthorized" });
+			return;
 		}
 
 		if (!parsed.ok) {
-			res.writeHead(400, { "Content-Type": "application/json" });
-			res.end(JSON.stringify(buildErrorResponse(null, ErrorCodes.PARSE_ERROR, parsed.error)));
-			return true;
+			res
+				.status(400)
+				.json(buildErrorResponse(null, ErrorCodes.PARSE_ERROR, parsed.error));
+			return;
 		}
 
 		// Streaming methods deliver notifications as SSE frames on the same
@@ -163,8 +158,7 @@ export function createAcpHttpHandler(options) {
 		try {
 			await handler.processMessage(parsed.body, send);
 			if (!isStreaming && jsonResponse) {
-				res.writeHead(200, { "Content-Type": "application/json" });
-				res.end(JSON.stringify(jsonResponse));
+				res.status(200).json(jsonResponse);
 			} else if (isStreaming && !res.writableEnded) {
 				// No response was emitted (e.g. rate-limited before dispatch
 				// still emits one; this guards the notification-only path).
@@ -173,14 +167,10 @@ export function createAcpHttpHandler(options) {
 		} catch (err) {
 			logger.error(`[acp] Unhandled error in HTTP route family: ${err.message}`);
 			if (!res.writableEnded) {
-				res.writeHead(500, { "Content-Type": "application/json" });
-				res.end(
-					JSON.stringify(
-						buildErrorResponse(null, ErrorCodes.INTERNAL_ERROR, "Internal server error"),
-					),
-				);
+				res
+					.status(500)
+					.json(buildErrorResponse(null, ErrorCodes.INTERNAL_ERROR, "Internal server error"));
 			}
 		}
-		return true;
-	};
+	});
 }

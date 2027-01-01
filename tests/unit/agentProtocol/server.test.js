@@ -1,23 +1,19 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { request as httpRequest, createServer } from "node:http";
-import { createAgentProtocolHandler } from "../../../src/agentProtocol/server.js";
+import { registerAgentProtocolRoutes } from "../../../src/agentProtocol/server.js";
 import { createThreadRegistry, createStore } from "../../../src/agentProtocol/threads.js";
+import { woodland } from "woodland";
 
 /**
- * Wrap an Agent Protocol handler in a minimal HTTP server for testing.
- * @param {object} options - Handler options (config, dispatchProvider, etc.).
+ * Mount the Agent Protocol routes on a woodland app inside a minimal HTTP server.
+ * @param {object} options - Registrar options (config, dispatchProvider, etc.).
  * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
  */
 function mountHandler(options) {
-	const handler = createAgentProtocolHandler(options);
-	const server = createServer(async (req, res) => {
-		const handled = await handler(req, res);
-		if (!handled) {
-			res.writeHead(404, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ detail: "Not found" }));
-		}
-	});
+	const app = woodland({ origins: ["http://localhost:3000"] });
+	registerAgentProtocolRoutes(app, options);
+	const server = createServer(app.route);
 	return {
 		server,
 		close: () =>
@@ -447,7 +443,12 @@ describe("agentProtocol/server", () => {
 		assert.strictEqual(JSON.parse(res.body).status, "deleted");
 	});
 
-	it("OPTIONS returns 204 for CORS preflight", async () => {
+	it("lets woodland answer OPTIONS preflight", async () => {
+		// CORS is woodland's job: no route is registered for OPTIONS, so
+		// woodland's built-in preflight handler replies 204 with the
+		// Access-Control-* headers from its `origins` allowlist. The allowlist
+		// behaviour itself is covered by
+		// tests/integration/web-surface-consolidation.test.js.
 		const res = await new Promise((resolve, reject) => {
 			const req = httpRequest(
 				{
@@ -455,7 +456,10 @@ describe("agentProtocol/server", () => {
 					port,
 					method: "OPTIONS",
 					path: "/runs/wait",
-					headers: { Origin: "http://localhost:3000" },
+					headers: {
+						Origin: "http://localhost:3000",
+						Authorization: "Bearer legacy-key",
+					},
 				},
 				(r) => {
 					r.resume();
@@ -466,6 +470,6 @@ describe("agentProtocol/server", () => {
 			req.end();
 		});
 		assert.strictEqual(res.status, 204);
-		assert.ok(res.headers["access-control-allow-origin"]);
+		assert.strictEqual(res.headers["access-control-allow-origin"], "http://localhost:3000");
 	});
 });
