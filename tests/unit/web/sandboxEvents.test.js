@@ -1,6 +1,12 @@
-import { describe, it, beforeEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert";
-import { sandboxBus, FILE_EVENTS, emitFileEvent, onFileEvent, offFileEvent } from "../../../src/web/sandboxEvents.js";
+import {
+	sandboxBus,
+	FILE_EVENTS,
+	emitFileEvent,
+	onFileEvent,
+	offFileEvent,
+} from "../../../src/web/sandboxEvents.js";
 
 describe("sandboxEvents", () => {
 	describe("FILE_EVENTS", () => {
@@ -43,7 +49,9 @@ describe("sandboxEvents", () => {
 	describe("onFileEvent / offFileEvent", () => {
 		it("registers and unregisters listeners", () => {
 			let callCount = 0;
-			const listener = () => { callCount++; };
+			const listener = () => {
+				callCount++;
+			};
 
 			onFileEvent(FILE_EVENTS.CREATE, listener);
 			emitFileEvent(FILE_EVENTS.CREATE, "test.js");
@@ -64,8 +72,12 @@ describe("sandboxEvents", () => {
 
 		it("supports multiple listeners for the same event", () => {
 			let count = 0;
-			const l1 = () => { count++; };
-			const l2 = () => { count++; };
+			const l1 = () => {
+				count++;
+			};
+			const l2 = () => {
+				count++;
+			};
 
 			onFileEvent(FILE_EVENTS.DELETE, l1);
 			onFileEvent(FILE_EVENTS.DELETE, l2);

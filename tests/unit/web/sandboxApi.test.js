@@ -1,7 +1,6 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import { createServer } from "node:http";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -16,19 +15,16 @@ import { createSandboxApi } from "../../../src/web/sandboxApi.js";
  */
 function httpReq(port, method, path) {
 	return new Promise((resolve, reject) => {
-		const req = request(
-			{ hostname: "127.0.0.1", port, method, path },
-			(res) => {
-				const chunks = [];
-				res.on("data", (chunk) => chunks.push(chunk));
-				res.on("end", () =>
-					resolve({
-						status: res.statusCode,
-						body: Buffer.concat(chunks).toString(),
-					}),
-				);
-			},
-		);
+		const req = request({ hostname: "127.0.0.1", port, method, path }, (res) => {
+			const chunks = [];
+			res.on("data", (chunk) => chunks.push(chunk));
+			res.on("end", () =>
+				resolve({
+					status: res.statusCode,
+					body: Buffer.concat(chunks).toString(),
+				}),
+			);
+		});
 		req.on("error", reject);
 		req.end();
 	});
@@ -94,11 +90,7 @@ describe("sandboxApi", () => {
 
 	describe("GET /api/sandbox/file", () => {
 		it("returns file content for a valid path", async () => {
-			const { status, body } = await httpReq(
-				port,
-				"GET",
-				"/api/sandbox/file?path=src/index.js",
-			);
+			const { status, body } = await httpReq(port, "GET", "/api/sandbox/file?path=src/index.js");
 			assert.strictEqual(status, 200);
 			const data = JSON.parse(body);
 			assert.strictEqual(data.content, "console.log('hello');\n");
@@ -106,20 +98,12 @@ describe("sandboxApi", () => {
 		});
 
 		it("returns 404 for non-existent file", async () => {
-			const { status } = await httpReq(
-				port,
-				"GET",
-				"/api/sandbox/file?path=nope.js",
-			);
+			const { status } = await httpReq(port, "GET", "/api/sandbox/file?path=nope.js");
 			assert.strictEqual(status, 404);
 		});
 
 		it("returns 403 for path traversal", async () => {
-			const { status } = await httpReq(
-				port,
-				"GET",
-				"/api/sandbox/file?path=../../../etc/passwd",
-			);
+			const { status } = await httpReq(port, "GET", "/api/sandbox/file?path=../../../etc/passwd");
 			assert.strictEqual(status, 403);
 		});
 
@@ -131,11 +115,7 @@ describe("sandboxApi", () => {
 
 	describe("GET /api/sandbox/diff", () => {
 		it("returns 403 for path traversal", async () => {
-			const { status } = await httpReq(
-				port,
-				"GET",
-				"/api/sandbox/diff?path=../../etc/passwd",
-			);
+			const { status } = await httpReq(port, "GET", "/api/sandbox/diff?path=../../etc/passwd");
 			assert.strictEqual(status, 403);
 		});
 
