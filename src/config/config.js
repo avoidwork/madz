@@ -38,6 +38,7 @@ import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
 import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
 import { AguiSchema } from "./schemas/agui.js";
 import { AcpSchema } from "./schemas/acp.js";
+import { DynamicPromptSchema } from "./schemas/dynamicPrompt.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -63,6 +64,7 @@ export {
 	BedrockProviderConfigSchema,
 	LoopDetectionSchema,
 	PoppyConfigSchema,
+	DynamicPromptSchema,
 };
 
 // --- Root config ---
@@ -115,6 +117,11 @@ export const ConfigSchema = z.object({
 	subAgentsFallbackModels: SubAgentsFallbackModelsSchema,
 	agui: AguiSchema.default({}),
 	acp: AcpSchema.default({}),
+	dynamicPrompt: DynamicPromptSchema.default({
+		enabled: false,
+		maxSectionChars: 8000,
+		fragments: [],
+	}),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,

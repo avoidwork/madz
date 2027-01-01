@@ -35,5 +35,10 @@ export { ConfluenceSchema } from "./confluence.js";
 export { McpSchema } from "./mcp.js";
 export { PoppyConfigSchema } from "./poppy.js";
 export { NotifySchema, NotifyChannelSchema } from "./notify.js";
+export {
+	DynamicPromptSchema,
+	DynamicPromptFragmentSchema,
+	DynamicPromptFragmentConditionSchema,
+} from "./dynamicPrompt.js";
 export { FallbackModelsSchema, FallbackModelSpecSchema } from "./fallbackModels.js";
 export { SubAgentsFallbackModelsSchema } from "./subAgentsFallbackModels.js";
