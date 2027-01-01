@@ -14,15 +14,19 @@ import { createThreadRegistry, createStore } from "../../../src/agentProtocol/th
  * @returns {Promise<{status: number, headers: object, body: string}>}
  */
 function request(port, method, path, body, headers = {}) {
+	const hasBody = body !== undefined && body !== null;
+	// Requests without an explicit Authorization default to the legacy single
+	// key so the original unauthenticated test cases keep working.
+	const merged = { Authorization: "Bearer legacy-key", ...headers };
 	return new Promise((resolve, reject) => {
 		const opts = {
 			hostname: "127.0.0.1",
 			port,
 			method,
 			path,
-			headers: { ...headers },
+			headers: { ...merged, ...headers },
 		};
-		if (body && !opts.headers["Content-Type"]) {
+		if (!opts.headers["Content-Type"]) {
 			opts.headers["Content-Type"] = "application/json";
 		}
 		const req = httpRequest(opts, (res) => {
@@ -31,7 +35,7 @@ function request(port, method, path, body, headers = {}) {
 			res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
 		});
 		req.on("error", reject);
-		if (body) req.write(JSON.stringify(body));
+		if (hasBody) req.write(JSON.stringify(body));
 		req.end();
 	});
 }
@@ -50,6 +54,11 @@ describe("agentProtocol/server", () => {
 				allowedOrigins: ["http://localhost:3000"],
 				maxBodySize: 1024 * 1024,
 				maxConcurrentRuns: 2,
+				auth: {
+					apiKey: "legacy-key",
+					apiKeys: "alice:alice-secret;bob:bob-secret:admin;viewer:viewer-secret:viewer",
+					jwtSecret: "",
+				},
 			},
 			dispatchProvider: stubDispatch,
 			threadStore: {
@@ -131,7 +140,7 @@ describe("agentProtocol/server", () => {
 					port,
 					method: "POST",
 					path: "/runs/wait",
-					headers: { "Content-Type": "text/plain" },
+					headers: { "Content-Type": "text/plain", Authorization: "Bearer legacy-key" },
 				},
 				(r) => {
 					let data = "";
@@ -154,7 +163,7 @@ describe("agentProtocol/server", () => {
 					port,
 					method: "POST",
 					path: "/runs/stream",
-					headers: { "Content-Type": "application/json" },
+					headers: { "Content-Type": "application/json", Authorization: "Bearer legacy-key" },
 				},
 				(r) => {
 					let data = "";
@@ -201,6 +210,218 @@ describe("agentProtocol/server", () => {
 	it("returns 404 for unknown routes", async () => {
 		const res = await request(port, "GET", "/unknown");
 		assert.strictEqual(res.status, 404);
+	});
+
+	it("POST /threads tags the thread with the authenticated owner", async () => {
+		const res = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		assert.strictEqual(res.status, 200);
+		const body = JSON.parse(res.body);
+		assert.strictEqual(body.owner, "alice");
+	});
+
+	it("GET /threads/{id} returns 404 for another user's thread", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		const created = JSON.parse(createRes.body);
+		const res = await request(port, "GET", `/threads/${created.thread_id}`, null, {
+			Authorization: "Bearer bob-secret",
+		});
+		assert.strictEqual(res.status, 404);
+	});
+
+	it("PATCH /threads/{id} returns 404 for another user's thread", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		const created = JSON.parse(createRes.body);
+		const res = await request(
+			port,
+			"PATCH",
+			`/threads/${created.thread_id}`,
+			{ status: "busy" },
+			{ Authorization: "Bearer bob-secret" },
+		);
+		assert.strictEqual(res.status, 404);
+		const getRes = await request(port, "GET", `/threads/${created.thread_id}`, null, {
+			Authorization: "Bearer alice-secret",
+		});
+		assert.strictEqual(getRes.status, 200);
+		assert.strictEqual(JSON.parse(getRes.body).status, "idle");
+	});
+
+	it("DELETE /threads/{id} returns 404 for another user's thread", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		const created = JSON.parse(createRes.body);
+		const res = await request(port, "DELETE", `/threads/${created.thread_id}`, undefined, {
+			Authorization: "Bearer bob-secret",
+		});
+		assert.strictEqual(res.status, 404);
+		const getRes = await request(port, "GET", `/threads/${created.thread_id}`, null, {
+			Authorization: "Bearer alice-secret",
+		});
+		assert.strictEqual(getRes.status, 200);
+	});
+
+	it("POST /runs/wait on a foreign thread creates a fresh thread", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		const aliceThread = JSON.parse(createRes.body);
+		const res = await request(
+			port,
+			"POST",
+			"/runs/wait",
+			{
+				assistant_id: "agent",
+				thread_id: aliceThread.thread_id,
+				input: { messages: [{ role: "user", content: "hi" }] },
+			},
+			{ Authorization: "Bearer bob-secret" },
+		);
+		assert.strictEqual(res.status, 200);
+		const body = JSON.parse(res.body);
+		assert.notStrictEqual(body.thread_id, aliceThread.thread_id);
+		const aliceGet = await request(port, "GET", `/threads/${aliceThread.thread_id}`, null, {
+			Authorization: "Bearer alice-secret",
+		});
+		assert.strictEqual(aliceGet.status, 200);
+	});
+
+	it("store items are scoped per user", async () => {
+		const putA = await request(
+			port,
+			"POST",
+			"/store/items",
+			{ namespace: ["mem"], key: "k", value: "from-alice" },
+			{ Authorization: "Bearer alice-secret" },
+		);
+		assert.strictEqual(putA.status, 200);
+		const putB = await request(
+			port,
+			"POST",
+			"/store/items",
+			{ namespace: ["mem"], key: "k", value: "from-bob" },
+			{ Authorization: "Bearer bob-secret" },
+		);
+		assert.strictEqual(putB.status, 200);
+		const searchA = await request(
+			port,
+			"POST",
+			"/store/items/search",
+			{ namespace: ["mem"] },
+			{ Authorization: "Bearer alice-secret" },
+		);
+		const itemsA = JSON.parse(searchA.body);
+		assert.strictEqual(itemsA.length, 1);
+		assert.strictEqual(itemsA[0].value, "from-alice");
+		const searchB = await request(
+			port,
+			"POST",
+			"/store/items/search",
+			{ namespace: ["mem"] },
+			{ Authorization: "Bearer bob-secret" },
+		);
+		const itemsB = JSON.parse(searchB.body);
+		assert.strictEqual(itemsB.length, 1);
+		assert.strictEqual(itemsB[0].value, "from-bob");
+	});
+
+	it("viewer is denied mutations with 403", async () => {
+		const res = await request(port, "POST", "/threads", undefined, {
+			Authorization: "Bearer viewer-secret",
+		});
+		assert.strictEqual(res.status, 403);
+	});
+
+	it("viewer gets 404 (not 403) on another user's thread", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		const created = JSON.parse(createRes.body);
+		const res = await request(port, "GET", `/threads/${created.thread_id}`, null, {
+			Authorization: "Bearer viewer-secret",
+		});
+		assert.strictEqual(res.status, 404);
+	});
+
+	it("member is denied thread deletion with 403", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer alice-secret",
+			},
+		);
+		const created = JSON.parse(createRes.body);
+		const res = await request(port, "DELETE", `/threads/${created.thread_id}`, undefined, {
+			Authorization: "Bearer alice-secret",
+		});
+		assert.strictEqual(res.status, 403);
+		const getRes = await request(port, "GET", `/threads/${created.thread_id}`, null, {
+			Authorization: "Bearer alice-secret",
+		});
+		assert.strictEqual(getRes.status, 200);
+	});
+
+	it("admin deletes their own thread", async () => {
+		const createRes = await request(
+			port,
+			"POST",
+			"/threads",
+			{},
+			{
+				Authorization: "Bearer bob-secret",
+			},
+		);
+		const created = JSON.parse(createRes.body);
+		const res = await request(port, "DELETE", `/threads/${created.thread_id}`, undefined, {
+			Authorization: "Bearer bob-secret",
+		});
+		assert.strictEqual(res.status, 200);
+		assert.strictEqual(JSON.parse(res.body).status, "deleted");
 	});
 
 	it("OPTIONS returns 204 for CORS preflight", async () => {

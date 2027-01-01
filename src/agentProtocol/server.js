@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { logger } from "../shared/logger.js";
-import { createAuthMiddleware } from "./auth.js";
+import { createAuthMiddleware, ROLE_WEIGHT } from "./auth.js";
 import { createThreadRegistry, createStore } from "./threads.js";
 import {
 	RunCreateSchema,
@@ -132,16 +132,53 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 	}
 
 	/**
-	 * Resolve the thread for a run request, creating one when absent.
+	 * Resolve the thread for a run request, creating one when absent or owned
+	 * by another user. A foreign thread id never resolves to the foreign thread.
 	 * @param {string|undefined} threadId - Requested thread id.
+	 * @param {string|null} userId - The authenticated user id.
 	 * @returns {object} The thread.
 	 */
-	function resolveThread(threadId) {
+	function resolveThread(threadId, userId) {
 		if (threadId) {
 			const thread = registry.get(threadId);
-			if (thread) return thread;
+			if (thread && ownsThread(thread, userId)) return thread;
 		}
-		return registry.create();
+		return registry.create({}, userId);
+	}
+
+	/**
+	 * Check whether a thread belongs to the caller. Unowned threads (created in
+	 * unconfigured-auth mode) are accessible to everyone, preserving
+	 * single-user behavior.
+	 * @param {object} thread - The thread record.
+	 * @param {string|null} userId - The authenticated user id.
+	 * @returns {boolean} True when the caller may access the thread.
+	 */
+	function ownsThread(thread, userId) {
+		if (thread.owner === null || thread.owner === undefined) return true;
+		return thread.owner === userId;
+	}
+
+	/**
+	 * Check whether an identity holds at least the required role.
+	 * @param {{role: string|null}} identity - The authenticated identity.
+	 * @param {string} minRole - The minimum required role.
+	 * @returns {boolean} True when the role requirement is satisfied.
+	 */
+	function hasRole(identity, minRole) {
+		const weight = ROLE_WEIGHT[identity.role] ?? -1;
+		return weight >= ROLE_WEIGHT[minRole];
+	}
+
+	/**
+	 * Scope a client-supplied store namespace under the caller's user id.
+	 * @param {string[]} namespace - The client-supplied namespace.
+	 * @param {string|null} userId - The authenticated user id.
+	 * @returns {string[]} The scoped namespace.
+	 */
+	function scopeNamespace(namespace, userId) {
+		if (userId === null || userId === undefined) return namespace;
+		return ["users", userId, ...namespace];
 	}
 
 	/**
@@ -174,7 +211,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 	}
 
 	/** Handle `POST /runs/wait`. */
-	async function handleRunWait(req, res, body) {
+	async function handleRunWait(req, res, body, identity) {
 		const parsed = RunCreateSchema.safeParse(body);
 		if (!parsed.success) {
 			writeJson(res, 400, { detail: zodMessage(parsed.error) });
@@ -185,7 +222,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 			return;
 		}
 
-		const thread = resolveThread(parsed.data.thread_id);
+		const thread = resolveThread(parsed.data.thread_id, identity.userId);
 		if (runningThreads.has(thread.thread_id)) {
 			writeJson(res, 409, { detail: "A run is already active on this thread" });
 			return;
@@ -212,7 +249,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 	}
 
 	/** Handle `POST /runs/stream` with an SSE response. */
-	async function handleRunStream(req, res, body) {
+	async function handleRunStream(req, res, body, identity) {
 		const parsed = RunCreateSchema.safeParse(body);
 		if (!parsed.success) {
 			writeJson(res, 400, { detail: zodMessage(parsed.error) });
@@ -223,7 +260,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 			return;
 		}
 
-		const thread = resolveThread(parsed.data.thread_id);
+		const thread = resolveThread(parsed.data.thread_id, identity.userId);
 		if (runningThreads.has(thread.thread_id)) {
 			writeJson(res, 409, { detail: "A run is already active on this thread" });
 			return;
@@ -269,10 +306,14 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 	}
 
 	/** Handle `/threads` and `/threads/{id}` routes. */
-	async function handleThreads(req, res, pathname, body) {
+	async function handleThreads(req, res, pathname, body, identity) {
 		// POST /threads — create
 		if (req.method === "POST" && pathname === "/threads") {
-			writeJson(res, 200, registry.create());
+			if (!hasRole(identity, "member")) {
+				writeJson(res, 403, { detail: "Forbidden" });
+				return;
+			}
+			writeJson(res, 200, registry.create({}, identity.userId));
 			return;
 		}
 
@@ -284,7 +325,8 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 		const threadId = decodeURIComponent(match[1]);
 		const isState = Boolean(match[2]);
 		const thread = registry.get(threadId);
-		if (!thread) {
+		// Ownership is checked before role denial so 403s never confirm existence.
+		if (!thread || !ownsThread(thread, identity.userId)) {
 			writeJson(res, 404, { detail: "Thread not found" });
 			return;
 		}
@@ -333,6 +375,10 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 			return;
 		}
 		if (req.method === "PATCH") {
+			if (!hasRole(identity, "member")) {
+				writeJson(res, 403, { detail: "Forbidden" });
+				return;
+			}
 			const parsed = ThreadPatchSchema.safeParse(body);
 			if (!parsed.success) {
 				writeJson(res, 400, { detail: zodMessage(parsed.error) });
@@ -342,6 +388,10 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 			return;
 		}
 		if (req.method === "DELETE") {
+			if (!hasRole(identity, "admin")) {
+				writeJson(res, 403, { detail: "Forbidden" });
+				return;
+			}
 			registry.remove(threadId);
 			writeJson(res, 200, { status: "deleted" });
 			return;
@@ -350,14 +400,26 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 	}
 
 	/** Handle `/store/items` and `/store/items/search`. */
-	async function handleStore(req, res, pathname, body) {
+	async function handleStore(req, res, pathname, body, identity) {
 		if (req.method === "POST" && pathname === "/store/items") {
+			if (!hasRole(identity, "member")) {
+				writeJson(res, 403, { detail: "Forbidden" });
+				return;
+			}
 			const parsed = StoreItemSchema.safeParse(body);
 			if (!parsed.success) {
 				writeJson(res, 400, { detail: zodMessage(parsed.error) });
 				return;
 			}
-			writeJson(res, 200, store.put(parsed.data.namespace, parsed.data.key, parsed.data.value));
+			writeJson(
+				res,
+				200,
+				store.put(
+					scopeNamespace(parsed.data.namespace, identity.userId),
+					parsed.data.key,
+					parsed.data.value,
+				),
+			);
 			return;
 		}
 		if (req.method === "POST" && pathname === "/store/items/search") {
@@ -369,7 +431,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 			writeJson(
 				res,
 				200,
-				store.search(parsed.data.namespace, {
+				store.search(scopeNamespace(parsed.data.namespace, identity.userId), {
 					limit: parsed.data.limit,
 					offset: parsed.data.offset,
 				}),
@@ -404,6 +466,13 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 			writeJson(res, 401, { detail: "Unauthorized" });
 			return;
 		}
+		const identity = { userId: authResult.userId, role: authResult.role };
+
+		// Viewers may only read: deny every state-changing method up front.
+		if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method) && !hasRole(identity, "member")) {
+			writeJson(res, 403, { detail: "Forbidden" });
+			return;
+		}
 
 		// JSON content-type enforcement for all state-changing methods
 		if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) {
@@ -421,7 +490,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 					writeJson(res, parsed.status, { detail: parsed.error });
 					return;
 				}
-				await handleRunWait(req, res, parsed.body);
+				await handleRunWait(req, res, parsed.body, identity);
 				return;
 			}
 			if (pathname === "/runs/stream" && req.method === "POST") {
@@ -430,7 +499,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 					writeJson(res, parsed.status, { detail: parsed.error });
 					return;
 				}
-				await handleRunStream(req, res, parsed.body);
+				await handleRunStream(req, res, parsed.body, identity);
 				return;
 			}
 			if (pathname === "/assistants" && req.method === "GET") {
@@ -455,7 +524,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 					}
 					body = parsed.body;
 				}
-				await handleThreads(req, res, pathname, body);
+				await handleThreads(req, res, pathname, body, identity);
 				return;
 			}
 			if (pathname === "/store/items" || pathname === "/store/items/search") {
@@ -464,7 +533,7 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 					writeJson(res, parsed.status, { detail: parsed.error });
 					return;
 				}
-				await handleStore(req, res, pathname, parsed.body);
+				await handleStore(req, res, pathname, parsed.body, identity);
 				return;
 			}
 			writeJson(res, 404, { detail: "Not found" });

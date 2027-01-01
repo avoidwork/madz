@@ -12,16 +12,17 @@ import { createThreadRegistry, createStore } from "../../../src/agentProtocol/th
  * @param {object} [body] - JSON body.
  * @returns {Promise<{status: number, headers: object, body: string}>}
  */
-function request(port, method, path, body) {
+function request(port, method, path, body, headers = {}) {
+	const hasBody = body !== undefined && body !== null;
 	return new Promise((resolve, reject) => {
 		const opts = {
 			hostname: "127.0.0.1",
 			port,
 			method,
 			path,
-			headers: {},
+			headers: { ...headers },
 		};
-		if (body) {
+		if (!opts.headers["Content-Type"]) {
 			opts.headers["Content-Type"] = "application/json";
 		}
 		const req = httpRequest(opts, (res) => {
@@ -30,7 +31,7 @@ function request(port, method, path, body) {
 			res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
 		});
 		req.on("error", reject);
-		if (body) req.write(JSON.stringify(body));
+		if (hasBody) req.write(JSON.stringify(body));
 		req.end();
 	});
 }
@@ -130,6 +131,105 @@ describe("agentProtocol/integration", () => {
 			assert.ok(dataLine, `Frame missing data line: ${frame}`);
 			const parsed = JSON.parse(dataLine.slice(6));
 			assert.ok(parsed !== undefined);
+		}
+	});
+
+	it("multi-tenant flow: two users cannot access each other's threads or store", async () => {
+		const multiInfo = createAgentProtocolServer({
+			config: {
+				maxBodySize: 1024 * 1024,
+				maxConcurrentRuns: 5,
+				auth: {
+					apiKey: "",
+					apiKeys: "userA:a-secret;userB:b-secret:admin;reader:r-secret:viewer",
+					jwtSecret: "",
+				},
+			},
+			dispatchProvider: async (message) => ({ content: `Echo: ${message}`, interrupted: false }),
+			threadStore: {
+				registry: createThreadRegistry(),
+				store: createStore(),
+			},
+		});
+		await new Promise((r) => multiInfo.server.listen(0, "127.0.0.1", r));
+		const multiPort = multiInfo.server.address().port;
+		try {
+			// User A creates a thread.
+			const threadRes = await request(
+				multiPort,
+				"POST",
+				"/threads",
+				{},
+				{
+					Authorization: "Bearer a-secret",
+				},
+			);
+			const thread = JSON.parse(threadRes.body);
+			assert.strictEqual(thread.owner, "userA");
+
+			// User B cannot read, patch, or delete it.
+			const bGet = await request(multiPort, "GET", `/threads/${thread.thread_id}`, null, {
+				Authorization: "Bearer b-secret",
+			});
+			assert.strictEqual(bGet.status, 404);
+			const bPatch = await request(
+				multiPort,
+				"PATCH",
+				`/threads/${thread.thread_id}`,
+				{ status: "busy" },
+				{ Authorization: "Bearer b-secret" },
+			);
+			assert.strictEqual(bPatch.status, 404);
+			const bDelete = await request(
+				multiPort,
+				"DELETE",
+				`/threads/${thread.thread_id}`,
+				undefined,
+				{
+					Authorization: "Bearer b-secret",
+				},
+			);
+			assert.strictEqual(bDelete.status, 404);
+
+			// User A still owns it.
+			const aGet = await request(multiPort, "GET", `/threads/${thread.thread_id}`, null, {
+				Authorization: "Bearer a-secret",
+			});
+			assert.strictEqual(aGet.status, 200);
+
+			// Store writes under the same key do not collide.
+			await request(
+				multiPort,
+				"POST",
+				"/store/items",
+				{ namespace: ["mem"], key: "shared", value: "A" },
+				{ Authorization: "Bearer a-secret" },
+			);
+			await request(
+				multiPort,
+				"POST",
+				"/store/items",
+				{ namespace: ["mem"], key: "shared", value: "B" },
+				{ Authorization: "Bearer b-secret" },
+			);
+			const searchA = await request(
+				multiPort,
+				"POST",
+				"/store/items/search",
+				{ namespace: ["mem"] },
+				{ Authorization: "Bearer a-secret" },
+			);
+			const itemsA = JSON.parse(searchA.body);
+			assert.strictEqual(itemsA.length, 1);
+			assert.strictEqual(itemsA[0].value, "A");
+
+			// A viewer cannot mutate.
+			const viewerRes = await request(multiPort, "POST", "/threads", undefined, {
+				Authorization: "Bearer r-secret",
+			});
+			assert.strictEqual(viewerRes.status, 403);
+		} finally {
+			await multiInfo.close();
 		}
 	});
 

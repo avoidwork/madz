@@ -19,6 +19,26 @@ describe("agentProtocol/threads", () => {
 			assert.deepStrictEqual(thread.metadata, { tag: "test" });
 		});
 
+		it("creates an ownerless thread by default", () => {
+			const registry = createThreadRegistry();
+			const thread = registry.create();
+			assert.strictEqual(thread.owner, null);
+		});
+
+		it("stores the owner when provided", () => {
+			const registry = createThreadRegistry();
+			const thread = registry.create({}, "alice");
+			assert.strictEqual(thread.owner, "alice");
+			assert.strictEqual(registry.get(thread.thread_id).owner, "alice");
+		});
+
+		it("exposes owner in list results", () => {
+			const registry = createThreadRegistry();
+			registry.create({}, "bob");
+			const [thread] = registry.list();
+			assert.strictEqual(thread.owner, "bob");
+		});
+
 		it("gets a thread by id", () => {
 			const registry = createThreadRegistry();
 			const created = registry.create();
