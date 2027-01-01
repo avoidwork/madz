@@ -55,10 +55,11 @@ The resilience middleware SHALL be positioned in the agent's middleware array af
 - **When** `maxRetries` is 2
 - **Then** the error propagates after 3 total attempts (1 initial + 2 retries)
 
-### S3: Fallback model activated
+### S3: Fallback model activated (delivered via #2890)
 - **Given** a primary model that fails with a transient error and exhausts retries
-- **When** `fallbackModel` is configured
+- **When** `fallbackModels` is configured
 - **Then** the fallback model is invoked and its response is returned
+- **Note**: Covered by `tests/unit/provider/modelFallbackMiddleware.test.js`; not re-tested here.
 
 ### S4: Tool retry for configured tool
 - **Given** a tool call to "web" that fails transiently
@@ -73,4 +74,4 @@ The resilience middleware SHALL be positioned in the agent's middleware array af
 ### S6: No-op when unconfigured
 - **Given** default config (no resilience section)
 - **When** the agent starts
-- **Then** no resilience middleware is registered and behavior is unchanged
+- **Then** no resilience middleware is registered and behavior is unchangedbehavior is unchanged
