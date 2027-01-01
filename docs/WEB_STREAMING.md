@@ -22,6 +22,80 @@ and connection rate limit (`webRelay.agui.maxConnections`). The LangGraph channe
 be disabled independently with `webRelay.agui.streamEnabled: false` (default `true`);
 when disabled, `POST /agui/stream` returns 404.
 
+For the complete list of routes the server exposes — beyond the AG-UI family — see
+[Web Server Routes](#web-server-routes).
+
+## Web Server Routes
+
+Every HTTP and WebSocket path served by the consolidated woodland-based web server
+(`webRelay`), grouped by route family. Verified against the handlers: `src/web/sshServer.js`,
+`src/web/sandboxApi.js`, `src/web/aguiServer.js`, and `src/agentProtocol/server.js`.
+When a route changes in code, update this table.
+
+| Path | Method | Family | Purpose | Auth | Enabled by |
+|------|--------|--------|---------|------|------------|
+| `/` (and any static path) | GET | Static | Sandbox IDE UI and terminal frontend served from `web/` (air-gapped, no CDN) | None | `webRelay.enabled` |
+| `/ws` | WebSocket | SSH terminal relay | Browser terminal sessions (local PTY; `?cols=&rows=` clamped; JSON `resize` control frames) | Origin check | `webRelay.enabled` |
+| `/ws/sandbox` | WebSocket | Sandbox IDE | Live sandbox file-event broadcast stream | Origin check | `webRelay.enabled` |
+| `/api/sandbox/files` | GET | Sandbox IDE | Recursive file tree listing (JSON) | None | `webRelay.enabled` |
+| `/api/sandbox/file` | GET | Sandbox IDE | File content read (`?path=<relative>`, 1 MB cap) | Path validation | `webRelay.enabled` |
+| `/api/sandbox/diff` | GET | Sandbox IDE | `git diff HEAD` for a path (`?path=<relative>`, plain text) | Path validation | `webRelay.enabled` |
+| `/agui` | OPTIONS | AG-UI | CORS preflight (204) | CORS allowlist | `webRelay.agui.enabled` |
+| `/agui` | POST | AG-UI | AG-UI event stream (SSE) | CORS allowlist | `webRelay.agui.enabled` |
+| `/agui/stream` | POST | AG-UI | LangGraph-protocol stream channel (SSE, monotonic ids) | CORS allowlist | `webRelay.agui.enabled` + `streamEnabled` |
+| `/agui/health` | GET | AG-UI | Health check with active connection count | None | `webRelay.agui.enabled` |
+| `/ok` | GET | Agent Protocol | Liveness probe (active run count) | None | `webRelay.agentProtocol.enabled` |
+| `/ok`, `/assistants`, `/threads`, `/store/items`, `/store/items/search` | OPTIONS | Agent Protocol | CORS preflight (204) | CORS allowlist | `webRelay.agentProtocol.enabled` |
+| `/runs/wait` | POST | Agent Protocol | Blocking agent run (JSON result) | Bearer + member | `webRelay.agentProtocol.enabled` |
+| `/runs/stream` | POST | Agent Protocol | Streaming agent run (SSE) | Bearer + member | `webRelay.agentProtocol.enabled` |
+| `/runs/{id}/status` | GET | Agent Protocol | Poll run state without streaming | Bearer | `webRelay.agentProtocol.enabled` |
+| `/threads` | POST | Agent Protocol | Create a thread | Bearer + member | `webRelay.agentProtocol.enabled` |
+| `/threads/{id}` | GET | Agent Protocol | Read a thread | Bearer + ownership | `webRelay.agentProtocol.enabled` |
+| `/threads/{id}` | PATCH | Agent Protocol | Patch a thread | Bearer + member + ownership | `webRelay.agentProtocol.enabled` |
+| `/threads/{id}` | DELETE | Agent Protocol | Delete a thread | Bearer + admin + ownership | `webRelay.agentProtocol.enabled` |
+| `/threads/{id}/state` | GET | Agent Protocol | Read the thread's latest checkpoint state | Bearer + ownership | `webRelay.agentProtocol.enabled` |
+| `/threads/{id}/state` | POST | Agent Protocol | Write checkpoint state to the thread | Bearer + member + ownership | `webRelay.agentProtocol.enabled` |
+| `/assistants` | GET | Agent Protocol | Assistant discovery | Bearer | `webRelay.agentProtocol.enabled` |
+| `/store/items` | POST | Agent Protocol | Store item write (namespace scoped per user) | Bearer + member | `webRelay.agentProtocol.enabled` |
+| `/store/items/search` | POST | Agent Protocol | Store item search (namespace scoped per user) | Bearer | `webRelay.agentProtocol.enabled` |
+
+Notes:
+
+- WebSocket upgrades to any path other than `/ws` and `/ws/sandbox` are rejected with 404.
+- Non-GET requests to `/api/sandbox/*` return 405; unknown `/api/sandbox/*` paths return 404.
+- There is no `GET /threads` list route — `/threads` accepts POST only.
+- The sandbox API and static/WS routes are always mounted when the server is enabled;
+  the AG-UI and Agent Protocol families are opt-in via their own toggles.
+
+### Auth model
+
+Each family authenticates differently:
+
+- **Static routes and WebSocket upgrades** — the `Origin` header must match an entry in
+  `webRelay.allowedOrigins` (403 otherwise). This is the primary defense against
+  cross-site WebSocket hijacking (CSWSH). Static asset serving itself carries no origin
+  check; `/ws` additionally enforces the `webRelay.maxSessions` cap (429 beyond).
+- **Sandbox IDE API** — no token authentication. `/api/sandbox/file` and
+  `/api/sandbox/diff` validate the requested path against `sandbox.paths` (403 on
+  violation); `/api/sandbox/files` lists the sandbox root.
+- **AG-UI** — no token authentication. Access is gated only by the CORS allowlist
+  (`webRelay.agui.allowedOrigins`) and the `maxConnections` rate limit; `GET /agui/health`
+  is unauthenticated. Do not expose the server publicly without a reverse proxy or
+  network policy in front of it.
+- **Agent Protocol** — Bearer token authentication on every route except `GET /ok`, via
+  the `Authorization: Bearer <token>` header. Credentials are configured under
+  `webRelay.agentProtocol.auth` (see [CONFIGURATION.md](./CONFIGURATION.md)):
+  - `apiKey` — legacy single key (user "default", role "admin").
+  - `apiKeys` — multi-user keys, `userId:secret[:role];...` entries (timing-safe compare).
+  - `jwtSecret` — HS256 JWT; identity from the `sub`/`user_id` claim, role from the
+    `role` claim (default "member").
+
+  Roles: `viewer` (read-only), `member` (state-changing operations), `admin`
+  (deletion). Threads are owned by their creator; ownership is enforced with 404s before
+  403s so denials never confirm thread existence. When no auth is configured, requests
+  pass through as a single unconfigured identity and the server logs a startup warning —
+  the default loopback bind is the only isolation.
+
 ## `POST /agui/stream` contract
 
 **Request body:**
