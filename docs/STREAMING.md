@@ -2,6 +2,10 @@
 
 Behavior of how streaming messages are received and coalesced into segments.
 
+For how web frontends consume these streams (including the LangGraph-protocol
+channel for `@langchain/react` `useStream`), see
+[WEB_STREAMING.md](WEB_STREAMING.md).
+
 ## Context
 
 Streaming events arrive as a sequence of segments, each of `type` `message` or
