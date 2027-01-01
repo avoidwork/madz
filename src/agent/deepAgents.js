@@ -802,7 +802,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 		model,
 		tools: orchestratorTools,
 		systemPrompt,
-		generalPurposeAgent: false,
+		generalPurposeAgent: config.agent?.generalPurposeAgent ?? false,
 		store: new InMemoryStore(),
 		backend,
 		stateSchema,
