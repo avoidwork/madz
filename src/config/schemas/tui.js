@@ -1,6 +1,16 @@
 import { z } from "zod";
 
 /**
+ * A TUI state projection: declares which agent state channel to render and how.
+ * @type {z.ZodObject}
+ */
+export const ProjectionSchema = z.object({
+	channel: z.string().min(1),
+	renderer: z.string().min(1),
+	position: z.string().default("right"),
+});
+
+/**
  * TUI configuration section.
  * @type {z.ZodObject}
  */
@@ -24,4 +34,5 @@ export const TuiSchema = z.object({
 			project: z.boolean().default(true),
 		})
 		.default({}),
+	projections: z.array(ProjectionSchema).default([]),
 });
