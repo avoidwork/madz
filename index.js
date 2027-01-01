@@ -838,6 +838,13 @@ async function runWebServer() {
 		corsExpose: "Content-Type, Authorization",
 	});
 
+	// Sandbox API routes: path-validated file read/diff for the IDE frontend.
+	const { registerSandboxRoutes } = await import("./src/web/sandboxApi.js");
+	registerSandboxRoutes(app, {
+		sandboxRoot: config.sandbox?.paths?.[0] ?? process.cwd(),
+		allowedPaths: config.sandbox?.paths ?? [process.cwd()],
+	});
+
 	if (webConfig.agui?.enabled) {
 		const { createAguiContext } = await import("./src/web/aguiRoutes.js");
 		const agui = createAguiContext({

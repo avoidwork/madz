@@ -2,10 +2,8 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
-import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
 import { sandboxBus, FILE_EVENTS } from "./sandboxEvents.js";
-import { registerSandboxRoutes } from "./sandboxApi.js";
 import { isOriginAllowed, resolveAllowedOrigins } from "./origins.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -52,20 +50,15 @@ export function parseTerminalSize(searchParams) {
  * validation on every upgrade is the primary defense against cross-site
  * WebSocket hijacking (CSWSH).
  *
- * Optional route families register on the same port when their config toggles
- * are enabled: the AG-UI routes (`config.webRelay.agui.enabled`), the Agent
- * Protocol routes (`config.webRelay.agentProtocol.enabled`), and the ACP route
- * (`config.acp.enabled` with `config.acp.transport === "http"`). The AG-UI,
- * Agent Protocol, and ACP routes need agent-engine dependencies, so their
- * registration functions are injected by the caller (index.js) rather than
- * imported here.
+ * This function owns the HTTP/WS lifecycle only. Route families are registered
+ * on the woodland app by the caller (index.js) before calling in — the AG-UI,
+ * Agent Protocol, and ACP routes need agent-engine dependencies, so this module
+ * never imports them.
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
- * @param {Object} [opts.app] - A woodland app the caller has already built and
- *   registered its route families on. This function then owns only the
- *   HTTP/WS lifecycle. When omitted, a fresh app is built with the sandbox
- *   routes registered — the terminal-only path used by `src/web/relay.js`.
+ * @param {Object} opts.app - The woodland app, with the caller's route families
+ *   already registered on it.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
@@ -75,38 +68,15 @@ export function createSshWebServer({ config, app, pty = ptyModule }) {
 	const maxSessions = web.maxSessions ?? 5;
 	let sessionCount = 0;
 
-	// Sandbox API setup
-	const sandboxRoot = config?.sandbox?.paths?.[0] ?? process.cwd();
-	const sandboxAllowedPaths = config?.sandbox?.paths ?? [process.cwd()];
-
 	// Woodland is the web server. It owns routing, the Origin allowlist, the
 	// Access-Control-* headers, CORS preflight, 404/405 for unregistered paths,
 	// and the static frontend from `web/`.
 	//
-	// Route families are registered by the CALLER (index.js), not here. When the
-	// caller passes an `app`, its registrations are already on it and this
-	// function adds nothing but the static frontend. Without an `app` — the
-	// terminal-only relay — a fresh app is built and the sandbox routes are
-	// registered on it.
-	//
-	// `corsExpose` lists the request headers a cross-origin client may send;
-	// woodland echoes it as Access-Control-Allow-Headers on preflight. Without
-	// it the Agent Protocol's Authorization header would be rejected.
-	const woodlandApp =
-		app ??
-		woodland({
-			autoIndex: true,
-			origins: allowedOrigins,
-			corsExpose: "Content-Type, Authorization",
-		});
+	// The app arrives with the caller's route families already registered; this
+	// function adds the static frontend and owns the HTTP/WS lifecycle.
+	app.files("/", WEB_DIR);
 
-	if (!app) {
-		registerSandboxRoutes(woodlandApp, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
-	}
-
-	woodlandApp.files("/", WEB_DIR);
-
-	const server = createServer(woodlandApp.route);
+	const server = createServer(app.route);
 	const wss = new WebSocketServer({ noServer: true });
 	const sandboxWss = new WebSocketServer({ noServer: true });
 

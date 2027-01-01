@@ -1,7 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { WebSocket } from "ws";
+import { woodland } from "woodland";
 import { createSshWebServer } from "../../../src/web/sshServer.js";
+import { registerSandboxRoutes } from "../../../src/web/sandboxApi.js";
 
 function makePtyMock() {
 	const shell = {
@@ -40,6 +42,14 @@ describe("web SSH server integration", () => {
 
 	before(async () => {
 		ptyMock = makePtyMock();
+		// The app is built and its routes registered by the caller, exactly as
+		// index.js and relay.js do in production.
+		const app = woodland({
+			autoIndex: true,
+			origins: ["http://localhost:3000"],
+			corsExpose: "Content-Type, Authorization",
+		});
+		registerSandboxRoutes(app, { allowedPaths: [process.cwd()] });
 		const created = createSshWebServer({
 			config: {
 				webRelay: {
@@ -48,6 +58,7 @@ describe("web SSH server integration", () => {
 					idleTimeoutMs: 60000,
 				},
 			},
+			app,
 			pty: ptyMock,
 		});
 		server = created.server;

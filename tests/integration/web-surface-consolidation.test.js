@@ -181,6 +181,11 @@ describe("web-surface-consolidation", () => {
 	it("does not mount route families when their toggles are disabled", async () => {
 		// No route families are registered on the app — the toggles are off, so
 		// index.js never builds their contexts.
+		const bareApp = woodland({
+			autoIndex: true,
+			origins: ["http://localhost:3000"],
+			corsExpose: "Content-Type, Authorization",
+		});
 		const bare = createSshWebServer({
 			config: {
 				webRelay: {
@@ -191,6 +196,7 @@ describe("web-surface-consolidation", () => {
 					agentProtocol: { enabled: false },
 				},
 			},
+			app: bareApp,
 			pty: {
 				spawn: () => ({
 					onData: () => {},

@@ -1,7 +1,23 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
+import { woodland } from "woodland";
 import { createSshWebServer, parseTerminalSize } from "../../../src/web/sshServer.js";
 import { isOriginAllowed } from "../../../src/web/origins.js";
+
+/**
+ * Build a woodland app for a test server, the way the composition root
+ * (index.js / relay.js) does: the caller owns the app and its routes;
+ * createSshWebServer owns only the HTTP/WS lifecycle.
+ * @param {string[]} allowedOrigins - The Origin allowlist.
+ * @returns {object} The woodland app.
+ */
+function makeApp(allowedOrigins = ["http://localhost:3000"]) {
+	return woodland({
+		autoIndex: true,
+		origins: allowedOrigins,
+		corsExpose: "Content-Type, Authorization",
+	});
+}
 
 function makePtyMock() {
 	const shell = {
@@ -101,6 +117,7 @@ describe("createSshWebServer", () => {
 
 	it("rejects a WebSocket upgrade on a non-/ws path", async () => {
 		const { server: srv } = createSshWebServer({
+			app: makeApp(),
 			config: { web: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -124,6 +141,7 @@ describe("createSshWebServer", () => {
 
 	it("rejects a WebSocket upgrade with a disallowed origin", async () => {
 		const { server: srv } = createSshWebServer({
+			app: makeApp(),
 			config: { web: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -147,6 +165,7 @@ describe("createSshWebServer", () => {
 
 	it("opens a local PTY session on an allowed origin and pipes bytes", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -183,6 +202,7 @@ describe("createSshWebServer", () => {
 
 	it("spawns the PTY at the querystring dimensions", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -208,6 +228,7 @@ describe("createSshWebServer", () => {
 
 	it("spawns the PTY at 80x24 when the querystring is missing", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -233,6 +254,7 @@ describe("createSshWebServer", () => {
 
 	it("spawns the PTY at 80x24 for invalid querystring values", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -258,6 +280,7 @@ describe("createSshWebServer", () => {
 
 	it("clamps out-of-range querystring values to the safe bounds", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -283,6 +306,7 @@ describe("createSshWebServer", () => {
 
 	it("calls shell.resize for a JSON resize control frame without writing to shell", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -317,6 +341,7 @@ describe("createSshWebServer", () => {
 
 	it("clamps resize control frame dimensions to safe bounds", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -348,6 +373,7 @@ describe("createSshWebServer", () => {
 
 	it("falls through to shell.write for non-resize JSON frames", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -379,6 +405,7 @@ describe("createSshWebServer", () => {
 
 	it("falls through to shell.write for malformed JSON starting with brace", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -410,6 +437,7 @@ describe("createSshWebServer", () => {
 
 	it("skips shell.resize for a no-op resize control frame", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
@@ -453,6 +481,7 @@ describe("createSshWebServer", () => {
 
 	it("tears down the session on socket close", async () => {
 		const { server: srv, wss } = createSshWebServer({
+			app: makeApp(),
 			config: { webRelay: { allowedOrigins: ["http://localhost:3000"] } },
 			pty: ptyMock,
 		});
