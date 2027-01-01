@@ -119,6 +119,12 @@ export async function createEngine(options = {}) {
 	// restore to it and drop only the aborted turn's messages.
 	let turnBaselineMessages = [];
 
+	// The AbortController of the turn currently in flight, or null when idle.
+	// Created fresh per turn in `runAgent` so an aborted signal is never reused,
+	// and cleared in the turn's `finally` so `abort()` is a clean no-op between
+	// turns. See issue #2992.
+	let currentTurnController = null;
+
 	const currentSessionConfig = () => ({
 		configurable: { thread_id: sessionState.getSessionId() },
 	});
@@ -149,57 +155,92 @@ export async function createEngine(options = {}) {
 						toolCallThreshold: loopConfig.toolCallThreshold,
 						ttlMs: loopConfig.ttlMs,
 					});
-		return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
-			try {
-				const state = await agent.getState(currentSessionConfig());
-				const incoming = input?.messages ?? [];
-				turnBaselineMessages = captureTurnBaseline(state, incoming);
-			} catch (_err) {
-				turnBaselineMessages = [];
-			}
-			RunContextSchema.parse({
-				sessionId: sessionState.getSessionId(),
-				model: providerConfig.model,
-				cwd: config.cwd || process.cwd(),
-				userId: config.userId,
-				featureFlags: config.featureFlags,
-			});
+		// Per-turn abort plumbing: the stream always runs on this turn's own
+		// controller signal, and a caller-supplied signal forwards into it, so
+		// `abort()` and caller signals share one cancellation path.
+		const controller = new AbortController();
+		currentTurnController = controller;
+		const forwardAbort = () => controller.abort();
+		if (signal) signal.addEventListener("abort", forwardAbort, { once: true });
+		let aborted = false;
+		const onTurnAbort = () => {
+			aborted = true;
+		};
+		controller.signal.addEventListener("abort", onTurnAbort, { once: true });
+		try {
+			return await withRootSpan(
+				"agent.turn",
+				{ "mz.turn.provider": providerName },
+				async () => {
+					try {
+						const state = await agent.getState(currentSessionConfig());
+						const incoming = input?.messages ?? [];
+						turnBaselineMessages = captureTurnBaseline(state, incoming);
+					} catch (_err) {
+						turnBaselineMessages = [];
+					}
+					RunContextSchema.parse({
+						sessionId: sessionState.getSessionId(),
+						model: providerConfig.model,
+						cwd: config.cwd || process.cwd(),
+						userId: config.userId,
+						featureFlags: config.featureFlags,
+					});
 
-			const stream = await agent.stream(input, {
-				configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
-				maxTokens: providerConfig.maxTokens,
-				signal,
-				recursionLimit: config.agent?.recursionLimit,
-				streamMode: ["messages", "tools", "values"],
-				subgraphs: true,
-			});
-			const {
-				content,
-				reasoning,
-				interrupted,
-				lastEventType,
-				loopDetected,
-				loopContext,
-				silentViolation,
-			} = await consumeStream(stream, streamingCallback, {
-				showToolResults: config.tui?.showToolResults,
-				loopDetector,
-				subagent: loopConfig.subagent !== false,
-				toolCalls: loopConfig.toolCallsEnabled !== false,
-				silent: config.agent?.silent === true,
-			});
-			return {
-				provider: providerName,
-				content,
-				reasoning: reasoning || undefined,
-				tokens: { input: 0, output: 0 },
-				interrupted,
-				lastEventType,
-				loopDetected,
-				loopContext,
-				silentViolation,
-			};
-		});
+					const stream = await agent.stream(input, {
+						configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
+						maxTokens: providerConfig.maxTokens,
+						signal: controller.signal,
+						recursionLimit: config.agent?.recursionLimit,
+						streamMode: ["messages", "tools", "values"],
+						subgraphs: true,
+					});
+					const {
+						content,
+						reasoning,
+						interrupted,
+						lastEventType,
+						loopDetected,
+						loopContext,
+						silentViolation,
+					} = await consumeStream(stream, streamingCallback, {
+						showToolResults: config.tui?.showToolResults,
+						loopDetector,
+						subagent: loopConfig.subagent !== false,
+						toolCalls: loopConfig.toolCallsEnabled !== false,
+						silent: config.agent?.silent === true,
+					});
+					return {
+						provider: providerName,
+						content,
+						reasoning: reasoning || undefined,
+						tokens: { input: 0, output: 0 },
+						interrupted,
+						aborted,
+						lastEventType,
+						loopDetected,
+						loopContext,
+						silentViolation,
+					};
+				},
+			);
+		} finally {
+			// Release this turn's abort state. The identity check keeps an abort
+			// racing turn completion from clearing a newer turn's controller.
+			if (currentTurnController === controller) currentTurnController = null;
+			if (signal) signal.removeEventListener("abort", forwardAbort);
+			controller.signal.removeEventListener("abort", onTurnAbort);
+			// An aborted turn leaves partial state checkpointed; restore the
+			// baseline so the thread stays consistent for the next message.
+			if (aborted) {
+				await restoreTurnBaseline(
+					agent,
+					currentSessionConfig(),
+					turnBaselineMessages,
+					(err) => logger.warn(`[engine] failed to restore turn baseline: ${err.message}`),
+				);
+			}
+		}
 	}
 
 	/**
@@ -301,6 +342,24 @@ export async function createEngine(options = {}) {
 	}
 
 	/**
+	 * Abort the in-flight turn on the current session thread. The turn's agent
+	 * stream is cancelled via its per-turn AbortSignal; once the aborted stream
+	 * settles, the turn baseline is restored so the thread stays consistent for
+	 * the next message. When no turn is in flight this is a no-op. Safe to call
+	 * repeatedly: `AbortController.abort()` is idempotent, and the current-turn
+	 * reference is cleared when the turn ends, so an abort racing completion
+	 * never disturbs a subsequent turn.
+	 * @returns {{aborted: boolean}} True when a turn was interrupted, false when
+	 *   no turn was in flight
+	 */
+	function abort() {
+		const controller = currentTurnController;
+		if (!controller) return { aborted: false };
+		controller.abort();
+		return { aborted: true };
+	}
+
+	/**
 	 * Manually compact the context (the `/compact` command).
 	 * @param {Object} [compactOptions] - Compaction options
 	 * @returns {Promise<*>} The compaction result
@@ -386,6 +445,7 @@ export async function createEngine(options = {}) {
 		contextLength,
 		dispatch,
 		resume,
+		abort,
 		switchProvider,
 		compactContext,
 		getContextMessages,

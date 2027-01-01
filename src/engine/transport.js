@@ -75,8 +75,8 @@ export function createEngineTransport({ engineConfig, engine, authenticate }) {
 					break;
 				}
 				case "abort": {
-					await engine.resetThreadState();
-					ws.send(JSON.stringify({ type: "result", result: { aborted: true } }));
+					const result = engine.abort();
+					ws.send(JSON.stringify({ type: "result", result }));
 					break;
 				}
 				case "switchProvider": {
