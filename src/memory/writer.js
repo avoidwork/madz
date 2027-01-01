@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dump } from "js-yaml";
 import { loadConfig } from "../config/loader.js";
-import { ensureDir } from "./paths.js";
+import { ensureDir, resolveInside } from "./paths.js";
 import { writeFileAtomic } from "./fsUtil.js";
+import { assertWritableMemoryPath } from "./namespaces.js";
 
 const FRONTMATTER_DELIMITER = "---";
 const MAX_SLUG_LENGTH = 60;
@@ -42,14 +43,31 @@ function sanitizeFrontmatter(frontmatter) {
  * @param {string} title - A short title for the entry (must be a string)
  * @param {Object} [frontmatter] - YAML frontmatter metadata (keys `title` and `timestamp` are reserved)
  * @param {string} [body] - The markdown body content
+ * @param {object} [options] - Runtime options
+ * @param {Array<{ path: string, readOnly: boolean }>} [options.namespaces] - Read-only namespace declarations (defaults to config)
+ * @param {string} [options.memoryDir] - Absolute memory directory (defaults to config.appPath)
  * @returns {Promise<string>} The path of the created file
  * @throws {TypeError} When title is not a string or frontmatter is not an object
  * @throws {RangeError} When a frontmatter key is invalid or reserved
+ * @throws {import("./namespaces.js").ReadOnlyNamespaceError} When the target is under a read-only namespace
  */
-export async function writeMemoryFile(subdirectory, title, frontmatter = {}, body = "") {
+export async function writeMemoryFile(
+	subdirectory,
+	title,
+	frontmatter = {},
+	body = "",
+	options = {},
+) {
 	if (typeof title !== "string") throw new TypeError("title must be a string");
 	const extra = sanitizeFrontmatter(frontmatter);
 	const config = loadConfig();
+	const namespaces = options.namespaces ?? config.memory.namespaces ?? [];
+	// appPath is pinned at runtime; fall back to cwd (the writer's effective base)
+	// when it has not been set yet.
+	const memoryDir = options.memoryDir ?? (config.appPath || config.cwd);
+	// Check the target directory before ensureDir creates it, so a refused write
+	// leaves no directory behind.
+	assertWritableMemoryPath(resolveInside(memoryDir, subdirectory), namespaces, memoryDir);
 	const directory = await ensureDir(config.appPath, subdirectory);
 	const now = new Date().toISOString();
 	const slug = title

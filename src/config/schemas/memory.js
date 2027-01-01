@@ -7,6 +7,16 @@ const MemoryGcSchema = z.object({
 });
 
 /**
+ * A memory namespace declaration: a path relative to the memory directory and
+ * whether writes into it are refused.
+ * @type {z.ZodObject}
+ */
+const MemoryNamespaceSchema = z.object({
+	path: z.string().min(1),
+	readOnly: z.boolean(),
+});
+
+/**
  * Memory storage configuration section.
  * @type {z.ZodObject}
  */
@@ -22,4 +32,5 @@ export const MemorySchema = z.object({
 	maxEntries: z.number().int().positive().default(100),
 	maxTodos: z.number().int().positive().default(100),
 	gc: MemoryGcSchema.default({ enabled: true, idleTimeoutMs: 300000, maxGcPerHour: 4 }),
+	namespaces: z.array(MemoryNamespaceSchema).default([]),
 });
