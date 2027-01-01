@@ -7,7 +7,7 @@ Provides a browser-based SSH terminal relay served from the madz container, lett
 ## Requirements
 
 ### Requirement: Web server serves terminal frontend
-The system SHALL serve a static terminal frontend at the web server root, and SHALL expose a WebSocket endpoint for the terminal relay.
+The system SHALL serve a static terminal frontend at the web server root, expose a WebSocket endpoint for the terminal relay, AND serve the sandbox IDE frontend and its associated API routes and WebSocket endpoint.
 
 #### Scenario: Terminal frontend served
 - **WHEN** a client requests the web server root
@@ -16,6 +16,18 @@ The system SHALL serve a static terminal frontend at the web server root, and SH
 #### Scenario: WebSocket endpoint available
 - **WHEN** a client opens a WebSocket connection to the relay endpoint
 - **THEN** the server accepts the upgrade and establishes the relay session
+
+#### Scenario: Sandbox IDE frontend served
+- **WHEN** a client requests the sandbox IDE page
+- **THEN** the server responds with the sandbox IDE HTML and associated static assets
+
+#### Scenario: Sandbox API routes available
+- **WHEN** a client requests a sandbox API endpoint
+- **THEN** the server routes the request to the sandbox API handler
+
+#### Scenario: Sandbox WebSocket endpoint available
+- **WHEN** a client opens a WebSocket connection to the sandbox events endpoint
+- **THEN** the server accepts the upgrade and begins streaming file events
 
 ### Requirement: Local PTY relay
 The system SHALL spawn the container shell as a local PTY and pipe bytes bidirectionally between the browser terminal and the shell.
