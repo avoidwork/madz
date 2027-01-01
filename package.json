@@ -118,6 +118,7 @@
     "js-yaml": "^5.5.1",
     "jsdom": "^31.3.0",
     "jsonpath-plus": "^11.2.2",
+    "langchain": "^1.6.4",
     "marked": "^18.4.0",
     "mermaid": "^13.0.0",
     "mongodb": "^8.0.0",

@@ -34,6 +34,7 @@ import { createContextBackend } from "./contextBackend.js";
 import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
+import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
 import { createTurnTransformer } from "../stream/transformers/index.js";
@@ -643,6 +644,32 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		keep: { type: "messages", value: keepMessages },
 	});
 
+	// Call-limit middleware: enforces per-run and per-thread ceilings on model
+	// invocations and tool calls. Thread-level limits require a checkpointer for
+	// state persistence across runs; without one, only run-level limits apply.
+	const callLimits = config.callLimits || {};
+	const hasCheckpointer = !!checkpointer;
+
+	const modelLimitOpts = {};
+	if (typeof callLimits.modelRunLimit === "number") {
+		modelLimitOpts.runLimit = callLimits.modelRunLimit;
+	}
+	if (hasCheckpointer && typeof callLimits.modelThreadLimit === "number") {
+		modelLimitOpts.threadLimit = callLimits.modelThreadLimit;
+	}
+	const modelCallLimit =
+		Object.keys(modelLimitOpts).length > 0 ? modelCallLimitMiddleware(modelLimitOpts) : null;
+
+	const toolLimitOpts = {};
+	if (typeof callLimits.toolRunLimit === "number") {
+		toolLimitOpts.runLimit = callLimits.toolRunLimit;
+	}
+	if (hasCheckpointer && typeof callLimits.toolThreadLimit === "number") {
+		toolLimitOpts.threadLimit = callLimits.toolThreadLimit;
+	}
+	const toolCallLimit =
+		Object.keys(toolLimitOpts).length > 0 ? toolCallLimitMiddleware(toolLimitOpts) : null;
+
 	// deepagents 1.17.0 stores `messages` as per-step deltas (full copy every 50
 	// updates) by default. That delta channel replays an aborted run's partial
 	// assistant message into the next turn on the same thread, so a message sent
@@ -676,6 +703,8 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 					]
 				: []),
 			summarizationMiddleware,
+			...(modelCallLimit ? [modelCallLimit] : []),
+			...(toolCallLimit ? [toolCallLimit] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
 			// Innermost: measures the request exactly as sent, against the raw response.

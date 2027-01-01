@@ -182,13 +182,8 @@ describe("countEphemeralMemoryFiles", () => {
 	});
 
 	it("ignores non-.md files", async () => {
-		writeFakeEphemeral(
-			"test.md",
-			"content",
-			true,
-			"2027-01-01T00:00:00.000Z",
-			"2026-06-01T00:00:00.000Z",
-		);
+		const futureExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+		writeFakeEphemeral("test.md", "content", true, futureExpiry, "2026-06-01T00:00:00.000Z");
 		writeFileSync(join(process.cwd(), TEST_DIR, "ignore.txt"), "not a memory");
 		const count = await countEphemeralMemoryFiles(TEST_DIR);
 		assert.strictEqual(count, 1);
@@ -257,14 +252,9 @@ describe("samplingImpl", () => {
 
 	it("rejects when at capacity", async () => {
 		const max = 3;
+		const futureExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 		for (let i = 0; i < max; i++) {
-			writeFakeEphemeral(
-				`e_${i}.md`,
-				"content",
-				true,
-				"2027-01-01T00:00:00.000Z",
-				"2026-06-01T00:00:00.000Z",
-			);
+			writeFakeEphemeral(`e_${i}.md`, "content", true, futureExpiry, "2026-06-01T00:00:00.000Z");
 		}
 		const result = await samplingImpl(
 			{ content: "test" },
