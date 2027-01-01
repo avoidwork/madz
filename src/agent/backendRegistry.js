@@ -174,10 +174,10 @@ async function loadBackendEntry(name, entry, allowedDirs) {
 	try {
 		mod = await import(pathToFileURL(resolvedPath).href);
 	} catch (err) {
-		throw new BackendRegistryError(
-			`Backend "${name}" module failed to import: ${err.message}`,
-			{ backend: name, path: resolvedPath },
-		);
+		throw new BackendRegistryError(`Backend "${name}" module failed to import: ${err.message}`, {
+			backend: name,
+			path: resolvedPath,
+		});
 	}
 
 	let backend;

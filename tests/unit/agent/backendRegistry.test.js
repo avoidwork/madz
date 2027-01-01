@@ -188,15 +188,10 @@ describe("validateBackendProtocol", () => {
 	});
 
 	it("should expose the required method list", () => {
-		assert.deepStrictEqual([...REQUIRED_BACKEND_METHODS], [
-			"ls",
-			"read",
-			"readRaw",
-			"write",
-			"edit",
-			"grep",
-			"glob",
-		]);
+		assert.deepStrictEqual(
+			[...REQUIRED_BACKEND_METHODS],
+			["ls", "read", "readRaw", "write", "edit", "grep", "glob"],
+		);
 	});
 });
 
@@ -305,10 +300,7 @@ describe("loadCustomBackends", () => {
 			backends: { good: { module: "backends/good.js", route: "/conc/" } },
 			cwd: tmpDir,
 		};
-		const [a, b] = await Promise.all([
-			loadCustomBackends(config),
-			loadCustomBackends(config),
-		]);
+		const [a, b] = await Promise.all([loadCustomBackends(config), loadCustomBackends(config)]);
 		assert.strictEqual(a, b);
 		assert.deepStrictEqual(Object.keys(a), ["/conc/"]);
 	});
