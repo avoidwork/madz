@@ -13,8 +13,10 @@ import { SessionsPanel } from "./sessionsPanel.js";
 import { ProjectsPanel } from "./projectsPanel.js";
 import { SubagentsPanel } from "./subagentsPanel.js";
 import { StateProjectionPanel } from "./stateProjectionPanel.js";
+import { TodoPanel } from "./todoPanel.js";
 import { SystemPanel } from "./systemPanel.js";
 import { createSubagentStore, updateSubagentStore } from "./subagentStore.js";
+import { createTodoStore, updateTodoStore } from "./todoStore.js";
 import { setProjectCwd } from "../workspace/project.js";
 import { logger } from "../shared/logger.js";
 import { getActiveProviderConfig } from "../provider/index.js";
@@ -120,6 +122,11 @@ function App({
 	// ConversationArea's streaming handler reports each subagent event here via
 	// onSubagentUpdate, which updates this state and re-renders the panel.
 	const [subagentStore, setSubagentStore] = useState({});
+	// Todo store — accumulated todo tool state for the TODO panel. Lifted to
+	// App so the panel re-renders live as the agent calls the todo tool. The
+	// ConversationArea's streaming handler reports each `todo` tool event here
+	// via onTodoUpdate.
+	const [todoStore, setTodoStore] = useState(createTodoStore);
 	const [isStreaming, setIsStreaming] = useState(false);
 	const lastInterruptTimeRef = useRef(0);
 	const { exit } = useApp();
@@ -187,6 +194,14 @@ function App({
 	// panel so it updates live.
 	const onSubagentUpdate = useCallback((event) => {
 		setSubagentStore((prev) => updateSubagentStore(prev, event));
+	}, []);
+
+	// Fold a todo tool event into the App-level todo store. Called by the
+	// ConversationArea's streaming handler for each `todo` tool event. Updating
+	// this state re-renders App, which passes the fresh store to the TODO panel
+	// so it updates live.
+	const onTodoUpdate = useCallback((event) => {
+		setTodoStore((prev) => updateTodoStore(prev, event));
 	}, []);
 
 	/**
@@ -472,6 +487,8 @@ function App({
 		// new session. The prior thread's subagent activity is no longer
 		// relevant once a new session begins.
 		setSubagentStore(createSubagentStore());
+		// Clear the todo store so the TODO panel starts empty for the new session.
+		setTodoStore(createTodoStore());
 	}, [config]);
 
 	/**
@@ -596,6 +613,12 @@ function App({
 		if (key.ctrl && input === "t") {
 			setToolCallCollapsed((prev) => !prev);
 			scrollActiveViewToBottom();
+			return;
+		}
+		// Ctrl+O toggles the TODO progress panel. From the conversation view it
+		// opens the panel; from the TODO panel it returns to conversation.
+		if (key.ctrl && input === "o") {
+			setCurrentView((prev) => (prev === PANELS.TODO ? PANELS.CONVERSATION : PANELS.TODO));
 			return;
 		}
 
@@ -812,6 +835,12 @@ function App({
 			onViewChange: handleViewChange,
 			activeView: currentView,
 		});
+	} else if (currentView === PANELS.TODO) {
+		panelComponent = React.createElement(TodoPanel, {
+			todoStore,
+			onViewChange: handleViewChange,
+			activeView: currentView,
+		});
 	}
 
 	return React.createElement(
@@ -866,6 +895,7 @@ function App({
 								onStreamingChange,
 								onInterruptInput,
 								onSubagentUpdate,
+								onTodoUpdate,
 								onQuit: handleQuit,
 								onNewSession: handleNewSession,
 								onViewChange: handleViewChange,

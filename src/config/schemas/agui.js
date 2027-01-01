@@ -17,4 +17,7 @@ export const AguiSchema = z.object({
 	allowedOrigins: z.array(z.string()).default(["http://localhost:3000"]),
 	/** Maximum concurrent SSE connections. Default: 10. */
 	maxConnections: z.number().int().min(1).max(100).default(10),
+	/** Whether the LangGraph-protocol stream channel (`POST /agui/stream`) is
+	 * enabled. Default: true. */
+	streamEnabled: z.boolean().default(true),
 });

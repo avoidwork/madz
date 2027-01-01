@@ -6,7 +6,7 @@ describe("getPanelOrder", () => {
 	it("returns the panel order array", () => {
 		const order = getPanelOrder();
 		assert.ok(Array.isArray(order));
-		assert.strictEqual(order.length, 9);
+		assert.strictEqual(order.length, 10);
 		assert.strictEqual(order[0], PANELS.CONVERSATION);
 		assert.strictEqual(order[order.length - 1], PANELS.SYSTEM);
 	});
@@ -21,7 +21,8 @@ describe("nextPanel", () => {
 		assert.strictEqual(nextPanel(PANELS.SESSIONS), PANELS.PROJECTS);
 		assert.strictEqual(nextPanel(PANELS.PROJECTS), PANELS.SUBAGENTS);
 		assert.strictEqual(nextPanel(PANELS.SUBAGENTS), PANELS.PROJECTIONS);
-		assert.strictEqual(nextPanel(PANELS.PROJECTIONS), PANELS.SYSTEM);
+		assert.strictEqual(nextPanel(PANELS.PROJECTIONS), PANELS.TODO);
+		assert.strictEqual(nextPanel(PANELS.TODO), PANELS.SYSTEM);
 	});
 
 	it("wraps around from last to first", () => {
@@ -36,7 +37,8 @@ describe("nextPanel", () => {
 
 describe("prevPanel", () => {
 	it("cycles to the previous panel", () => {
-		assert.strictEqual(prevPanel(PANELS.SYSTEM), PANELS.PROJECTIONS);
+		assert.strictEqual(prevPanel(PANELS.SYSTEM), PANELS.TODO);
+		assert.strictEqual(prevPanel(PANELS.TODO), PANELS.PROJECTIONS);
 		assert.strictEqual(prevPanel(PANELS.PROJECTIONS), PANELS.SUBAGENTS);
 		assert.strictEqual(prevPanel(PANELS.SUBAGENTS), PANELS.PROJECTS);
 		assert.strictEqual(prevPanel(PANELS.PROJECTS), PANELS.SESSIONS);
@@ -52,6 +54,6 @@ describe("prevPanel", () => {
 
 	it("handles unknown panel by wrapping to last", () => {
 		const result = prevPanel("unknown");
-		assert.strictEqual(result, PANELS.PROJECTIONS);
+		assert.strictEqual(result, PANELS.TODO);
 	});
 });
