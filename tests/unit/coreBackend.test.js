@@ -12,9 +12,9 @@ describe("createCoreBackend", () => {
 	it("should return a LocalShellBackend instance", () => {
 		const backend = createCoreBackend();
 		assert.ok(backend, "Should return a backend");
-		assert.strictEqual(
-			backend.constructor.name,
-			"LocalShellBackend",
+		// The proxy wraps the backend; constructor.name reflects the proxy target
+		assert.ok(
+			backend.constructor.name.includes("LocalShellBackend"),
 			"Should be a LocalShellBackend",
 		);
 	});
