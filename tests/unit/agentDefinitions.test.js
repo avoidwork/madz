@@ -515,4 +515,37 @@ describe("Agent Definitions", () => {
 			}
 		});
 	});
+
+	describe("Optional interruptOn passthrough (#2873)", () => {
+		it("should omit the interruptOn key for agents without a declared policy", () => {
+			for (const agent of ALL_AGENTS) {
+				strictEqual(
+					"interruptOn" in agent,
+					false,
+					`${agent.name} should not carry an interruptOn key without a declared policy`,
+				);
+			}
+		});
+
+		it("should carry a declared interruptOn policy through to the definition", async () => {
+			// Force a fresh module load with a synthetic AGENT_CONFIGS entry so
+			// createAgentDefinition runs with a declared interruptOn policy.
+			const mod = await import(`../../src/agent/agentDefinitions.js?x=${Date.now()}`);
+			const original = mod.AGENT_CONFIGS;
+			mod.AGENT_CONFIGS.push({
+				name: "interrupt-test-agent",
+				promptFile: "CODING.md",
+				description: "Test agent with a declared interrupt policy.",
+				interruptOn: { write_file: true },
+			});
+			try {
+				const agents = await mod.getAllAgents();
+				const agent = agents.find((a) => a.name === "interrupt-test-agent");
+				ok(agent, "Should include the synthetic test agent");
+				deepStrictEqual(agent.interruptOn, { write_file: true });
+			} finally {
+				mod.AGENT_CONFIGS.length = original.length;
+			}
+		});
+	});
 });
