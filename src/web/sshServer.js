@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
 import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
+import { sandboxBus, FILE_EVENTS } from "./sandboxEvents.js";
+import { createSandboxApi } from "./sandboxApi.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // The static frontend lives at the project root under `web/`.
@@ -71,23 +73,51 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 	const maxSessions = web.maxSessions ?? 5;
 	let sessionCount = 0;
 
+	// Sandbox API setup
+	const sandboxRoot = config?.sandbox?.paths?.[0] ?? process.cwd();
+	const sandboxAllowedPaths = config?.sandbox?.paths ?? [process.cwd()];
+	const handleSandboxRequest = createSandboxApi({
+		sandboxRoot,
+		allowedPaths: sandboxAllowedPaths,
+	});
+
 	// Woodland serves the static frontend from `web/`. It is the web server.
 	const app = woodland({ autoIndex: true });
 	app.files("/", WEB_DIR);
 
-	const server = createServer(app.route);
+	// Wrap the request handler to intercept sandbox API routes before woodland
+	const requestHandler = (req, res) => {
+		if (handleSandboxRequest(req, res)) return;
+		app.route(req, res);
+	};
+
+	const server = createServer(requestHandler);
 	const wss = new WebSocketServer({ noServer: true });
+	const sandboxWss = new WebSocketServer({ noServer: true });
 
 	server.on("upgrade", (req, socket, head) => {
-		// Only the /ws route is upgradeable. Any other path (/, /vendor/*, etc.)
-		// is a plain HTTP request and must not be hijacked into a WebSocket.
 		const pathname = req.url?.split("?")[0] ?? "";
+		const origin = req.headers.origin;
+
+		// Sandbox WebSocket endpoint
+		if (pathname === "/ws/sandbox") {
+			if (!isOriginAllowed(origin, allowedOrigins)) {
+				socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+				socket.destroy();
+				return;
+			}
+			sandboxWss.handleUpgrade(req, socket, head, (ws) => {
+				sandboxWss.emit("connection", ws, req);
+			});
+			return;
+		}
+
+		// Terminal WebSocket endpoint
 		if (pathname !== "/ws") {
 			socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
 			socket.destroy();
 			return;
 		}
-		const origin = req.headers.origin;
 		if (!isOriginAllowed(origin, allowedOrigins)) {
 			socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
 			socket.destroy();
@@ -102,6 +132,29 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 			wss.emit("connection", ws, req);
 		});
 	});
+
+	// Sandbox WebSocket: broadcast file events to all connected clients
+	const sandboxClients = new Set();
+	sandboxWss.on("connection", (ws) => {
+		sandboxClients.add(ws);
+		ws.on("close", () => sandboxClients.delete(ws));
+		ws.on("error", () => sandboxClients.delete(ws));
+	});
+
+	// Subscribe to file events and broadcast to sandbox WebSocket clients
+	const broadcastEvent = (event) => {
+		const payload = JSON.stringify(event);
+		for (const client of sandboxClients) {
+			if (client.readyState === 1) {
+				client.send(payload);
+			}
+		}
+	};
+
+	const eventTypes = Object.values(FILE_EVENTS);
+	for (const eventType of eventTypes) {
+		sandboxBus.on(eventType, broadcastEvent);
+	}
 
 	wss.on("connection", (ws, req) => {
 		sessionCount += 1;
@@ -185,10 +238,21 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 	 */
 	const close = () =>
 		new Promise((resolve) => {
-			wss.close(() => {
-				server.close(() => resolve());
+			// Unsubscribe from file events
+			for (const eventType of eventTypes) {
+				sandboxBus.off(eventType, broadcastEvent);
+			}
+			// Close all sandbox WebSocket clients
+			for (const client of sandboxClients) {
+				client.close();
+			}
+			sandboxClients.clear();
+			sandboxWss.close(() => {
+				wss.close(() => {
+					server.close(() => resolve());
+				});
 			});
 		});
 
-	return { server, wss, close };
+	return { server, wss, sandboxWss, close };
 }

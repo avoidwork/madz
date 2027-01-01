@@ -22,6 +22,7 @@ import { promisify } from "node:util";
 import { validatePath, checkFileLimit, resolveBaseDir, resolveFilePath } from "../common.js";
 import { loadConfig } from "../../config/loader.js";
 import { fuzzyMatch, levenshteinDistance, lineNumberAt, suggestSimilarLines } from "./match.js";
+import { emitFileEvent, FILE_EVENTS } from "../../web/sandboxEvents.js";
 
 export { fuzzyMatch, levenshteinDistance };
 export { resolveBaseDir, resolveFilePath };
@@ -262,6 +263,8 @@ export const readImpl = guarded(async (input, options) => {
 	);
 	if (!text.ok) return text;
 
+	emitFileEvent(FILE_EVENTS.READ, t.path);
+
 	const lines = text.content.split("\n");
 	if (!paginated) {
 		return { ok: true, content: text.content, lines: lines.map((line, i) => `${i + 1}|${line}`) };
@@ -304,6 +307,7 @@ export const writeImpl = guarded(async (input, options) => {
 	if (info?.isDirectory()) return { ok: false, error: `${t.path} is a directory` };
 
 	await writeAtomic(t.realPath, input.content);
+	emitFileEvent(info ? FILE_EVENTS.WRITE : FILE_EVENTS.CREATE, t.path);
 	return { ok: true, path: t.path, bytesWritten: byteSize };
 });
 
@@ -328,6 +332,7 @@ export const appendImpl = guarded(async (input, options) => {
 	}
 	await mkdir(dirname(t.realPath), { recursive: true });
 	await appendFile(t.realPath, input.content, "utf-8");
+	emitFileEvent(FILE_EVENTS.WRITE, t.path);
 	return { ok: true, path: t.path, bytesWritten: byteSize };
 });
 
@@ -496,9 +501,11 @@ export const deleteImpl = guarded(async (input, options) => {
 			return { ok: false, error: `Refusing to delete protected directory ${t.path}` };
 		}
 		await rm(t.realPath, { recursive: true });
+		emitFileEvent(FILE_EVENTS.DELETE, t.path);
 		return { ok: true, path: t.path };
 	}
 	await unlink(t.realPath);
+	emitFileEvent(FILE_EVENTS.DELETE, t.path);
 	return { ok: true, path: t.path };
 });
 

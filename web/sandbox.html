@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>madz sandbox IDE</title>
+	<link rel="stylesheet" href="/sandbox.css" />
+	<style>
+		html, body { margin: 0; height: 100%; background: #1e1e1e; color: #d4d4d4; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', monospace; overflow: hidden; }
+	</style>
+</head>
+<body>
+	<div id="app" class="ide-container">
+		<div id="panel-left" class="panel panel-left">
+			<div class="panel-header">Explorer</div>
+			<div id="file-tree" class="file-tree"></div>
+		</div>
+		<div id="divider-left" class="divider"></div>
+		<div id="panel-center" class="panel panel-center">
+			<div class="panel-header">
+				<span id="current-file">No file selected</span>
+				<button id="diff-toggle" class="btn-small" title="Toggle diff view">Diff</button>
+			</div>
+			<div id="code-viewer" class="code-viewer">
+				<div class="placeholder">Select a file from the explorer</div>
+			</div>
+		</div>
+		<div id="divider-right" class="divider"></div>
+		<div id="panel-right" class="panel panel-right">
+			<div class="panel-header">Chat</div>
+			<div id="chat-panel" class="chat-panel">
+				<div class="placeholder">Chat panel</div>
+			</div>
+		</div>
+	</div>
+	<script type="module" src="/sandbox.js"></script>
+</body>
+</html>
