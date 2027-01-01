@@ -14,7 +14,7 @@ export { TelemetrySchema, TelemetryExporterSchema } from "./telemetry.js";
 export { SchedulesSchema, ScheduleEntrySchema } from "./schedules.js";
 export { TuiSchema } from "./tui.js";
 export { WebRelaySchema } from "./webRelay.js";
-export { AgentSchema } from "./agent.js";
+export { AgentSchema, AgentMemorySchema } from "./agent.js";
 export { PersistenceSchema } from "./persistence.js";
 export { SubAgentsTemperatureSchema } from "./subAgentsTemperature.js";
 export { SubAgentsReasoningSchema } from "./subAgentsReasoning.js";
@@ -33,4 +33,11 @@ export { PoppyConfigSchema } from "./poppy.js";
 export { NotifySchema, NotifyChannelSchema } from "./notify.js";
 export { ResilienceSchema, ModelRetrySchema, ToolRetrySchema } from "./resilience.js";
 export { CallLimitsSchema } from "./callLimits.js";
+export {
+	ResponseFormatSchema,
+	ResponseFormatFieldSchema,
+	buildResponseFormatZodSchema,
+} from "./responseFormat.js";
+export { SubAgentsResponseFormatSchema } from "./subAgentsResponseFormat.js";
 export { InterruptSchema, ToolInterruptSchema } from "./interrupt.js";
+export { RunContextSchema } from "./runContext.js";

@@ -2,25 +2,6 @@ import { z } from "zod";
 import { ResilienceSchema } from "./resilience.js";
 
 /**
- * Namespace strategy for the StoreBackend. Determines how keys are scoped:
- * - "thread" — per-thread, visible only when that thread resumes
- * - "assistant" — per-assistant, shared across the assistant's threads
- * - "static" — one global namespace, shared by everything
- * @type {z.ZodEnum<["thread", "assistant", "static"]>}
- */
-export const StoreNamespaceSchema = z.enum(["thread", "assistant", "static"]);
-
-/**
- * Configuration for the cross-session persistent memory store backend.
- * @type {z.ZodObject}
- */
-export const StoreBackendConfigSchema = z.object({
-	enabled: z.boolean().default(false),
-	namespace: StoreNamespaceSchema.default("thread"),
-	storePath: z.string().default("memory/store/store.json"),
-});
-
-/**
  * Configuration for the structured-decision tool.
  * @type {z.ZodObject}
  */
@@ -28,6 +9,19 @@ export const DecisionSchema = z.object({
 	baseUrl: z.string().default(""),
 	model: z.string().default("tev1:4b"),
 });
+
+/**
+ * Cross-session memory configuration: selects and scopes the durable store
+ * backend. Disabled by default — when off, no store backend is attached.
+ * @type {z.ZodObject}
+ */
+export const AgentMemorySchema = z
+	.object({
+		enabled: z.boolean().default(false),
+		namespace: z.enum(["thread", "assistant", "static"]).default("thread"),
+		storePath: z.string().default("memory/store/store.json"),
+	})
+	.prefault({});
 
 /**
  * Agent runtime configuration section.
@@ -43,6 +37,6 @@ export const AgentSchema = z.object({
 	autoContinueLimit: z.number().int().positive().default(1000),
 	resilience: ResilienceSchema.default({}),
 	subagentForkMode: z.boolean().default(false),
-	memory: StoreBackendConfigSchema.default({}),
+	memory: AgentMemorySchema,
 	generalPurposeAgent: z.boolean().default(false),
 });
