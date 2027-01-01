@@ -1,4 +1,4 @@
-import { describe, it, beforeEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
 	getProjection,
@@ -141,9 +141,7 @@ describe("reportsRenderer", () => {
 	});
 
 	it("renders report entries", () => {
-		const reports = [
-			{ title: "Daily Report", status: "done", timestamp: "2024-01-01" },
-		];
+		const reports = [{ title: "Daily Report", status: "done", timestamp: "2024-01-01" }];
 		const lines = reportsRenderer(reports);
 		assert.equal(lines.length, 1);
 		assert.ok(lines[0].includes("Daily Report"));
@@ -220,9 +218,7 @@ describe("registry", () => {
 
 describe("mergeConfigProjections", () => {
 	it("registers config-driven projections with default renderer", () => {
-		const count = mergeConfigProjections([
-			{ key: "config_test_1", label: "Config Test 1" },
-		]);
+		const count = mergeConfigProjections([{ key: "config_test_1", label: "Config Test 1" }]);
 		assert.equal(count, 1);
 		const entry = getProjection("config_test_1");
 		assert.ok(entry);
@@ -231,10 +227,7 @@ describe("mergeConfigProjections", () => {
 	});
 
 	it("skips entries with missing key", () => {
-		const count = mergeConfigProjections([
-			{ label: "No key" },
-			{ key: "", label: "Empty key" },
-		]);
+		const count = mergeConfigProjections([{ label: "No key" }, { key: "", label: "Empty key" }]);
 		assert.equal(count, 0);
 	});
 

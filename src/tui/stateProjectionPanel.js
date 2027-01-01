@@ -107,7 +107,7 @@ export function StateProjectionPanel({ stateValues = {}, activeView, onViewChang
 				borderStyle="round"
 				borderColor="cyan"
 				width={wide ? "30%" : "100%"}
-				height={wide ? "100%" : (selectedKey ? "30%" : "100%")}
+				height={wide ? "100%" : selectedKey ? "30%" : "100%"}
 				paddingX={1}
 			>
 				<Text bold color="cyan">

@@ -33,9 +33,7 @@ export function safeStringify(value, maxLen = 10240) {
 			const items = obj.map(serialize).join(", ");
 			return `[${items}]`;
 		}
-		const entries = Object.entries(obj).map(
-			([k, v]) => `${JSON.stringify(k)}:${serialize(v)}`,
-		);
+		const entries = Object.entries(obj).map(([k, v]) => `${JSON.stringify(k)}:${serialize(v)}`);
 		return `{${entries.join(",")}}`;
 	}
 
