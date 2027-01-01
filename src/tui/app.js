@@ -12,6 +12,7 @@ import { SettingsPanel } from "./settingsPanel.js";
 import { SessionsPanel } from "./sessionsPanel.js";
 import { ProjectsPanel } from "./projectsPanel.js";
 import { SubagentsPanel } from "./subagentsPanel.js";
+import { StateProjectionPanel } from "./stateProjectionPanel.js";
 import { TodoPanel } from "./todoPanel.js";
 import { SystemPanel } from "./systemPanel.js";
 import { createSubagentStore, updateSubagentStore } from "./subagentStore.js";
@@ -820,6 +821,12 @@ function App({
 			subagentStore,
 			reasoningCollapsed,
 			toolCallCollapsed,
+			onViewChange: handleViewChange,
+			activeView: currentView,
+		});
+	} else if (currentView === PANELS.PROJECTIONS) {
+		panelComponent = React.createElement(StateProjectionPanel, {
+			stateValues: sessionState?.values || {},
 			onViewChange: handleViewChange,
 			activeView: currentView,
 		});
