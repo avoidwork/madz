@@ -22,6 +22,14 @@ agent:
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
   subagentForkMode: false # true = code-review/debug/research inherit parent history (breaks prompt caching)
+  resilience:             # transient error resilience (opt-in; model fallback is the top-level fallbackModels section)
+    modelRetry:
+      maxRetries: 0       # 0 = disabled; set > 0 to retry transient model errors (429, 5xx, timeouts, connection resets)
+      backoffFactor: 2    # exponential backoff multiplier (>= 1)
+      initialDelayMs: 1000 # delay before the first retry
+    toolRetry:
+      maxRetries: 0       # 0 = disabled; set > 0 to retry tool calls
+      tools: []           # tool names to retry (empty = no tool retry)
 api:
   downloadsDir: downloads/
   maxBodySize: 10485760
