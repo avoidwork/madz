@@ -1,9 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import {
-	createTaskDispatcher,
-	TaskDispatchError,
-} from "../../../src/agent/taskDispatch.js";
+import { createTaskDispatcher } from "../../../src/agent/taskDispatch.js";
 
 function makeRegistry(entries) {
 	return new Map(entries.map(([name, def]) => [name, def]));
@@ -11,9 +8,7 @@ function makeRegistry(entries) {
 
 describe("createTaskDispatcher", () => {
 	it("dispatches to a valid target", async () => {
-		const reg = makeRegistry([
-			["target", { name: "target", tools: ["read"] }],
-		]);
+		const reg = makeRegistry([["target", { name: "target", tools: ["read"] }]]);
 		const task = createTaskDispatcher({
 			registry: reg,
 			callerName: "caller",
@@ -38,9 +33,7 @@ describe("createTaskDispatcher", () => {
 	});
 
 	it("rejects self-delegation", async () => {
-		const reg = makeRegistry([
-			["self", { name: "self", tools: [] }],
-		]);
+		const reg = makeRegistry([["self", { name: "self", tools: [] }]]);
 		const task = createTaskDispatcher({
 			registry: reg,
 			callerName: "self",
@@ -52,9 +45,7 @@ describe("createTaskDispatcher", () => {
 	});
 
 	it("rejects when depth exceeded", async () => {
-		const reg = makeRegistry([
-			["target", { name: "target", tools: [] }],
-		]);
+		const reg = makeRegistry([["target", { name: "target", tools: [] }]]);
 		const task = createTaskDispatcher({
 			registry: reg,
 			maxDepth: 2,
@@ -68,9 +59,7 @@ describe("createTaskDispatcher", () => {
 	});
 
 	it("allows dispatch at depth below maximum", async () => {
-		const reg = makeRegistry([
-			["target", { name: "target", tools: [] }],
-		]);
+		const reg = makeRegistry([["target", { name: "target", tools: [] }]]);
 		const task = createTaskDispatcher({
 			registry: reg,
 			maxDepth: 3,
@@ -83,9 +72,7 @@ describe("createTaskDispatcher", () => {
 	});
 
 	it("rejects privilege escalation", async () => {
-		const reg = makeRegistry([
-			["privileged", { name: "privileged", tools: ["admin", "write"] }],
-		]);
+		const reg = makeRegistry([["privileged", { name: "privileged", tools: ["admin", "write"] }]]);
 		const task = createTaskDispatcher({
 			registry: reg,
 			callerName: "low",
@@ -98,9 +85,7 @@ describe("createTaskDispatcher", () => {
 	});
 
 	it("allows dispatch when caller has all target permissions", async () => {
-		const reg = makeRegistry([
-			["target", { name: "target", tools: ["read"] }],
-		]);
+		const reg = makeRegistry([["target", { name: "target", tools: ["read"] }]]);
 		const task = createTaskDispatcher({
 			registry: reg,
 			callerName: "caller",

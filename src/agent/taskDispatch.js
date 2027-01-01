@@ -33,13 +33,7 @@ export class TaskDispatchError extends Error {
  * @returns {function(string, string): Promise<object>} The task() function
  */
 export function createTaskDispatcher(opts) {
-	const {
-		registry,
-		maxDepth = 3,
-		callerName,
-		callerPermissions = [],
-		currentDepth = 0,
-	} = opts;
+	const { registry, maxDepth = 3, callerName, callerPermissions = [], currentDepth = 0 } = opts;
 
 	/**
 	 * Dispatch a task to a named subagent.
@@ -59,24 +53,18 @@ export function createTaskDispatcher(opts) {
 
 		// Self-delegation check.
 		if (name === callerName) {
-			throw new TaskDispatchError(
-				`Subagent "${callerName}" cannot delegate to itself`,
-			);
+			throw new TaskDispatchError(`Subagent "${callerName}" cannot delegate to itself`);
 		}
 
 		// Depth check.
 		if (currentDepth >= maxDepth) {
-			throw new TaskDispatchError(
-				`Maximum delegation depth (${maxDepth}) exceeded`,
-			);
+			throw new TaskDispatchError(`Maximum delegation depth (${maxDepth}) exceeded`);
 		}
 
 		// Target existence check.
 		const target = registry.get(name);
 		if (!target) {
-			throw new TaskDispatchError(
-				`Subagent "${name}" is not registered`,
-			);
+			throw new TaskDispatchError(`Subagent "${name}" is not registered`);
 		}
 
 		// Privilege check: caller's permissions must be a superset of target's.
