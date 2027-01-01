@@ -3,9 +3,14 @@ import { z } from "zod";
 /**
  * The frontend interface contract: the Zod-validated commands a frontend may
  * send to the engine, and the canonical stream event schema the engine emits.
- * This is the stable boundary every frontend (TUI, web UI, desktop app)
- * consumes, usable in-process and over a network transport without
- * modification.
+ *
+ * Scope (issue #2993): this contract governs the REMOTE transport boundary —
+ * frontends connecting over the network transport (src/engine/transport.js),
+ * such as a web UI or desktop app, consume these schemas with fail-closed
+ * validation. In-process frontends (the Ink TUI, CLI modes) instead consume
+ * the engine capability object returned by createEngine() in ./index.js,
+ * which is the stable in-process API; they are not required to serialize
+ * their calls through these schemas.
  *
  * Commands validate fail-closed: anything that does not match a schema is
  * rejected before reaching the engine.

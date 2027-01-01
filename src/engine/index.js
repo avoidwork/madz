@@ -376,6 +376,13 @@ export async function createEngine(options = {}) {
 
 	registerShutdownHandler(shutdown);
 
+	// The stable in-process frontend API (issue #2993). In-process frontends
+	// (the Ink TUI, CLI modes) consume this capability object directly: the
+	// turn-lifecycle methods below plus the introspection bindings (config,
+	// registry, sessionState, checkpointer, model, systemPrompt, contextLength,
+	// getProviderName, getProviderConfig). The Zod interface contract in
+	// ./contract.js governs the remote transport boundary only — in-process
+	// frontends are not required to serialize their calls through it.
 	return {
 		config,
 		registry,

@@ -54,26 +54,43 @@ graph TD
 
 ## Entry Point
 
-`index.js` bootstraps all subsystems and wires them together.
+`index.js` bootstraps the application: it parses CLI args, loads config, initializes CLI-only subsystems (telemetry, cron sync, onboarding, GC, scheduler, Slack listener), and delegates the agent bootstrap to the engine (see [Engine](#engine)).
 
 **Startup:**
 
 1. Parse CLI args (yargs) → `loadConfig()` reads `config.yaml`, deep-merges defaults, resolves env vars, validates via Zod
 2. `writeEnvCron()` → dumps `process.env` to `.env.cron` for cron-invoked processes
 3. `Cron.sync(schedulesDir)` → reconciles persisted jobs (`memory/schedules/*.json`) with the system crontab; ensures `reflection-daily` exists
-4. `ensureSessionsDir()` / `ensureToolsDir()` → create `memory/sessions/`, `memory/tools/`
-5. Onboarding check: `await hasProfile()` → if missing, create `createOnboarding()` instance (passed to TUI)
-6. Conditionally boot Telemetry (`config.telemetry.enabled`)
-7. Create `SkillRegistry`, call `discover()` (scopes from `sandbox.skillScanPaths`: `.skills/`, `skills/`)
-8. Initialize GC manager (`initGC()`), expire ephemeral memories (non-blocking)
-9. Create session + `SessionStateManager`; create checkpointer (`SqliteSaver` or `MemorySaver`)
-10. `ScheduleManager.loadFromDisk(schedulesDir)` → load persisted jobs
-11. `createDeepAgentsOrchestrator(checkpointer)` → build the Deep Agents orchestrator
-12. Define `dispatchProvider()`, `handleConversation()`; register shutdown handler
+4. Onboarding check: `await hasProfile()` → if missing, create `createOnboarding()` instance (passed to TUI)
+5. Conditionally boot Telemetry (`config.telemetry.enabled`)
+6. Initialize GC manager (`initGC()`)
+7. `ScheduleManager.loadFromDisk(schedulesDir)` → load persisted jobs
+8. `createEngine({ config })` → the engine factory initializes sessions/tools/screenshots/context/downloads dirs, the skill registry, session state, the checkpointer, and the Deep Agents orchestrator, and returns the engine capability object (see [Engine](#engine))
+9. Start the engine WebSocket transport when `config.engine.enabled` (default false)
 
-**Shutdown:** stops GC manager → flushes OpenTelemetry → flushes logger. (`cleanRetainedMemory()` / `enforceMaxEntries()` exist in `src/memory/retention.js` but are not wired into shutdown.)
+**Shutdown:** stops the engine transport → engine shutdown (GC manager, loop detector pool, MCP adapters, telemetry) → flushes OpenTelemetry → flushes logger. (`cleanRetainedMemory()` / `enforceMaxEntries()` exist in `src/memory/retention.js` but are not wired into shutdown.)
 
-**TUI exports:** `config`, `sessionState`, `registry`, `tracer`, `dispatchProvider`, `handleConversation`, `handleShutdown`, `scheduleManager`, `setConfigValue`, `loadContext`, `readMemoryFile`.
+**Engine capability object (what `runInteractive()` passes to the TUI):** the engine object itself, plus CLI-only bindings — `config`, `scheduleManager`, `appInfo`, `authPrompt`, `onboarding`, `gcManager`, `gcTrigger`. The TUI reads `engine.registry` and `engine.sessionState` from the capability object; see [Engine](#engine) for the frontend-interface rule.
+
+---
+
+## Engine
+
+`src/engine/` — the headless engine: bootstrap, turn lifecycle, and the frontend interfaces.
+
+| File                | Purpose                                                                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.js`          | `createEngine()` factory — initializes all subsystems and returns the engine capability object: turn lifecycle (`dispatch`, `resume`, `switchProvider`, `compactContext`, `getContextMessages`, `resetThreadState`, `listSessions`, `saveCurrentSession`, `shutdown`) plus introspection bindings (`config`, `registry`, `sessionState`, `checkpointer`, `model`, `systemPrompt`, `contextLength`, `getProviderName`, `getProviderConfig`) |
+| `contract.js`       | The frontend interface contract — Zod-validated commands (send, resume, abort, switchProvider, listSessions, getContext) and the canonical stream event schema, with fail-closed validation |
+| `transport.js`      | WebSocket server exposing the contract to remote frontends, gated by the `engine` config section (default disabled), with origin allowlisting and auth |
+| `transportAuth.js`  | Transport authentication (jwt/apikey modes)                                                                                                                |
+
+**Frontend-interface rule (issue #2993):** two tiers, split at the process boundary.
+
+- **Remote frontends** (web UI, desktop app — anything over the WebSocket transport) consume the **interface contract**: Zod-validated commands and canonical stream events, fail-closed.
+- **In-process frontends** (the Ink TUI, CLI modes) consume the **engine capability object** returned by `createEngine()`, which is the stable in-process API. They are not required to serialize their calls through the contract's schemas.
+
+A new frontend must pick its tier by where it runs: same process as the engine → capability object; separate process → contract over the transport. Remote frontends must not copy the TUI's internals access.
 
 ---
 
@@ -367,23 +384,23 @@ The `reflection-daily` job (`30 23 * * *`) is seeded by `Cron._ensureReflectionJ
 
 ```
 TUI input
-  dispatchProvider(message, streamingCallback, signal)   ← index.js
-    └── callProvider()
+  engine.dispatch(message, streamingCallback, signal)   ← src/engine/index.js
+    └── runAgent()
           ├── agent.stream({ messages }, { thread_id, isNewThread,
-          │        streamMode: ["messages","tools"], subgraphs: true })
-          ├── for each chunk: text → streamingCallback({type:"message"})
-          │                         reasoning → streamingCallback({type:"reasoning"})
+          │        streamMode: ["messages","tools","values"], subgraphs: true })
+          ├── consumeStream(): text → callback({type:"message"})
+          │                         reasoning → callback({type:"reasoning"})
           │                         tools     → on_tool_start / on_tool_end
-          └── returns { provider, content, reasoning }
-  sessionState.addExchange(...)  →  onSaveSession() → saveSession()
+          └── returns { provider, content, reasoning, interrupted, ... }
+  sessionState.addExchange(...)  →  engine.saveCurrentSession()
 ```
 
 **Conversation flow (CLI chat mode):**
 
 ```
 index.js --message "..."
-  handleConversation(message)
-    ├── callProvider() → same orchestrator stream as above
+  engine.handleConversation(message)
+    ├── dispatch() → same orchestrator stream as above
     ├── sessionState.addExchange(user + assistant)
     └── saveSession("memory/sessions/", conversation, sessionId)
 ```

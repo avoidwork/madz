@@ -391,6 +391,17 @@ Recurring job definitions in `config.yaml`. Scheduling is delegated to the syste
 
 On first onboarding completion, `madz` automatically installs a `reflection-daily` cron job (`30 23 * * *`) into the system crontab. Job definitions are persisted as JSON in `memory/schedules/` and managed under the `madz-schedules` block.
 
+### Headless Engine & Frontend Interface
+
+The agent engine is headless: `createEngine()` in `src/engine/index.js` initializes all subsystems (config, skill registry, session state, checkpointer, Deep Agents orchestrator) and returns a capability object with the full turn lifecycle — `dispatch`, `resume`, `switchProvider`, `compactContext`, `getContextMessages`, `resetThreadState`, `listSessions`, `saveCurrentSession`, `shutdown` — independent of any UI. The CLI chat mode and the Ink TUI both run on it.
+
+Frontends consume one of two interfaces, split at the process boundary:
+
+- **Remote frontends** (a future web UI or desktop app) connect over the WebSocket transport (`src/engine/transport.js`, enabled via the `engine` config section, default disabled) and consume the **interface contract** (`src/engine/contract.js`): Zod-validated commands (send, resume, abort, switchProvider, listSessions, getContext) and a canonical stream event schema (message, reasoning, tool, clarify, subagent, loop events), with fail-closed validation and origin allowlisting.
+- **In-process frontends** (the Ink TUI, CLI modes) consume the **engine capability object** directly — it is the stable in-process API. They are not required to serialize their calls through the contract's schemas.
+
+The SSH terminal relay (`src/web/`) remains deliberately engine-disconnected and is unaffected.
+
 ### Web SSH Terminal Relay
 
 The browser-based SSH terminal relay is a standalone service (`src/web/relay.js`) that serves a terminal frontend and relays bytes between a browser terminal (xterm.js) and the container's shell, so the user can drive the container's shell / Ink TUI from a browser. It is completely disconnected from the core agent engine — it does not bootstrap the LLM provider, orchestrator, skills, memory, scheduler, or checkpointer.
