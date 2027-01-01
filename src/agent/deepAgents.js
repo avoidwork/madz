@@ -6,7 +6,7 @@ import {
 	createHarnessProfile,
 } from "deepagents";
 import { join, resolve } from "node:path";
-import { InMemoryStore } from "@langchain/langgraph-checkpoint";
+import { createStore } from "./storeFactory.js";
 import { StateSchema, MessagesValue } from "@langchain/langgraph";
 import { RemoveMessage } from "@langchain/core/messages";
 import { isCancelledTool } from "../shared/cancelledToolMessage.js";
@@ -798,12 +798,17 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 	// behavior; deepAgentStateSchema merges this over its default delta fields.
 	const stateSchema = new StateSchema({ messages: MessagesValue });
 
+	// Create the agent store — persistent (JsonFileStore) when agent.memory.enabled,
+	// otherwise the default InMemoryStore. The store is passed to createDeepAgent
+	// and used by the StoreBackend for cross-session memory.
+	const agentStore = createStore(config);
+
 	const agent = createDeepAgent({
 		model,
 		tools: orchestratorTools,
 		systemPrompt,
 		generalPurposeAgent: false,
-		store: new InMemoryStore(),
+		store: agentStore.store,
 		backend,
 		stateSchema,
 		subagents: allSubagentDefinitions,
