@@ -2,29 +2,29 @@
 
 ## 1. Config Schema Flag
 
-- [ ] 1.1 Add `generalPurposeAgent: z.boolean().default(false)` to `AgentSchema`
+- [x] 1.1 Add `generalPurposeAgent: z.boolean().default(false)` to `AgentSchema`
   in `src/config/schemas/agent.js` with a JSDoc comment referencing issue #2883,
   placed alongside `subagentForkMode`/`interpreterSubagents`. Verify:
   `node --test tests/unit/config/` passes and a quick parse of
   `AgentSchema.parse({})` reports `generalPurposeAgent === false`.
-- [ ] 1.2 Add `generalPurposeAgent: false` with an inline comment to the `agent:`
+- [x] 1.2 Add `generalPurposeAgent: false` with an inline comment to the `agent:`
   section of `config.yaml`. Verify: `node -e` load of the config via
   `src/config/loader.js` reports the flag as `false`.
 
 ## 2. Agent Wiring
 
-- [ ] 2.1 Replace the hardcoded `generalPurposeAgent: false` at the
+- [x] 2.1 Replace the hardcoded `generalPurposeAgent: false` at the
   `createDeepAgent` call in `src/agent/deepAgents.js` with
   `generalPurposeAgent: config.agent.generalPurposeAgent`. Verify: grep shows no
   hardcoded `generalPurposeAgent: false` remains at the call site.
-- [ ] 2.2 Conditionally include `general-purpose` in `subagentNames` in
+- [x] 2.2 Conditionally include `general-purpose` in `subagentNames` in
   `src/agent/deepAgents.js` when the flag is on, so interpreter allowlist
   validation accepts it. Verify: unit test asserts the names list contains
   `general-purpose` when on and excludes it when off.
 
 ## 3. Tests
 
-- [ ] 3.1 Add `tests/unit/agent/generalPurposeAgent.test.js` following the
+- [x] 3.1 Add `tests/unit/agent/generalPurposeAgent.test.js` following the
   `forkMode.test.js` pattern: schema default is `false`; schema validates
   `true`/`false`; `subagentNames` includes `general-purpose` only when the flag
   is on; interpreter allowlist validation accepts `general-purpose` when on and
@@ -33,7 +33,7 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 Document the flag in the docs (agent configuration section of
+- [x] 4.1 Document the flag in the docs (agent configuration section of
   `docs/CONFIGURATION.md` or the equivalent agent-flags doc), noting default
   `false`, when to enable (open-ended tasks, prototyping) vs. keep disabled
   (strict tool governance). Verify: the doc mentions `generalPurposeAgent`.

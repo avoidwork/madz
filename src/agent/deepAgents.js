@@ -855,7 +855,13 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 
 	// Subagent names dispatchable from the interpreter's task() global (#2870).
 	// Validated against the agent.interpreterSubagents allowlist at build time.
-	const subagentNames = allSubagentDefinitions.map((def) => def.name);
+	// The library-injected `general-purpose` subagent (#2883) joins the list
+	// only when its opt-in flag is on, so allowlist validation tracks actual
+	// availability.
+	const subagentNames = [
+		...allSubagentDefinitions.map((def) => def.name),
+		...(config.agent.generalPurposeAgent ? ["general-purpose"] : []),
+	];
 
 	// All discovered skills are available to the orchestrator
 
@@ -980,7 +986,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		model,
 		tools: orchestratorTools,
 		systemPrompt,
-		generalPurposeAgent: false,
+		generalPurposeAgent: config.agent.generalPurposeAgent,
 		store: persistentStore ?? new InMemoryStore(),
 		backend,
 		stateSchema,
