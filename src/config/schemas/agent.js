@@ -11,6 +11,19 @@ export const DecisionSchema = z.object({
 });
 
 /**
+ * Cross-session memory configuration: selects and scopes the durable store
+ * backend. Disabled by default — when off, no store backend is attached.
+ * @type {z.ZodObject}
+ */
+export const AgentMemorySchema = z
+	.object({
+		enabled: z.boolean().default(false),
+		namespace: z.enum(["thread", "assistant", "static"]).default("thread"),
+		storePath: z.string().default("memory/store/store.json"),
+	})
+	.prefault({});
+
+/**
  * Agent runtime configuration section.
  * @type {z.ZodObject}
  */
@@ -24,4 +37,5 @@ export const AgentSchema = z.object({
 	autoContinueLimit: z.number().int().positive().default(1000),
 	resilience: ResilienceSchema.default({}),
 	subagentForkMode: z.boolean().default(false),
+	memory: AgentMemorySchema,
 });

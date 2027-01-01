@@ -34,6 +34,7 @@ import {
 import { createEmailProvider, validateProviderConfig } from "../tools/email/index.js";
 import { createCoreBackend } from "./coreBackend.js";
 import { createContextBackend } from "./contextBackend.js";
+import { FileStore, createStoreBackend, resolveStorePath } from "./storeBackend.js";
 import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
@@ -612,13 +613,36 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 	const contextBackend = createContextBackend();
 	const contextRoute = "/" + config.memory.contextDir.replace(/^\.?\//, "");
 
+	// Cross-session memory store (opt-in via agent.memory). When enabled, the
+	// graph's store becomes a durable file-backed store and a /memories/ route
+	// on the composite backend exposes it to the agent. When disabled, the
+	// ephemeral InMemoryStore and two-route composite are unchanged.
+	const memoryConfig = config.agent?.memory;
+	let agentStore = new InMemoryStore();
+	const backendRoutes = { [contextRoute]: contextBackend };
+	if (memoryConfig?.enabled) {
+		const storePath = resolveStorePath(
+			config.appPath || ".",
+			config.memory.directory,
+			memoryConfig.storePath,
+		);
+		const fileStore = new FileStore(storePath);
+		agentStore = fileStore;
+		backendRoutes["/memories"] = createStoreBackend({
+			strategy: memoryConfig.namespace,
+			store: fileStore,
+		});
+		logger.info(
+			{ storePath, namespace: memoryConfig.namespace },
+			"[memory] Cross-session store backend enabled",
+		);
+	}
+
 	// Composite backend shared by the orchestrator, the summarization middleware
 	// (which offloads conversation history to it), and the subagent filesystem
 	// middleware built below — deepagents binds each subagent's filesystem tools
 	// and eviction writes to the same backend the agent uses.
-	const backend = new CompositeBackend(coreBackend, {
-		[contextRoute]: contextBackend,
-	});
+	const backend = new CompositeBackend(coreBackend, backendRoutes);
 
 	// Create subagent definitions with filtered tools and agent-specific skills
 	const subagentDefinitions = await createSubagentDefinitions(
@@ -803,7 +827,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 		tools: orchestratorTools,
 		systemPrompt,
 		generalPurposeAgent: false,
-		store: new InMemoryStore(),
+		store: agentStore,
 		backend,
 		stateSchema,
 		subagents: allSubagentDefinitions,
