@@ -350,6 +350,7 @@ describe("createAsyncSubagentDefinitions", () => {
 					mode: "fork",
 				},
 			},
+			agent: { subagentForkMode: true },
 		});
 		assert.strictEqual(definitions[0].url, "https://agent.example.com");
 		assert.deepStrictEqual(definitions[0].headers, { Authorization: "Bearer x" });
