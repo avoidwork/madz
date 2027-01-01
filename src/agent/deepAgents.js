@@ -191,6 +191,15 @@ export async function createSubagentDefinitions(
 			definition.skills = agentSkills;
 		}
 
+		// Strip fork mode when the global toggle is off. When
+		// agent.subagentForkMode is false (default), any mode: "fork" on the
+		// definition is removed so the deepagents SDK never sees it and the
+		// subagent runs isolated. When true, fork mode is preserved and the
+		// SDK wires parent-history inheritance.
+		if (!config.agent?.subagentForkMode && definition.mode === "fork") {
+			delete definition.mode;
+		}
+
 		return definition;
 	});
 }
