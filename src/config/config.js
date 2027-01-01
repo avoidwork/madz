@@ -36,6 +36,7 @@ import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
 import { AguiSchema } from "./schemas/agui.js";
 import { AcpSchema } from "./schemas/acp.js";
+import { DynamicPromptSchema } from "./schemas/dynamicPrompt.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -61,6 +62,7 @@ export {
 	BedrockProviderConfigSchema,
 	LoopDetectionSchema,
 	PoppyConfigSchema,
+	DynamicPromptSchema,
 };
 
 // --- Root config ---
@@ -111,6 +113,11 @@ export const ConfigSchema = z.object({
 	poppy: PoppyConfigSchema.default({}),
 	agui: AguiSchema.default({}),
 	acp: AcpSchema.default({}),
+	dynamicPrompt: DynamicPromptSchema.default({
+		enabled: false,
+		maxSectionChars: 8000,
+		fragments: [],
+	}),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,

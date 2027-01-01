@@ -31,6 +31,7 @@ import { createCopilotRetryMiddleware } from "../provider/copilotRetryMiddleware
 import { createContextCalibrationMiddleware } from "../provider/contextCalibration.js";
 import { createEvictionAwareFilesystemMiddleware } from "./evictionCeiling.js";
 import { createSkillsMiddleware } from "./skillsMiddleware.js";
+import { createDynamicSystemPromptMiddleware } from "./dynamicSystemPromptMiddleware.js";
 import {
 	buildToolConfig,
 	getToolsForAgentTypes,
@@ -896,6 +897,13 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			// PII redaction at the model-call boundary (issue #2847). Empty
 			// when `agent.pii` is unconfigured or disabled (the default).
 			...buildPiiMiddlewares(config.agent.pii),
+			// Dynamic system prompt sections (issue #2865): appended after the
+			// static prompt and memory, before token-budget accounting so the
+			// injected text is charged. No-op when `dynamicPrompt` is disabled.
+			createDynamicSystemPromptMiddleware({
+				fragments: config.dynamicPrompt?.enabled ? config.dynamicPrompt.fragments : [],
+				maxSectionChars: config.dynamicPrompt?.maxSectionChars,
+			}),
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
