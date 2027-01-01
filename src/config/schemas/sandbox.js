@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CloudSandboxSchema } from "./cloudSandbox.js";
 
 /** A positive integer byte count. */
 const bytes = (n) => z.number().int().positive().default(n);
@@ -27,4 +28,6 @@ export const SandboxScopeSchema = z.object({
 	git: z.object({ maxBuffer: bytes(67108864) }).prefault({}),
 	pdf: z.object({ maxFileSize: bytes(52428800) }).prefault({}),
 	audio: z.object({ maxFileSize: bytes(26214400) }).prefault({}),
+	// Cloud sandbox provider configuration (opt-in)
+	cloud: CloudSandboxSchema.prefault({}),
 });
