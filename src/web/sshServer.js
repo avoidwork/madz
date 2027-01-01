@@ -2,8 +2,10 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
+import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
 import { sandboxBus, FILE_EVENTS } from "./sandboxEvents.js";
+import { registerSandboxRoutes } from "./sandboxApi.js";
 import { isOriginAllowed, resolveAllowedOrigins } from "./origins.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -44,37 +46,53 @@ export function parseTerminalSize(searchParams) {
 /**
  * Create the consolidated woodland-based web server.
  *
- * Woodland serves the static terminal frontend (air-gapped: the assets are
- * bundled locally under `web/`, no CDN). A WebSocket relay at `GET /ws` opens
- * a local PTY (the container's shell) and pipes bytes bidirectionally. Origin
- * validation on every upgrade is the primary defense against cross-site
- * WebSocket hijacking (CSWSH).
+ * This module builds the woodland app and owns the whole web surface: the
+ * static terminal frontend, the sandbox API routes, the `/ws` terminal relay,
+ * and the HTTP/WS lifecycle. Woodland serves the static frontend (air-gapped:
+ * the assets are bundled locally under `web/`, no CDN). A WebSocket relay at
+ * `GET /ws` opens a local PTY (the container's shell) and pipes bytes
+ * bidirectionally. Origin validation on every upgrade is the primary defense
+ * against cross-site WebSocket hijacking (CSWSH).
  *
- * This function owns the HTTP/WS lifecycle only. Route families are registered
- * on the woodland app by the caller (index.js) before calling in — the AG-UI,
- * Agent Protocol, and ACP routes need agent-engine dependencies, so this module
- * never imports them.
+ * Route families that need agent-engine dependencies — AG-UI, Agent Protocol,
+ * ACP — are registered by the caller (index.js) on the returned `app`, before
+ * the server starts listening. This module never imports them.
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
- * @param {Object} opts.app - The woodland app, with the caller's route families
- *   already registered on it.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
- * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
+ * @returns {{ app: Object, server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
-export function createSshWebServer({ config, app, pty = ptyModule }) {
+export function createSshWebServer({ config, pty = ptyModule }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = resolveAllowedOrigins(web);
 	const maxSessions = web.maxSessions ?? 5;
 	let sessionCount = 0;
 
+	// Sandbox API setup
+	const sandboxRoot = config?.sandbox?.paths?.[0] ?? process.cwd();
+	const sandboxAllowedPaths = config?.sandbox?.paths ?? [process.cwd()];
+
 	// Woodland is the web server. It owns routing, the Origin allowlist, the
 	// Access-Control-* headers, CORS preflight, 404/405 for unregistered paths,
 	// and the static frontend from `web/`.
 	//
-	// The app arrives with the caller's route families already registered; this
-	// function adds the static frontend and owns the HTTP/WS lifecycle.
-	app.files("/", WEB_DIR);
+	// `corsExpose` lists the request headers a cross-origin client may send;
+	// woodland echoes it as Access-Control-Allow-Headers on preflight. Without
+	// it the Agent Protocol's Authorization header would be rejected.
+	const app = woodland({
+		autoIndex: true,
+		origins: allowedOrigins,
+		corsExpose: "Content-Type, Authorization",
+	});
+
+	registerSandboxRoutes(app, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
+
+	// The static frontend is registered LAST, by the caller, via `registerStatic()`.
+	// woodland's file server matches on `/` and is registered through `use()`, so
+	// registering it before the route families shadows their GET routes with a
+	// filesystem 404. Route families are added by the caller after this returns.
+	const registerStatic = () => app.files("/", WEB_DIR);
 
 	const server = createServer(app.route);
 	const wss = new WebSocketServer({ noServer: true });
@@ -239,5 +257,5 @@ export function createSshWebServer({ config, app, pty = ptyModule }) {
 			});
 		});
 
-	return { server, wss, sandboxWss, close };
+	return { app, server, wss, sandboxWss, registerStatic, close };
 }

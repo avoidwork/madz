@@ -17,7 +17,6 @@ import { createSshWebServer } from "../../src/web/sshServer.js";
 import { createAguiContext } from "../../src/web/aguiRoutes.js";
 import { createAgentProtocolContext } from "../../src/agentProtocol/routes.js";
 import { createThreadRegistry, createStore } from "../../src/agentProtocol/threads.js";
-import { woodland } from "woodland";
 
 /**
  * Make an HTTP request to the test server.
@@ -64,34 +63,9 @@ describe("web-surface-consolidation", () => {
 			return { content: `Echo: ${message}`, interrupted: false };
 		};
 
-		// One woodland app for the whole web surface; route families register
-		// here, exactly as index.js does in production.
-		const app = woodland({
-			autoIndex: true,
-			origins: ["http://localhost:3000"],
-			corsExpose: "Content-Type, Authorization",
-		});
-
-		const agui = createAguiContext({
-			config: { enabled: true, maxConnections: 5, streamEnabled: true },
-			dispatchProvider: stubDispatch,
-		});
-		app.get("/agui/health", agui.handleHealth);
-		app.post("/agui", agui.parseBody, agui.handleAgui);
-		app.post("/agui/stream", agui.parseBody, agui.handleStream);
-
-		const agentProtocol = createAgentProtocolContext({
-			config: { enabled: true, maxBodySize: 1024 * 1024, maxConcurrentRuns: 5 },
-			dispatchProvider: stubDispatch,
-			threadStore: {
-				registry: createThreadRegistry(),
-				store: createStore(),
-			},
-		});
-		app.get("/ok", agentProtocol.handleOk);
-		app.post("/threads", agentProtocol.parseBody, agentProtocol.handleCreateThread);
-		app.post("/runs/wait", agentProtocol.parseBody, agentProtocol.handleRunWait);
-
+		// sshServer.js builds the woodland app and owns the web surface; it
+		// returns the app so route families can be registered on it here, exactly
+		// as index.js does in production.
 		serverInfo = createSshWebServer({
 			config: {
 				webRelay: {
@@ -112,8 +86,31 @@ describe("web-surface-consolidation", () => {
 					close: () => {},
 				}),
 			},
-			app,
 		});
+
+		const agui = createAguiContext({
+			config: { enabled: true, maxConnections: 5, streamEnabled: true },
+			dispatchProvider: stubDispatch,
+		});
+		serverInfo.app.get("/agui/health", agui.handleHealth);
+		serverInfo.app.post("/agui", agui.parseBody, agui.handleAgui);
+		serverInfo.app.post("/agui/stream", agui.parseBody, agui.handleStream);
+
+		const agentProtocol = createAgentProtocolContext({
+			config: { enabled: true, maxBodySize: 1024 * 1024, maxConcurrentRuns: 5 },
+			dispatchProvider: stubDispatch,
+			threadStore: {
+				registry: createThreadRegistry(),
+				store: createStore(),
+			},
+		});
+		serverInfo.app.get("/ok", agentProtocol.handleOk);
+		serverInfo.app.post("/threads", agentProtocol.parseBody, agentProtocol.handleCreateThread);
+		serverInfo.app.post("/runs/wait", agentProtocol.parseBody, agentProtocol.handleRunWait);
+
+		// The static frontend is registered LAST: woodland's file server matches on
+		// `/` and would otherwise shadow the route families' GET routes.
+		serverInfo.registerStatic();
 
 		await new Promise((r) => serverInfo.server.listen(0, "127.0.0.1", r));
 		port = serverInfo.server.address().port;
@@ -181,11 +178,6 @@ describe("web-surface-consolidation", () => {
 	it("does not mount route families when their toggles are disabled", async () => {
 		// No route families are registered on the app — the toggles are off, so
 		// index.js never builds their contexts.
-		const bareApp = woodland({
-			autoIndex: true,
-			origins: ["http://localhost:3000"],
-			corsExpose: "Content-Type, Authorization",
-		});
 		const bare = createSshWebServer({
 			config: {
 				webRelay: {
@@ -196,7 +188,6 @@ describe("web-surface-consolidation", () => {
 					agentProtocol: { enabled: false },
 				},
 			},
-			app: bareApp,
 			pty: {
 				spawn: () => ({
 					onData: () => {},

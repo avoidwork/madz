@@ -2,7 +2,7 @@
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ file                                 | line % | branch % | funcs % | uncovered lines
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ index.js                             |  30.16 |    68.75 |   18.52 | 86-87 96 107-114 201-203 206-208 220-224 233-243 245-432 445-524 532-540 555-556 560-561 576-595 606-638 647-672 679-689 696-727 734-753 755-808 820-954 961-1024 1026-1077 1080-1089
+ℹ index.js                             |  30.41 |    68.75 |   18.52 | 86-87 96 107-114 201-203 206-208 220-224 233-243 245-432 445-524 532-540 555-556 560-561 576-595 606-638 647-672 679-689 696-727 734-753 755-808 820-945 952-1015 1017-1068 1071-1080
 ℹ src                                  |        |          |         | 
 ℹ  acp                                 |        |          |         | 
 ℹ   protocol.js                        |  98.46 |    87.50 |  100.00 | 74-75
@@ -274,7 +274,7 @@
 ℹ    extensions.js                     |  94.77 |    91.67 |   90.00 | 70-71 94-95 154-158
 ℹ    identity.js                       |  96.00 |    94.68 |   95.24 | 54-64 441-442 444-448
 ℹ    index.js                          |  83.29 |    61.54 |   50.00 | 248-254 256-262 264-270 272-278 296-319 329-334
-ℹ    oauth.js                          |  90.56 |    67.86 |   91.67 | 219-226 311-314 361-364 374-378 386 392-393 436-440 460-463 519-520 547-548 581-582 590-591 607-608 631-632 635-636 645-646 654-658 687-688 703-704 708-709 712-713 726-727 742-743 747-748 750-751 761-762
+ℹ    oauth.js                          |  90.56 |    68.14 |   91.67 | 219-226 311-314 361-364 374-378 386 392-393 436-440 460-463 519-520 547-548 581-582 590-591 607-608 631-632 635-636 645-646 654-658 687-688 703-704 708-709 712-713 726-727 742-743 747-748 750-751 761-762
 ℹ    security.js                       |  94.15 |    76.84 |   97.30 | 129 167-168 347 385-386 403-404 408-409 422-430 443-444 497-498 515-516 534-535 541-542 557-558 560-561 571-572
 ℹ    session.js                        |  99.29 |    94.29 |  100.00 | 105-106
 ℹ    tasks.js                          |  93.71 |    84.38 |   80.00 | 183-184 195-196 204-207 251-252 258-259 267-268 284-288
@@ -389,7 +389,7 @@
 ℹ   pwaPolicy.js                       | 100.00 |   100.00 |  100.00 | 
 ℹ   sandboxApi.js                      |  83.01 |    64.71 |   87.50 | 23-24 44-45 100-101 129-130 152-154 156-158 166-167 186-204
 ℹ   sandboxEvents.js                   | 100.00 |   100.00 |  100.00 | 
-ℹ   sshServer.js                       |  88.89 |    88.10 |   78.95 | 89-98 112-115 124-126 131-136 165-166 232-233
+ℹ   sshServer.js                       |  89.66 |    84.44 |   80.00 | 107-116 130-133 142-144 149-154 183-184 250-251
 ℹ   streamAdapter.js                   |  96.97 |    87.27 |  100.00 | 269-273 290-293 308
 ℹ  workspace                           |        |          |         | 
 ℹ   loadAgents.js                      |  74.29 |    78.57 |   50.00 | 25-26 41 56-70
@@ -398,14 +398,14 @@
 ℹ  backend                             |        |          |         | 
 ℹ   myBackend.js                       |  63.81 |    71.43 |   36.36 | 50-63 75-76 87-92 114-127 138-154 164-173 181-186 195-201
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ all files                            |  91.90 |    85.25 |   86.92 | 
+ℹ all files                            |  91.92 |    85.23 |   86.93 | 
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ end of coverage report
 
 ✖ failing tests:
 
 test at tests/integration/tools/poppy/discovery.test.js:43:2
-✖ fetches and validates a poppy.json from a local HTTPS server (16.800125ms)
+✖ fetches and validates a poppy.json from a local HTTPS server (17.45725ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -422,7 +422,7 @@ test at tests/integration/tools/poppy/discovery.test.js:43:2
   }
 
 test at tests/integration/tools/poppy/discovery.test.js:51:2
-✖ returns a cached result on a second call (2.814834ms)
+✖ returns a cached result on a second call (2.929417ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -440,7 +440,7 @@ test at tests/integration/tools/poppy/discovery.test.js:51:2
   }
 
 test at tests/unit/tools/codeSearch.test.js:215:2
-✖ handles store open failure gracefully (4.355125ms)
+✖ handles store open failure gracefully (2.240209ms)
   AssertionError [ERR_ASSERTION]: Got: No matching code found. Try running the indexCode tool first to index your source code.
       at TestContext.<anonymous> (file:///app/projects/madz/tests/unit/tools/codeSearch.test.js:225:10)
       at async Test.run (node:internal/test_runner/test:1453:7)
@@ -454,7 +454,7 @@ test at tests/unit/tools/codeSearch.test.js:215:2
   }
 
 test at tests/unit/tools/pdf.test.js:93:3
-✖ generates a valid PDF from HTML (123.272125ms)
+✖ generates a valid PDF from HTML (107.621833ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -472,7 +472,7 @@ test at tests/unit/tools/pdf.test.js:93:3
   }
 
 test at tests/unit/tools/pdf.test.js:110:3
-✖ generates PDF with custom page options (13.716334ms)
+✖ generates PDF with custom page options (12.206958ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -490,7 +490,7 @@ test at tests/unit/tools/pdf.test.js:110:3
   }
 
 test at tests/unit/tools/pdf.test.js:145:3
-✖ generates a valid PDF from markdown (29.714708ms)
+✖ generates a valid PDF from markdown (33.852917ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -508,7 +508,7 @@ test at tests/unit/tools/pdf.test.js:145:3
   }
 
 test at tests/unit/tools/pdf.test.js:161:3
-✖ generates PDF with custom CSS (16.617167ms)
+✖ generates PDF with custom CSS (15.626583ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true

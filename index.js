@@ -819,7 +819,6 @@ async function runInteractive() {
  */
 async function runWebServer() {
 	const { createSshWebServer } = await import("./src/web/sshServer.js");
-	const { woodland } = await import("woodland");
 	const webConfig = config.webRelay || {};
 
 	if (!webConfig.enabled) {
@@ -829,21 +828,11 @@ async function runWebServer() {
 		process.exit(1);
 	}
 
-	// One woodland app for the whole web surface. Route families are registered
-	// here, at the composition root, from their exported handler functions — the
-	// server module itself never imports them.
-	const app = woodland({
-		autoIndex: true,
-		origins: webConfig.allowedOrigins ?? ["http://localhost:3000"],
-		corsExpose: "Content-Type, Authorization",
-	});
-
-	// Sandbox API routes: path-validated file read/diff for the IDE frontend.
-	const { registerSandboxRoutes } = await import("./src/web/sandboxApi.js");
-	registerSandboxRoutes(app, {
-		sandboxRoot: config.sandbox?.paths?.[0] ?? process.cwd(),
-		allowedPaths: config.sandbox?.paths ?? [process.cwd()],
-	});
+	// sshServer.js builds the woodland app and owns the web surface: the sandbox
+	// API routes and the /ws terminal relay. It returns the app so route families
+	// that need agent-engine dependencies can be registered on it here, at the
+	// composition root.
+	const { app, server, registerStatic } = createSshWebServer({ config });
 
 	if (webConfig.agui?.enabled) {
 		const { createAguiContext } = await import("./src/web/aguiRoutes.js");
@@ -928,7 +917,9 @@ async function runWebServer() {
 		app.post("/acp", acp.parseBody, acp.handleAcp);
 	}
 
-	const { server } = createSshWebServer({ config, app });
+	// The static frontend is registered LAST: woodland's file server matches on
+	// `/` and would otherwise shadow the route families' GET routes.
+	registerStatic();
 
 	server.listen(webConfig.port, webConfig.host, () => {
 		const families = ["terminal", "sandbox"];
