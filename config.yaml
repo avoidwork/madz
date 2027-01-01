@@ -16,6 +16,7 @@ agent:
       tools: []           # tool names to retry (empty = disabled)
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
+  subagentForkMode: false # true = fork-capable subagents inherit parent history; false = all isolated
 api:
   downloadsDir: downloads/
   maxBodySize: 10485760
