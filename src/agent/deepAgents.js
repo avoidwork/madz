@@ -35,7 +35,7 @@ import { createEmailProvider, validateProviderConfig } from "../tools/email/inde
 import { createCoreBackend } from "./coreBackend.js";
 import { createContextBackend } from "./contextBackend.js";
 import { FileStore, createStoreBackend, resolveStorePath } from "./storeBackend.js";
-import { getAllAgents } from "./agentDefinitions.js";
+import { getAllAgents, SubagentResponseFormatError } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
@@ -253,6 +253,15 @@ export async function createSubagentDefinitions(
 			definition.interruptOn = agentInterruptOn;
 		}
 
+		// Apply per-subagent responseFormat validation when configured.
+		// When present, the subagent's final output is validated against the
+		// Zod schema before reaching the orchestrator. Fail closed: validation
+		// failure produces a structured error, never raw text pass-through.
+		const agentResponseFormat = config.subAgentsResponseFormat?.[agentDef.name];
+		if (agentResponseFormat) {
+			definition.responseFormat = agentResponseFormat;
+		}
+
 		// Strip fork mode when the global toggle is off. When
 		// agent.subagentForkMode is false (default), any mode: "fork" on the
 		// definition is removed so the deepagents SDK never sees it and the
@@ -264,6 +273,43 @@ export async function createSubagentDefinitions(
 
 		return definition;
 	});
+}
+
+/**
+ * Extract the failing field paths from a structured-output validation error.
+ * Handles langchain's `StructuredOutputParsingError` (whose `errors` array
+ * carries Zod issues with `path` arrays) and plain Zod errors (with `issues`).
+ * @param {Object} err - The caught validation error
+ * @returns {string[]} Dotted field paths that failed validation
+ */
+export function extractResponseFormatFieldPaths(err) {
+	const issues = err?.errors ?? err?.issues ?? [];
+	const paths = issues
+		.map((issue) => (Array.isArray(issue?.path) ? issue.path.join(".") : issue?.path))
+		.filter((path) => typeof path === "string" && path.length > 0);
+	return paths.length > 0 ? paths : ["(root)"];
+}
+
+/**
+ * Wrap a subagent dispatch so a `responseFormat` validation failure surfaces
+ * as a `SubagentResponseFormatError` naming the failing field path. Validation
+ * fails closed: the raw text is never passed through. Errors that are not
+ * structured-output validation failures are re-thrown unchanged.
+ * @param {string} agentName - Name of the subagent being dispatched
+ * @param {() => Promise<string>} dispatch - The underlying dispatch function
+ * @returns {Promise<string>} The dispatch result (structured JSON on success)
+ */
+export async function withResponseFormatGuard(agentName, dispatch) {
+	try {
+		return await dispatch();
+	} catch (err) {
+		const isValidationFailure =
+			err?.name === "StructuredOutputParsingError" ||
+			Array.isArray(err?.errors) ||
+			Array.isArray(err?.issues);
+		if (!isValidationFailure) throw err;
+		throw new SubagentResponseFormatError(agentName, extractResponseFormatFieldPaths(err));
+	}
 }
 
 /**
@@ -826,7 +872,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 		model,
 		tools: orchestratorTools,
 		systemPrompt,
-		generalPurposeAgent: false,
+		generalPurposeAgent: config.agent?.generalPurposeAgent ?? false,
 		store: agentStore,
 		backend,
 		stateSchema,

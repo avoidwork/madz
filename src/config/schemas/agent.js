@@ -38,4 +38,5 @@ export const AgentSchema = z.object({
 	resilience: ResilienceSchema.default({}),
 	subagentForkMode: z.boolean().default(false),
 	memory: AgentMemorySchema,
+	generalPurposeAgent: z.boolean().default(false),
 });

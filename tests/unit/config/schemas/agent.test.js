@@ -42,6 +42,21 @@ describe("AgentSchema", () => {
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: 0 }));
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: -1 }));
 	});
+
+	it("defaults generalPurposeAgent to false", () => {
+		const result = AgentSchema.parse({});
+		assert.strictEqual(result.generalPurposeAgent, false);
+	});
+
+	it("accepts generalPurposeAgent true", () => {
+		const result = AgentSchema.parse({ generalPurposeAgent: true });
+		assert.strictEqual(result.generalPurposeAgent, true);
+	});
+
+	it("accepts generalPurposeAgent false", () => {
+		const result = AgentSchema.parse({ generalPurposeAgent: false });
+		assert.strictEqual(result.generalPurposeAgent, false);
+	});
 });
 
 describe("AgentMemorySchema", () => {

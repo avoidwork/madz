@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import { INTERRUPT } from "@langchain/langgraph";
 import { surfaceInterrupt } from "../../../src/stream/interrupt.js";
+import { DecisionError, takePendingDecisions } from "../../../src/stream/decisions.js";
 
 describe("surfaceInterrupt", () => {
 	it("emits a clarify event for an interrupt chunk and reports it", () => {
@@ -51,35 +52,41 @@ describe("surfaceInterrupt", () => {
 		assert.strictEqual(surfaceInterrupt("values", null, cb), false);
 	});
 
-	it("passes through allowedDecisions when present on the interrupt value", () => {
+	it("forwards declared allowedDecisions and records the pending set", () => {
 		const events = [];
 		const payload = {
 			[INTERRUPT]: [
 				{
-					id: "i2",
+					id: "i-dec-1",
 					value: {
-						question: "Approve?",
+						question: "Approve the edit?",
 						allowedDecisions: ["approve", "approve-with-modification", "deny"],
 					},
 				},
 			],
 		};
-		surfaceInterrupt("values", payload, (e) => events.push(e));
-		assert.strictEqual(events.length, 1);
+		const paused = surfaceInterrupt("values", payload, (e) => events.push(e));
+		assert.strictEqual(paused, true);
 		assert.deepStrictEqual(events[0].allowedDecisions, [
 			"approve",
 			"approve-with-modification",
 			"deny",
 		]);
+		assert.deepStrictEqual([...takePendingDecisions("i-dec-1")], events[0].allowedDecisions);
 	});
 
-	it("omits allowedDecisions when not present on the interrupt value", () => {
-		const events = [];
+	it("refuses an interrupt with an empty allowedDecisions list", () => {
 		const payload = {
-			[INTERRUPT]: [{ id: "i3", value: { question: "OK?" } }],
+			[INTERRUPT]: [{ id: "i-dec-2", value: { question: "Q?", allowedDecisions: [] } }],
 		};
+		assert.throws(() => surfaceInterrupt("values", payload, () => {}), DecisionError);
+	});
+
+	it("emits no allowedDecisions field when the interrupt declares none", () => {
+		const events = [];
+		const payload = { [INTERRUPT]: [{ id: "i-dec-3", value: { question: "Q?" } }] };
 		surfaceInterrupt("values", payload, (e) => events.push(e));
-		assert.strictEqual(events.length, 1);
 		assert.strictEqual("allowedDecisions" in events[0], false);
+		assert.strictEqual(takePendingDecisions("i-dec-3"), undefined);
 	});
 });
