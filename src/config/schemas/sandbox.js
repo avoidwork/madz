@@ -4,6 +4,38 @@ import { z } from "zod";
 const bytes = (n) => z.number().int().positive().default(n);
 
 /**
+ * Cloud sandbox provider credential schemas.
+ * Each provider declares its own credential fields; all are optional
+ * (a provider that is configured but has empty credentials will fail
+ * at initialization, not at schema validation).
+ */
+const E2bProviderSchema = z.object({
+	apiKey: z.string().default(""),
+	template: z.string().default("base"),
+});
+
+const DaytonaProviderSchema = z.object({
+	apiKey: z.string().default(""),
+	image: z.string().default("python"),
+});
+
+const ModalProviderSchema = z.object({
+	tokenId: z.string().default(""),
+	tokenSecret: z.string().default(""),
+});
+
+/**
+ * Sandbox provider selection and credentials.
+ * @type {z.ZodObject}
+ */
+export const SandboxProvidersSchema = z.object({
+	default: z.string().default("local"),
+	e2b: E2bProviderSchema.prefault({}),
+	daytona: DaytonaProviderSchema.prefault({}),
+	modal: ModalProviderSchema.prefault({}),
+});
+
+/**
  * Sandbox scope configuration section.
  * @type {z.ZodObject}
  */
@@ -39,4 +71,5 @@ export const SandboxScopeSchema = z.object({
 			}),
 		)
 		.default([]),
+	providers: SandboxProvidersSchema.default({ default: "local" }),
 });
