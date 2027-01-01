@@ -1,7 +1,30 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import { createAguiServer } from "../../../src/web/aguiServer.js";
-import { request } from "node:http";
+import { createAguiHandler } from "../../../src/web/aguiServer.js";
+import { createServer, request } from "node:http";
+
+/**
+ * Wrap an AG-UI handler in a minimal HTTP server for testing.
+ * @param {Object} options - Handler options (config, dispatchProvider, etc.).
+ * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
+ */
+function mountHandler(options) {
+	const handler = createAguiHandler(options);
+	const server = createServer(async (req, res) => {
+		const handled = await handler(req, res);
+		if (!handled) {
+			res.writeHead(404, { "Content-Type": "application/json" });
+			res.end(JSON.stringify({ error: "Not found" }));
+		}
+	});
+	return {
+		server,
+		close: () =>
+			new Promise((resolve) => {
+				server.close(() => resolve());
+			}),
+	};
+}
 
 /**
  * Make an HTTP request to the server and return the response.
@@ -64,11 +87,9 @@ describe("aguiServer", () => {
 
 		const mockGetState = async () => ({ todos: ["task1"], messages: 5 });
 
-		serverHandle = createAguiServer({
+		serverHandle = mountHandler({
 			config: {
 				enabled: true,
-				port: 0, // random port
-				host: "127.0.0.1",
 				allowedOrigins: ["http://localhost:3000", "http://example.com"],
 				maxConnections: 5,
 			},
@@ -217,9 +238,18 @@ describe("aguiServer", () => {
 		});
 	});
 
-	describe("404 handling", () => {
+	describe("route matching", () => {
 		it("returns 404 for unknown paths", async () => {
 			const res = await httpReq(port, "GET", "/unknown");
+			assert.strictEqual(res.status, 404);
+		});
+
+		it("does not handle OPTIONS on non-AG-UI paths", async () => {
+			// The handler returns false for OPTIONS outside /agui so the server
+			// can dispatch to other route families; the test mount 404s it.
+			const res = await httpReq(port, "OPTIONS", "/other", null, {
+				Origin: "http://localhost:3000",
+			});
 			assert.strictEqual(res.status, 404);
 		});
 	});
@@ -304,7 +334,7 @@ describe("aguiServer", () => {
 		it("returns 429 when max connections is reached", async () => {
 			// A dedicated server with maxConnections: 1 and a dispatch that never
 			// resolves, so the held stream keeps its connection slot occupied.
-			const limited = createAguiServer({
+			const limited = mountHandler({
 				config: {
 					enabled: true,
 					maxConnections: 1,
@@ -385,7 +415,7 @@ describe("aguiServer", () => {
 		let disabledPort;
 
 		beforeEach(async () => {
-			disabledHandle = createAguiServer({
+			disabledHandle = mountHandler({
 				config: {
 					enabled: true,
 					streamEnabled: false,

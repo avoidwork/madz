@@ -379,16 +379,16 @@ The `reflection-daily` job (`30 23 * * *`) is seeded by `Cron._ensureReflectionJ
 
 ## Integration Servers
 
-madz can expose its agents through several opt-in protocol servers, each bound to loopback by default. They are wired in `index.js` as alternative CLI modes alongside the TUI.
+madz can expose its agents through several opt-in protocol surfaces. The consolidated woodland-based web server (`src/web/sshServer.js`) serves the SSH terminal relay, the sandbox IDE, the AG-UI routes, and the Agent Protocol routes on ONE port inside the agent process (`--mode serve` / `--mode agui`); ACP is a separate stdio server. They are wired in `index.js` as alternative CLI modes alongside the TUI.
 
 | Directory            | Purpose                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/web/`           | AG-UI server (`aguiServer.js`, `aguiMapper.js`, `langGraphStream.js`, `streamAdapter.js`), sandbox HTTP API (`sandboxApi.js`, `sandboxEvents.js`), SSH terminal relay (`relay.js`, `sshServer.js`), PWA policy |
+| `src/web/`           | Consolidated web server (`sshServer.js`), AG-UI route handler (`aguiServer.js`, `aguiMapper.js`, `langGraphStream.js`, `streamAdapter.js`), sandbox HTTP API (`sandboxApi.js`, `sandboxEvents.js`), thin terminal+sandbox launcher (`relay.js`), PWA policy |
 | `src/acp/`           | Agent Client Protocol server (stdio) exposing madz agents to IDEs and editors; gates for skills, memory, slash commands, and `editor.autoApprove` |
-| `src/agentProtocol/` | HTTP Agent Protocol server — `server.js`, `threads.js`, `auth.js` (API key / JWT HS256, `viewer`/`member`/`admin` roles), `permissions.js`, `protocol.js` |
+| `src/agentProtocol/` | Agent Protocol route family — `server.js`, `threads.js`, `auth.js` (API key / JWT HS256, `viewer`/`member`/`admin` roles), `permissions.js`, `protocol.js` |
 | `src/run/`           | Run continuation — `manager.js` (active run tracking), `buffer.js` (event buffering), `observer.js` (client fan-out), `reconnect.js` (single-use reconnect tokens, hashed, 30s TTL) |
 
-The AG-UI server is configured via the `agui` config section; ACP via `acp`. The Agent Protocol server is configured via environment variables (`MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`) and requires `enabled: true`; it defaults to port 8123 on `127.0.0.1`. See [FEATURES.md](./FEATURES.md#integration-servers) and [WEB_STREAMING.md](./WEB_STREAMING.md).
+The consolidated web server is configured via the `webRelay` config section, with per-route-family toggles (`webRelay.agui.enabled`, `webRelay.agentProtocol.enabled`); ACP via `acp`. Agent Protocol authentication is configured via environment variables (`MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`). See [FEATURES.md](./FEATURES.md#integration-servers) and [WEB_STREAMING.md](./WEB_STREAMING.md).
 
 ---
 

@@ -389,6 +389,29 @@ webRelay:
     - http://localhost:3000
   maxSessions: 5
   idleTimeoutMs: 300000
+  # AG-UI route family on the consolidated web server (POST /agui,
+  # POST /agui/stream, GET /agui/health). No host/port — the one server
+  # uses webRelay.host / webRelay.port.
+  agui:
+    enabled: false
+    allowedOrigins:
+      - http://localhost:3000
+    maxConnections: 10
+    streamEnabled: true
+  # Agent Protocol route family on the consolidated web server (/runs,
+  # /threads, /store, /assistants, /ok). Auth credentials come only from
+  # environment variables: MADZ_AGENT_PROTOCOL_API_KEY (legacy single key),
+  # MADZ_AGENT_PROTOCOL_API_KEYS (multi-user, `userId:secret[:role]` entries
+  # separated by `;`, roles: viewer|member|admin, default member), and
+  # MADZ_AGENT_PROTOCOL_JWT_SECRET (HS256; identity from the `sub`/`user_id`
+  # claim, role from the `role` claim). Threads, store namespaces, and RBAC
+  # are scoped per user when auth is configured.
+  agentProtocol:
+    enabled: false
+    allowedOrigins:
+      - http://localhost:3000
+    maxBodySize: 1048576
+    maxConcurrentRuns: 10
 vector:
   ftsTokenize: "porter unicode61"
   fulltext: true
@@ -396,18 +419,3 @@ vector:
   model: local
   projects: {}
   searchMode: hybrid
-# Agent Protocol server. Auth credentials come only from environment
-# variables: MADZ_AGENT_PROTOCOL_API_KEY (legacy single key),
-# MADZ_AGENT_PROTOCOL_API_KEYS (multi-user, `userId:secret[:role]` entries
-# separated by `;`, roles: viewer|member|admin, default member), and
-# MADZ_AGENT_PROTOCOL_JWT_SECRET (HS256; identity from the `sub`/`user_id`
-# claim, role from the `role` claim). Threads, store namespaces, and RBAC are
-# scoped per user when auth is configured.
-agentProtocol:
-  enabled: false
-  host: 127.0.0.1
-  port: 8123
-  maxBodySize: 1048576
-  maxConcurrentRuns: 10
-  allowedOrigins:
-    - http://localhost:3000

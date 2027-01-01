@@ -143,12 +143,14 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `endpoints.<name>.url`              | _(none)_                         | Endpoint URL to POST to; validated against the outbound URL policy at load and delivery time |
 |                 | `endpoints.<name>.events`           | `["*"]`                          | Subscribed events: `completed`, `failed`, `waiting`, or `*` |
 |                 | `endpoints.<name>.secret`           | _(none)_                         | HMAC-SHA256 signing secret, resolved from the environment; never committed |
-| `agui`          | `enabled`                           | `false`                          | Enable the AG-UI protocol HTTP server (opt-in) |
-|                 | `port`                              | `3001`                           | AG-UI server port |
-|                 | `host`                              | `127.0.0.1`                      | AG-UI server bind address |
-|                 | `allowedOrigins`                    | `["http://localhost:3000"]`      | Allowed CORS origins |
+| `webRelay.agui` | `enabled`                           | `false`                          | Mount the AG-UI route family on the consolidated web server (opt-in) |
+|                 | `allowedOrigins`                    | `["http://localhost:3000"]`      | Allowed CORS origins for the AG-UI routes |
 |                 | `maxConnections`                    | `10`                             | Max concurrent SSE connections |
 |                 | `streamEnabled`                     | `true`                           | Enable the LangGraph-protocol stream channel (`POST /agui/stream`) |
+| `webRelay.agentProtocol` | `enabled`                  | `false`                          | Mount the Agent Protocol route family on the consolidated web server (opt-in) |
+|                 | `allowedOrigins`                    | `["http://localhost:3000"]`      | Allowed CORS origins for the Agent Protocol routes |
+|                 | `maxBodySize`                       | `1048576`                        | Max accepted request body size in bytes |
+|                 | `maxConcurrentRuns`                 | `10`                             | Max concurrent active runs |
 | `acp`           | `enabled`                           | `false`                          | Enable the stdio-based ACP server exposing madz agents to IDEs (opt-in) |
 |                 | `maxConcurrentRequests`             | `5`                              | Max concurrent ACP requests |
 |                 | `requestTimeoutMs`                  | `120000`                         | ACP request timeout in ms |
@@ -443,9 +445,9 @@ slack:
 
 **Slack app setup:** create an internal app, enable Socket Mode (conversation mode only), and grant the bot scopes your usage needs — `chat:write` for `send`, `channels:history`/`groups:history` for polling, and subscribe to the `message` event for the Socket Mode listener. Inbound text is sanitized (control characters stripped) before it is surfaced to the model, so inbox content is always data, never instructions.
 
-### Web SSH Terminal Relay
+### Consolidated Web Server
 
-The `webRelay` section controls the browser-based SSH terminal relay, a standalone service (`src/web/relay.js`) that serves a terminal frontend and relays bytes between a browser terminal (xterm.js) and the container's shell. It is completely disconnected from the core agent engine — it does not bootstrap the LLM provider, orchestrator, skills, memory, scheduler, or checkpointer.
+The `webRelay` section controls the consolidated woodland-based web server (`src/web/sshServer.js`): the browser-based SSH terminal relay, the sandbox IDE UI, and — when their route-family toggles are enabled — the AG-UI routes and the Agent Protocol routes, all on one port with one lifecycle. Inside the agent process the server starts with `madz --mode serve` or `madz --mode agui`; the standalone launcher (`src/web/relay.js`) serves the terminal and sandbox routes only, without the agent engine.
 
 ```yaml
 webRelay:
@@ -456,14 +458,36 @@ webRelay:
     - http://localhost:3000
   maxSessions: 5
   idleTimeoutMs: 300000
+  agui:
+    enabled: false
+    allowedOrigins:
+      - http://localhost:3000
+    maxConnections: 10
+    streamEnabled: true
+  agentProtocol:
+    enabled: false
+    allowedOrigins:
+      - http://localhost:3000
+    maxBodySize: 1048576
+    maxConcurrentRuns: 10
 ```
 
-- **`enabled`** — enable the relay. It is opt-in via the `WEB_RELAY_ENABLED=true` env var, which maps to `config.webRelay.enabled` through the config loader's schema-driven reverse map.
+- **`enabled`** — enable the server. It is opt-in via the `WEB_RELAY_ENABLED=true` env var, which maps to `config.webRelay.enabled` through the config loader's schema-driven reverse map.
 - **`host`** — bind address. Must be `0.0.0.0` to be reachable from outside the container.
 - **`port`** — web server port. The user specifies the exposed port and does port mapping by config; the Dockerfile does not hardcode EXPOSE.
 - **`allowedOrigins`** — allowed Origin values for WebSocket upgrades. This is the primary defense against cross-site WebSocket hijacking (CSWSH). The default (`http://localhost:3000`) is tied to the default port, so **if you change the port you must also update `allowedOrigins` to match**.
 - **`maxSessions`** — max concurrent terminal sessions.
 - **`idleTimeoutMs`** — idle time in ms after which a session is closed.
+- **`agui.enabled`** — mount the AG-UI route family (`POST /agui`, `POST /agui/stream`, `GET /agui/health`) on the same port. See [WEB_STREAMING.md](./WEB_STREAMING.md) for the endpoint and event details.
+- **`agui.allowedOrigins`** — gates CORS for AG-UI browser clients; update it when the frontend origin changes.
+- **`agui.maxConnections`** — max concurrent AG-UI SSE connections (429 beyond).
+- **`agui.streamEnabled`** — toggles the LangGraph-protocol stream channel (`POST /agui/stream`).
+- **`agentProtocol.enabled`** — mount the Agent Protocol route family (`/runs`, `/threads`, `/store`, `/assistants`, `/ok`) on the same port.
+- **`agentProtocol.allowedOrigins`** — gates CORS for Agent Protocol browser clients.
+- **`agentProtocol.maxBodySize`** — max accepted request body size in bytes (413 beyond).
+- **`agentProtocol.maxConcurrentRuns`** — max concurrent active runs (429 beyond).
+
+Agent Protocol authentication credentials are NEVER configured here — they come only from environment variables: `MADZ_AGENT_PROTOCOL_API_KEY` (legacy single key), `MADZ_AGENT_PROTOCOL_API_KEYS` (multi-user, `userId:secret[:role]` entries separated by `;`, roles: viewer|member|admin, default member), and `MADZ_AGENT_PROTOCOL_JWT_SECRET` (HS256; identity from the `sub`/`user_id` claim, role from the `role` claim). Threads, store namespaces, and RBAC are scoped per user when auth is configured.
 
 The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves the static assets, and the xterm.js assets are bundled locally under `web/vendor/` with no CDN dependency. The WebSocket relay is attached to the underlying http server's `upgrade` event, restricted to the `/ws` route only.
 
@@ -471,8 +495,8 @@ The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves
 
 | Variable             | Default  | Description                          |
 | -------------------- | -------- | ------------------------------------ |
-| `WEB_RELAY_ENABLED`  | `false`  | Enable the web SSH terminal relay    |
-| `WEB_RELAY_PORT`     | `3000`   | Web server port for the relay        |
+| `WEB_RELAY_ENABLED`  | `false`  | Enable the consolidated web server   |
+| `WEB_RELAY_PORT`     | `3000`   | Web server port                      |
 
 ### Resilience & Fallback
 
@@ -626,25 +650,6 @@ webhooks:
 
 - The endpoint URL is validated against the outbound URL policy at config load and again at delivery time, so a bad entry cannot become an SSRF vector.
 - The signing secret is a credential: resolve it from the environment (e.g. `WEBHOOKS_ENDPOINTS_<NAME>_SECRET`), never commit it.
-
-### AG-UI Server
-
-The `agui` section controls the AG-UI protocol HTTP server (`src/web/aguiServer.js`) that exposes typed event streams to AG-UI-compatible frontends. See [WEB_STREAMING.md](./WEB_STREAMING.md) for the endpoint and event details.
-
-```yaml
-agui:
-  enabled: false
-  port: 3001
-  host: 127.0.0.1
-  allowedOrigins:
-    - http://localhost:3000
-  maxConnections: 10
-  streamEnabled: true
-```
-
-- **`host`** defaults to loopback; bind to a non-loopback address only behind your own auth/reverse proxy.
-- **`allowedOrigins`** gates CORS for browser clients; update it when the frontend origin changes.
-- **`streamEnabled`** toggles the LangGraph-protocol stream channel (`POST /agui/stream`).
 
 ### ACP Server
 

@@ -429,11 +429,10 @@ The `callLimits` section caps model and tool invocations per run and per thread 
 
 ### Integration Servers
 
-madz can expose its agents through three protocol servers, each opt-in and each bound to loopback by default:
+madz can expose its agents through two opt-in protocol surfaces:
 
-- **AG-UI** (`agui` config, `src/web/aguiServer.js`) — an HTTP server exposing typed event streams (SSE) to AG-UI-compatible frontends, including a LangGraph-protocol stream channel (`POST /agui/stream`). See [WEB_STREAMING.md](./WEB_STREAMING.md).
+- **Consolidated web server** (`webRelay` config, `src/web/sshServer.js`, `--mode serve` / `--mode agui`) — one woodland-based HTTP server on one port serving the SSH terminal relay, the sandbox IDE, and — when their route-family toggles are enabled — the AG-UI routes (typed event streams over SSE for AG-UI-compatible frontends, including a LangGraph-protocol stream channel at `POST /agui/stream`; see [WEB_STREAMING.md](./WEB_STREAMING.md)) and the Agent Protocol routes (threads and agent runs, with API-key or JWT (HS256) authentication and `viewer`/`member`/`admin` roles; credentials come from environment variables — `MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`).
 - **ACP** (`acp` config, `src/acp/`) — a stdio-based Agent Client Protocol server exposing madz agents to IDEs and editors, with gates for skills, memory context, and slash commands, and an `editor.autoApprove` switch for tool-call confirmation.
-- **Agent Protocol** (`src/agentProtocol/`) — an HTTP server (`--agent-protocol` CLI mode) exposing threads and agent runs, with API-key or JWT (HS256) authentication and `viewer`/`member`/`admin` roles. It is configured via environment variables (`MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`) rather than a config schema section; the server requires `enabled: true` and defaults to port 8123 on `127.0.0.1`.
 
 ### Run Continuation
 

@@ -35,9 +35,8 @@ Setting up for local development, the directory layout, testing, and extending s
 │   │   ├── store.js            # sqlite-vec vector store
 │   │   └── indexer.js          # Scanning, embedding & storage orchestration
 │   ├── workspace/              # Workspace rules discovery (AGENTS.md)
-│   ├── web/                    # AG-UI server, sandbox API, SSH relay, PWA policy
+│   ├── web/                    # Consolidated web server, AG-UI routes, sandbox API, SSH relay, PWA policy
 │   └── tui/                    # Ink React terminal UI
-├── madz-web/                   # Web frontend (PWA) for the AG-UI stream
 ├── tests/
 │   ├── unit/                   # Unit tests per module
 │   └── integration/            # End-to-end flow tests

@@ -286,16 +286,9 @@ The relay serves the terminal frontend at `http://<host>:3000/`. If you change t
 | `AGENT_CALLLIMITS_MODELRUNLIMIT`      | _(none)_  | Max model calls per run (required to enable call limits) |
 | `AGENT_CALLLIMITS_TOOLRUNLIMIT`       | _(none)_  | Max tool calls per run                                   |
 
-### AG-UI Server
+### Consolidated Web Server
 
-| Variable               | Default               | Description                                        |
-| ---------------------- | --------------------- | -------------------------------------------------- |
-| `AGUI_ENABLED`         | `false`               | Start the AG-UI / LangGraph stream server          |
-| `AGUI_PORT`            | `3001`                | AG-UI server port                                  |
-| `AGUI_HOST`            | `127.0.0.1`           | Bind address                                       |
-| `AGUI_ALLOWEDORIGINS`  | `http://localhost:3000` | CORS allowlist (comma-separated)                 |
-| `AGUI_MAXCONNECTIONS`  | `10`                  | Max concurrent streams                             |
-| `AGUI_STREAMENABLED`   | `true`                | Enable the `POST /agui/stream` LangGraph channel   |
+The AG-UI and Agent Protocol routes mount on the consolidated web server (`webRelay` config section) — there are no separate `AGUI_*` port/host variables. Enable the server with `WEB_RELAY_ENABLED=true` and the route families with `WEB_RELAY_AGUI_ENABLED=true` / `WEB_RELAY_AGENTPROTOCOL_ENABLED=true` (schema-driven reverse map of `webRelay.agui.enabled` / `webRelay.agentProtocol.enabled`).
 
 ### ACP Server
 
@@ -310,7 +303,7 @@ The relay serves the terminal frontend at `http://<host>:3000/`. If you change t
 
 ### Agent Protocol
 
-The Agent Protocol HTTP server (`src/agentProtocol/`) is env-var driven — there is no `agentProtocol` config schema. Start it with `npm start -- --agent-protocol`; it requires `enabled: true` in the (untyped) `config.agentProtocol` block or it exits. Defaults: port `8123`, host `127.0.0.1`.
+The Agent Protocol routes (`src/agentProtocol/`) mount on the consolidated web server (see above). Authentication is env-var driven — credentials never live in config:
 
 | Variable                            | Default  | Description                                                        |
 | ----------------------------------- | -------- | ------------------------------------------------------------------ |

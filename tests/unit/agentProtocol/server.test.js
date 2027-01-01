@@ -1,8 +1,31 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
-import { request as httpRequest } from "node:http";
-import { createAgentProtocolServer } from "../../../src/agentProtocol/server.js";
+import { request as httpRequest, createServer } from "node:http";
+import { createAgentProtocolHandler } from "../../../src/agentProtocol/server.js";
 import { createThreadRegistry, createStore } from "../../../src/agentProtocol/threads.js";
+
+/**
+ * Wrap an Agent Protocol handler in a minimal HTTP server for testing.
+ * @param {object} options - Handler options (config, dispatchProvider, etc.).
+ * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
+ */
+function mountHandler(options) {
+	const handler = createAgentProtocolHandler(options);
+	const server = createServer(async (req, res) => {
+		const handled = await handler(req, res);
+		if (!handled) {
+			res.writeHead(404, { "Content-Type": "application/json" });
+			res.end(JSON.stringify({ detail: "Not found" }));
+		}
+	});
+	return {
+		server,
+		close: () =>
+			new Promise((resolve) => {
+				server.close(() => resolve());
+			}),
+	};
+}
 
 /**
  * Make an HTTP request to the test server.
@@ -49,7 +72,7 @@ describe("agentProtocol/server", () => {
 			content: `Echo: ${message}`,
 			interrupted: false,
 		});
-		serverInfo = createAgentProtocolServer({
+		serverInfo = mountHandler({
 			config: {
 				allowedOrigins: ["http://localhost:3000"],
 				maxBodySize: 1024 * 1024,

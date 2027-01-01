@@ -54,7 +54,7 @@ export function parseTerminalSize(searchParams) {
 }
 
 /**
- * Create the browser-based SSH terminal relay server.
+ * Create the consolidated woodland-based web server.
  *
  * Woodland serves the static terminal frontend (air-gapped: the assets are
  * bundled locally under `web/`, no CDN). A WebSocket relay at `GET /ws` opens
@@ -62,16 +62,40 @@ export function parseTerminalSize(searchParams) {
  * validation on every upgrade is the primary defense against cross-site
  * WebSocket hijacking (CSWSH).
  *
+ * Optional route families mount on the same port when their config toggles
+ * are enabled: the AG-UI routes (`config.webRelay.agui.enabled`) and the
+ * Agent Protocol routes (`config.webRelay.agentProtocol.enabled`). Both need
+ * agent-engine dependencies, so they are injected by the caller (index.js)
+ * rather than imported here.
+ *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
+ * @param {Function} [opts.aguiHandler] - AG-UI route handler from
+ *   `createAguiHandler` (mounted when `webRelay.agui.enabled`).
+ * @param {Function} [opts.agentProtocolHandler] - Agent Protocol route handler
+ *   from `createAgentProtocolHandler` (mounted when
+ *   `webRelay.agentProtocol.enabled`).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
-export function createSshWebServer({ config, pty = ptyModule }) {
+export function createSshWebServer({
+	config,
+	pty = ptyModule,
+	aguiHandler = null,
+	agentProtocolHandler = null,
+}) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
 	const maxSessions = web.maxSessions ?? 5;
 	let sessionCount = 0;
+
+	// Route families: only mounted when enabled in config AND a handler was
+	// injected. Each handler returns false for paths outside its family.
+	const routeHandlers = [];
+	if (web.agui?.enabled && aguiHandler) routeHandlers.push(aguiHandler);
+	if (web.agentProtocol?.enabled && agentProtocolHandler) {
+		routeHandlers.push(agentProtocolHandler);
+	}
 
 	// Sandbox API setup
 	const sandboxRoot = config?.sandbox?.paths?.[0] ?? process.cwd();
@@ -85,10 +109,24 @@ export function createSshWebServer({ config, pty = ptyModule }) {
 	const app = woodland({ autoIndex: true });
 	app.files("/", WEB_DIR);
 
-	// Wrap the request handler to intercept sandbox API routes before woodland
+	// Wrap the request handler: sandbox API routes first, then the optional
+	// AG-UI / Agent Protocol route families, then the static frontend.
 	const requestHandler = (req, res) => {
 		if (handleSandboxRequest(req, res)) return;
-		app.route(req, res);
+		const dispatch = async () => {
+			for (const handler of routeHandlers) {
+				// eslint-disable-next-line no-await-in-loop -- sequential route families
+				const handled = await handler(req, res);
+				if (handled) return;
+			}
+			app.route(req, res);
+		};
+		dispatch().catch(() => {
+			if (!res.headersSent) {
+				res.writeHead(500, { "Content-Type": "application/json" });
+			}
+			res.end(JSON.stringify({ error: "Internal server error" }));
+		});
 	};
 
 	const server = createServer(requestHandler);

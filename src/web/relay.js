@@ -3,13 +3,17 @@ import { logger, flush as flushLogger } from "../shared/logger.js";
 import { createSshWebServer } from "./sshServer.js";
 
 /**
- * Standalone entry point for the browser-based SSH terminal relay.
+ * Thin launcher for the terminal + sandbox routes of the consolidated
+ * woodland-based web server, without the agent engine.
  *
- * The relay is a self-contained SSH tunnel/session service that is completely
- * disconnected from the core agent engine. It only needs the resolved config
- * (webRelay.port / webRelay.host / webRelay.allowedOrigins) and the logger.
- * It does NOT bootstrap the agent engine — no LLM provider, orchestrator,
- * skills, memory, scheduler, or checkpointer.
+ * The full server (SSH terminal relay, sandbox IDE, AG-UI routes, Agent
+ * Protocol routes) runs inside the agent process — start it with
+ * `madz --mode serve` or `madz --mode agui`. This launcher exists for
+ * terminal-only deployments: it serves the static frontend, the `/ws`
+ * terminal relay, and the sandbox IDE, but does NOT bootstrap the agent
+ * engine (no LLM provider, orchestrator, skills, memory, scheduler, or
+ * checkpointer), so the AG-UI and Agent Protocol route families are not
+ * available here even when their toggles are enabled.
  *
  * Run with: node src/web/relay.js
  */
