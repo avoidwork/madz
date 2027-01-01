@@ -272,6 +272,79 @@ The relay serves the terminal frontend at `http://<host>:3000/`. If you change t
 | `AGENT_DECISION_MODEL`    | `tev1:4b` | Decision model identifier                                       |
 | `AGENT_RECURSION_LIMIT`   | `1000`    | Max graph execution steps per call                              |
 | `AGENT_SAMPLING`          | `true`    | Enable the `sampling` tool; `false` disables registration       |
+| `AGENT_MEMORY_ENABLED`    | `true`    | Enable the memory context backend                               |
+| `AGENT_MEMORY_NAMESPACE`  | `thread`  | Memory namespace scope (`thread`, `assistant`, or `static`)     |
+| `AGENT_PII_ENABLED`       | `false`   | Redact/mask PII (email, credit card) in tool output             |
+
+### Resilience & Limits
+
+| Variable                              | Default   | Description                                              |
+| ------------------------------------- | --------- | -------------------------------------------------------- |
+| `AGENT_RESILIENCE_MODELRETRY_MAXRETRIES` | `0`       | Model call retry count (0 = no retries)                  |
+| `AGENT_RESILIENCE_MODELRETRY_INITIALDELAYMS` | `1000` | Base delay between model retries (ms)                    |
+| `AGENT_RESILIENCE_TOOLRETRY_MAXRETRIES`   | `0`       | Tool retry count for tools in the allowlist              |
+| `AGENT_CALLLIMITS_MODELRUNLIMIT`      | _(none)_  | Max model calls per run (required to enable call limits) |
+| `AGENT_CALLLIMITS_TOOLRUNLIMIT`       | _(none)_  | Max tool calls per run                                   |
+
+### AG-UI Server
+
+| Variable               | Default               | Description                                        |
+| ---------------------- | --------------------- | -------------------------------------------------- |
+| `AGUI_ENABLED`         | `false`               | Start the AG-UI / LangGraph stream server          |
+| `AGUI_PORT`            | `3001`                | AG-UI server port                                  |
+| `AGUI_HOST`            | `127.0.0.1`           | Bind address                                       |
+| `AGUI_ALLOWEDORIGINS`  | `http://localhost:3000` | CORS allowlist (comma-separated)                 |
+| `AGUI_MAXCONNECTIONS`  | `10`                  | Max concurrent streams                             |
+| `AGUI_STREAMENABLED`   | `true`                | Enable the `POST /agui/stream` LangGraph channel   |
+
+### ACP Server
+
+| Variable                 | Default  | Description                                        |
+| ------------------------ | -------- | -------------------------------------------------- |
+| `ACP_ENABLED`            | `false`  | Start the Agent Client Protocol server             |
+| `ACP_MAXCONCURRENTREQUESTS` | `5`   | Max concurrent ACP requests                        |
+| `ACP_REQUESTTIMEOUTMS`   | `120000` | Per-request timeout (ms)                           |
+| `ACP_EXPOSKILLS`         | `true`   | Expose skills over ACP                             |
+| `ACP_LOADMEMORY`         | `true`   | Load memory context for ACP sessions               |
+| `ACP_EXPOSESLASHCOMMANDS`| `true`   | Expose slash commands over ACP                     |
+
+### Agent Protocol
+
+The Agent Protocol HTTP server (`src/agentProtocol/`) is env-var driven — there is no `agentProtocol` config schema. Start it with `npm start -- --agent-protocol`; it requires `enabled: true` in the (untyped) `config.agentProtocol` block or it exits. Defaults: port `8123`, host `127.0.0.1`.
+
+| Variable                            | Default  | Description                                                        |
+| ----------------------------------- | -------- | ------------------------------------------------------------------ |
+| `MADZ_AGENT_PROTOCOL_API_KEYS`      | _(empty)_ | API keys as `userId:secret[:role]`, `;`-separated                  |
+| `MADZ_AGENT_PROTOCOL_API_KEY`       | _(empty)_ | Single API key (simpler alternative to the list above)             |
+| `MADZ_AGENT_PROTOCOL_JWT_SECRET`    | _(empty)_ | HS256 JWT signing secret                                           |
+
+Roles are `viewer`, `member`, or `admin`. See [THREAT_MODEL.md](./THREAT_MODEL.md) §7 for the auth model.
+
+### Webhooks
+
+| Variable             | Default  | Description                                          |
+| -------------------- | -------- | ---------------------------------------------------- |
+| `WEBHOOKS_ENABLED`   | `false`  | Enable webhook delivery (module implemented; production wiring pending) |
+| `WEBHOOKS_TIMEOUT`   | `30000`  | Per-request timeout (ms)                             |
+| `WEBHOOKS_MAXATTEMPTS` | `3`    | Delivery attempts per endpoint                       |
+
+### Cloud Sandbox
+
+| Variable                    | Default   | Description                                                        |
+| --------------------------- | --------- | ------------------------------------------------------------------ |
+| `SANDBOX_CLOUD_PROVIDERS`   | _(none)_  | Cloud providers to enable: `e2b`, `daytona`, `modal`, `runloop`, `deno`, `agentcore` |
+| `SANDBOX_CLOUD_TTL`         | `3600`    | Sandbox lifetime (seconds)                                         |
+| `SANDBOX_CLOUD_SCOPE`       | `thread`  | Sandbox scope (`thread` or `session`)                              |
+| `SANDBOX_CLOUD_TIMEOUT`     | `120000`  | Operation timeout (ms)                                             |
+
+### Memory Consolidation
+
+| Variable                              | Default      | Description                                    |
+| ------------------------------------- | ------------ | ---------------------------------------------- |
+| `MEMORY_CONSOLIDATION_ENABLED`        | `false`      | Enable the consolidation cron job              |
+| `MEMORY_CONSOLIDATION_CRON`           | `0 3 * * *`  | Consolidation schedule                         |
+| `MEMORY_CONSOLIDATION_RETENTIONDAYS`  | `90`         | Days to retain ephemeral memories              |
+| `MEMORY_CONSOLIDATION_PROMOTIONWINDOWDAYS` | `7`     | Window (days) for promoting memories           |
 
 ### Persistence
 

@@ -9,9 +9,12 @@ Setting up for local development, the directory layout, testing, and extending s
 ├── .husky/                     # Git hooks (lint, fmt, tests)
 ├── src/
 │   ├── agent/                  # Deep Agents orchestrator (coding-agent)
+│   ├── acp/                    # Agent Client Protocol server
+│   ├── agentProtocol/          # Agent Protocol HTTP server (REST + SSE)
 │   ├── config/                 # YAML parsing & Zod schema validation
 │   ├── memory/                 # Markdown file persistence
 │   ├── provider/               # LLM model factory (OpenAI)
+│   ├── run/                    # Run continuation (buffer, manager, reconnect)
 │   ├── shared/                 # Cross-cutting utilities (logger.js)
 │   ├── skills/                 # Agent Skills spec discovery, validation & permissions
 │   ├── sandbox/                # Process sandboxing & capability enforcement
@@ -32,7 +35,9 @@ Setting up for local development, the directory layout, testing, and extending s
 │   │   ├── store.js            # sqlite-vec vector store
 │   │   └── indexer.js          # Scanning, embedding & storage orchestration
 │   ├── workspace/              # Workspace rules discovery (AGENTS.md)
+│   ├── web/                    # AG-UI server, sandbox API, SSH relay, PWA policy
 │   └── tui/                    # Ink React terminal UI
+├── madz-web/                   # Web frontend (PWA) for the AG-UI stream
 ├── tests/
 │   ├── unit/                   # Unit tests per module
 │   └── integration/            # End-to-end flow tests

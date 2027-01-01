@@ -84,7 +84,7 @@ graph TD
 | File        | Purpose                                                                                                                                                                                                                                                                       |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config.js` | `ConfigSchema` (composed from `schemas/`), `DEFAULT_CONFIG`, `getSubAgentTemperature()`, `_setResolvedConfig()`                                                                                                                                                               |
-| `schemas/`  | Per-section Zod schemas: `providers.js`, `sandbox.js`, `memory.js`, `telemetry.js`, `schedules.js`, `tui.js`, `agent.js`, `lru.js`, `persistence.js`, `skillAgentMap.js`, `subAgentsTemperature.js`, `vector.js`, `image.js`, `calendar`/`email`/`search` (in `providers.js`) |
+| `schemas/`  | Per-section Zod schemas: `providers.js`, `sandbox.js`, `memory.js`, `telemetry.js`, `schedules.js`, `tui.js`, `agent.js`, `lru.js`, `persistence.js`, `skillAgentMap.js`, `subAgentsTemperature.js`, `vector.js`, `image.js`, `calendar`/`email`/`search` (in `providers.js`), `resilience.js`, `callLimits.js`, `fallbackModels.js`, `subAgentsFallbackModels.js`, `subAgentsInterruptOn.js`, `compiledGraphs.js`, `webhooks.js`, `agui.js`, `acp.js`, `dynamicPrompt.js`, `cloudSandbox.js`, `contextSchema.js` |
 | `loader.js` | `loadConfig()` — loads `config.yaml`, deep-merges defaults, `syncEnv()` materializes env-defined paths, resolves env vars, validates; `setConfigValue()` / `saveConfig()`                                                                                                     |
 | `patch.js`  | `applyDotPathMutation()` — dot-path mutation with Zod validation                                                                                                                                                                                                              |
 
@@ -131,6 +131,7 @@ The directory is created automatically (`mkdirSync({ recursive: true })`). If th
 | `openai.js`                | `createChatModel()` — produces `ChatOpenAI` from `ProviderConfig`                                  |
 | `tokenBudget.js`           | Shared rolling token budget (observed by TUI status bar and middleware)                            |
 | `tokenBudgetMiddleware.js` | `createTokenBudgetMiddleware()` — `wrapModelCall` middleware enforcing `rateLimit.maxTokensMinute` |
+| `modelFallbackMiddleware.js` | `createModelFallbackMiddleware()` — walks the `fallbackModels` chain (`provider:model`) when the primary model fails with a transient error (408/429/5xx or network error); never retries 4xx or aborts |
 
 The provider config includes an optional `encoding` field (mapped from `OPENAI_ENCODING` env var) that specifies the tiktoken encoder name for token counting. This is primarily useful when using non-OpenAI models via `OPENAI_BASE_URL`.
 
@@ -149,6 +150,14 @@ The provider instance is consumed by the Deep Agents orchestrator (`createDeepAg
 | `agentRegistry.js`    | Registry helpers for agent definitions                                                                                                                             |
 | `coreBackend.js`      | `createCoreBackend()` — `LocalShellBackend` (`rootDir: process.cwd()`, `virtualMode: false`, `inheritEnv: true`)                                                   |
 | `contextBackend.js`   | `createContextBackend(cwd)` — `FilesystemBackend` (`rootDir: memory/context/`, `virtualMode: false`)                                                               |
+| `storeBackend.js`     | `PersistentStore` — durable cross-session store backend (`memory/store/store.json` by default) used when `agent.memory.enabled`                                    |
+| `policyHooks.js`      | Sandbox policy-hook evaluation (`quota`, `contentFilter`, `auditLog`) in front of backend file operations; fail-closed                                             |
+| `compiledGraphs.js`   | Registers pre-compiled LangGraph graphs (`compiledGraphs` config) as additional delegation targets                                                                 |
+| `interpreterSubagents.js` | QuickJS code-interpreter `task()` global dispatching subagents, gated by `agent.interpreterSubagents` and capped by `agent.interpreterSubagentConcurrency`     |
+| `hitlMiddleware.js`   | Human-in-the-loop middleware — pauses gated tools (`agent.interruptOn`) for human review (`approve`/`edit`/`reject`/`respond`)                                     |
+| `dynamicSystemPromptMiddleware.js` | Appends `dynamicPrompt.fragments` text to the system message when the run context's `featureFlags` match                                                          |
+| `skillsMiddleware.js` | Skills middleware wiring for the orchestrator                                                                                                                      |
+| `langgraphFactory.js` | `makeGraph()` — the LangGraph graph entry point exported via `langgraph.json` for LangGraph Platform deployment                                                    |
 
 ---
 
@@ -245,6 +254,7 @@ There is no LLM response cache. An earlier cache-aside LRU layer (`src/cache/llm
 | `expireEphemeralMemories.js` | `expireEphemeralMemories()` — scans context directory, removes `.md` files with `ephemeral: true` + expired `expiresAt`; `isExpired()` — checks `expiresAt` against current time; `readEphemeralFile()` — extracts ephemeral metadata from frontmatter. Invoked non-blocking at startup via `queueMicrotask()`      |
 | `gc.js`                      | V8 garbage collection manager: `gc()` — triggers `global.gc()` with rate limiting (default 4 calls/hour, sliding window); `initGC()` — creates idle-timer controller with `onActivity()` reset and `stop()`; `isAvailable()` — checks `--expose-gc`; `getGcCalls()` / `_resetGcCalls()` — call tracking for testing |
 | `prompts.js`                 | `loadSystemPrompt()` — loads `prompts/SYSTEM_PROMPT.md`, strips YAML frontmatter if present                                                                                                                                                                                                                         |
+| `consolidate.js`             | `consolidateMemories()` — prunes ephemeral memories older than `retentionDays` and promotes recent ones to canonical memory; driven by the `memory-consolidation` cron job when `memory.consolidation.enabled`                                                                                                        |
 
 **Triple-Layer Architecture:**
 
@@ -280,6 +290,10 @@ Bundled skills (`.skills/`) always take precedence over a user skill (`skills/`)
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pathResolver.js` | `resolvePath()` / `assertPathAllowed()` — sandbox scope enforcement                                                                                                                 |
 | `urlFilter.js`    | `filterUrl()` — allows only `http:`/`https:`; hostname allowlist (host, `*.wildcard`, port, or origin + path prefix; a bare host matches only the default port). No built-in internal-address blocking |
+| `fileTransfer.js` | `createFileTransfer()` — host ↔ remote sandbox upload/download with a per-transfer size cap and default path mappings (`sandbox.fileTransfer`). **Module implemented; production wiring pending** |
+| `webhookDelivery.js` | `deliverWebhook()` — HMAC-SHA256-signed outbound lifecycle notifications with retry and URL validation (`webhooks` config). **Module implemented; production wiring pending** |
+| `notifyChannels.js` | Notification channel plumbing for sandbox events                                                                                                                                  |
+| `providers/`      | Cloud sandbox provider adapters — `e2b`, `daytona`, `modal`, `runloop`, `deno`, `agentcore` (`sandbox.cloud` config)                                                               |
 
 **Status:** both modules are live — `src/tools/common.js` uses `resolvePath()` for tool-side path validation, and the `api`, `graphql`, `decision` tools and the `web` tool's `browse` action call `filterUrl()` directly. The former process-sandbox runtime (`runner.js`, `envInjector.js`, `capability.js`, `timeoutHandler.js`, `index.js`) was removed as dead code: it had no production call path. Skills execute via the Deep Agents skill system, and scheduled skills via the system crontab (`node index.js --message "Run the <skill> skill"`).
 
@@ -357,7 +371,24 @@ The `reflection-daily` job (`30 23 * * *`) is seeded by `Cron._ensureReflectionJ
 | `useMouseScroll.js`                        | SGR mouse sequence parsing (wheel, drag, click)                |
 | `headerClick.js` / `linkHit.js` / `selectionLayout.js` / `openUrl.js` | Mouse click/selection/link layer |
 | `subagentStore.js` / `subagentsPanel.js`   | Subagent activity store and panel                              |
+| `todoStore.js` / `todoPanel.js`     | Todo-list store (pure fold of `todo` tool events) and progress-dashboard panel (`/todos`) |
+| `stateProjections.js` / `stateProjectionPanel.js` | Agent state projection registry (built-in `todos`, `reports`, `sandbox` renderers) and panel (`/projections`) |
 | `banner.js` / `statusBar.js` / `panels.js` | Startup banner, status indicator, panel definitions            |
+
+---
+
+## Integration Servers
+
+madz can expose its agents through several opt-in protocol servers, each bound to loopback by default. They are wired in `index.js` as alternative CLI modes alongside the TUI.
+
+| Directory            | Purpose                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/web/`           | AG-UI server (`aguiServer.js`, `aguiMapper.js`, `langGraphStream.js`, `streamAdapter.js`), sandbox HTTP API (`sandboxApi.js`, `sandboxEvents.js`), SSH terminal relay (`relay.js`, `sshServer.js`), PWA policy |
+| `src/acp/`           | Agent Client Protocol server (stdio) exposing madz agents to IDEs and editors; gates for skills, memory, slash commands, and `editor.autoApprove` |
+| `src/agentProtocol/` | HTTP Agent Protocol server — `server.js`, `threads.js`, `auth.js` (API key / JWT HS256, `viewer`/`member`/`admin` roles), `permissions.js`, `protocol.js` |
+| `src/run/`           | Run continuation — `manager.js` (active run tracking), `buffer.js` (event buffering), `observer.js` (client fan-out), `reconnect.js` (single-use reconnect tokens, hashed, 30s TTL) |
+
+The AG-UI server is configured via the `agui` config section; ACP via `acp`. The Agent Protocol server is configured via environment variables (`MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`) and requires `enabled: true`; it defaults to port 8123 on `127.0.0.1`. See [FEATURES.md](./FEATURES.md#integration-servers) and [WEB_STREAMING.md](./WEB_STREAMING.md).
 
 ---
 

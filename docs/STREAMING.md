@@ -20,6 +20,9 @@ Four layers participate:
   events into segment updates for the orchestrator's assistant bubble.
 - **`src/tui/subagentStore.js`** — `updateSubagentStore` folds `subagent_*`
   events into the SUBAGENTS panel store.
+- **`src/tui/todoStore.js`** — `createTodoStore` folds the `todo` tool's
+  `on_tool_start`/`on_tool_end` events into the TODO panel store (a `list`
+  result is an authoritative snapshot; mutations are targeted).
 - **`src/tui/messages.js`** — `coalesceSegments` is the shared coalescing
   routine used by both `messageList.js` and `subagentStore.js`.
 - **`src/tui/messageList.js`** — `updateMessage` delegates to `coalesceSegments`
@@ -54,6 +57,7 @@ rather than by type alone.
 | `clarify`                                                         | surfaces a clarification question, arms pending-clarify state (not a segment)                               |
 | `subagent_message` / `subagent_reasoning` / `subagent_tool`       | folded into the subagent store (message/reasoning/tool segments)                                            |
 | `subagent_tool_start` / `subagent_tool_end`                       | folded into the subagent store (running/completed tool calls)                                               |
+| `todo` tool events (`on_tool_start` / `on_tool_end`)              | folded into the todo store and rendered in the TODO panel (not segments)                                    |
 
 The `index` → `id` normalization happens at the segment-construction site: the
 message segment spreads `{ id: event.index }` when `event.index` is present, and

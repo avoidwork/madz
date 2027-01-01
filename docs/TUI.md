@@ -18,7 +18,7 @@ This is a **design blueprint** for the madz terminal interface. It describes the
 
 The interface is a terminal. Text flows in from the system, text flows out from the user. No panels, no tabs, no switching. One scrollable output area, one input line.
 
-> **Note:** "No panels, no tabs, no switching" is the **aspiration**, not the current state. The current implementation _does_ have a panel system (`skillsPanel`, `memoryPanel`, `settingsPanel`, `projectsPanel`, `sessionsPanel`, `subagentsPanel`) reachable via `/skills`, `/memories`, `/settings`, `/projects`, `/sessions`, `/subagents`. See §16 (Architectural Debt) for the proposal to remove them.
+> **Note:** "No panels, no tabs, no switching" is the **aspiration**, not the current state. The current implementation _does_ have a panel system (`skillsPanel`, `memoryPanel`, `settingsPanel`, `projectsPanel`, `sessionsPanel`, `subagentsPanel`, `todoPanel`, `stateProjectionPanel`) reachable via `/skills`, `/memories`, `/settings`, `/projects`, `/sessions`, `/subagents`, `/todos`, `/projections`. See §16 (Architectural Debt) for the proposal to remove them.
 
 The IRC layout is borrowed for its elegance: messages accumulate above, input sits at the bottom, scrolling is natural. But the content is code, output, system responses — not conversation.
 
@@ -63,10 +63,11 @@ App (src/tui/app.js)
 │   ├── FilePicker                 — `@` file autocomplete (fast-glob)
 │   └── CommandPicker              — `/` command autocomplete
 └── Panel views (conditional)      — SkillsPanel, MemoryPanel, SettingsPanel,
-                                     SessionsPanel, ProjectsPanel, SubagentsPanel
+                                     SessionsPanel, ProjectsPanel, SubagentsPanel,
+                                     TodoPanel, StateProjectionPanel
 ```
 
-> **Note:** The current implementation uses `ConversationArea`/`InputArea` as the top-level containers, with `ConversationPanel`/`InputPanel`/`StatusBar`/`FilePicker`/`CommandPicker` nested inside. The panel views (`/skills`, `/memories`, `/settings`, `/sessions`, `/projects`, `/subagents`) are separate views, not part of the conversation view.
+> **Note:** The current implementation uses `ConversationArea`/`InputArea` as the top-level containers, with `ConversationPanel`/`InputPanel`/`StatusBar`/`FilePicker`/`CommandPicker` nested inside. The panel views (`/skills`, `/memories`, `/settings`, `/sessions`, `/projects`, `/subagents`, `/todos`, `/projections`) are separate views, not part of the conversation view.
 
 ### Key Dependencies
 
@@ -348,9 +349,11 @@ Commands are parsed from input when Enter is pressed. The `CommandParser` class 
 | `/memories`                  | Open the memories panel                              |
 | `/skills`                    | Open the skills panel                                |
 | `/subagents`                 | Open the subagents panel                             |
+| `/todos`                     | Open the todo panel (agent todo progress dashboard)  |
+| `/projections`               | Open the state projections panel                     |
 | `/settings`                  | Open the settings panel                              |
 
-> **Note:** There are **16 registered commands** (quit, exit, provider, config, schedule, projects, clear, new, sessions, memories, skills, settings, subagents, help, gc, compact). The previously documented list of 14 was missing `/compact` and `/subagents`.
+> **Note:** There are **18 registered commands** (quit, exit, provider, config, schedule, projects, clear, new, sessions, memories, skills, settings, subagents, todos, projections, help, gc, compact). The previously documented list of 16 was missing `/todos` and `/projections`.
 
 ### Skill Execution
 
@@ -605,6 +608,14 @@ The `Escape` key triggers `handleInterrupt()`, which:
 
 Subagent activity is folded into a dedicated store (`src/tui/subagentStore.js`) keyed by stream namespace, and rendered live in the SUBAGENTS panel (`src/tui/subagentsPanel.js`). Each subagent's reasoning/message segments and tool calls are kept separate from the main conversation.
 
+### Todo Store
+
+Todo activity is folded into a dedicated store (`src/tui/todoStore.js`) — a pure fold of the `todo` tool's `on_tool_start`/`on_tool_end` events, mirroring `subagentStore.js`. `createTodoStore()` returns `{ todos, lastTouchedKey }`: a `list` result is treated as an authoritative snapshot, while `create`/`update`/`complete`/`delete` apply targeted mutations; malformed payloads are ignored. The store is rendered as a progress dashboard in the TODO panel (`src/tui/todoPanel.js`, `/todos`): status glyphs ✔/▶/○ for completed/in_progress/pending, `c` toggles hiding completed items, arrows and page keys scroll, and Escape returns to the conversation.
+
+### State Projections
+
+Agent state channels are rendered through a pluggable projection registry (`src/tui/stateProjections.js`) in the PROJECTIONS panel (`src/tui/stateProjectionPanel.js`, `/projections`). Built-in renderers exist for `todos`, `reports`, and `sandbox`; config-driven projections fall back to a default JSON renderer (`safeStringify`/`formatJson` with cycle detection and 10240-byte truncation). Navigation: j/k and arrows move, Enter/Space opens a projection's detail, Escape goes back to the list and then to the conversation. The panel switches to a wide layout when the terminal is wider than 80 columns.
+
 ---
 
 ## 13. Session & Persistence
@@ -738,7 +749,7 @@ Not dogma — predictability. When you're looking for streaming logic, you know 
 
 ### 16.4 Remove the Panel System Entirely
 
-The `panels.js`, `skillsPanel.js`, `memoryPanel.js`, `settingsPanel.js`, `subagentsPanel.js` files contradict the blueprint's philosophy ("No panels, no tabs, no switching"). If Jason needs to inspect skills or memory, those are commands (`/skills`, `/memories`) that produce output in the conversation stream — not separate UI surfaces. The TUI should be one thing: a terminal.
+The `panels.js`, `skillsPanel.js`, `memoryPanel.js`, `settingsPanel.js`, `subagentsPanel.js`, `todoPanel.js`, and `stateProjectionPanel.js` files contradict the blueprint's philosophy ("No panels, no tabs, no switching"). If Jason needs to inspect skills or memory, those are commands (`/skills`, `/memories`) that produce output in the conversation stream — not separate UI surfaces. The TUI should be one thing: a terminal.
 
 ### 16.5 Command Parser — Event-Driven, Not Switch-Driven
 

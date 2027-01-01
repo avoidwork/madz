@@ -37,7 +37,11 @@ This is a reference for **how the code actually runs** — the call chains and d
 - [Schedule Manager Lifecycle](#schedule-manager-lifecycle)
 - [Cron System](#cron-system)
 - [Memory Retention Cleanup](#memory-retention-cleanup)
+- [Memory Consolidation](#memory-consolidation)
 - [Profile Management](#profile-management)
+- [Model Fallback](#model-fallback)
+- [Integration Servers](#integration-servers)
+- [Run Continuation](#run-continuation)
 - [Shutdown Flow](#shutdown-flow)
 - [File Dependencies](#file-dependencies)
 
@@ -779,6 +783,24 @@ enforceMaxEntries(directory, maxEntries = 1000)
 └── return removed
 ```
 
+## Memory Consolidation
+
+**Entry:** `src/memory/consolidate.js` → `consolidateMemories()`
+
+Driven by the `memory-consolidation` cron job when `memory.consolidation.enabled` is `true` (default `false`).
+
+```
+consolidateMemories(options)
+├── scan memory/context/ for .md files with ephemeral frontmatter
+├── prune: remove ephemeral files older than retentionDays (default 90)
+├── promote: ephemeral files within promotionWindowDays (default 7) → canonical memory
+└── return { pruned, promoted }
+
+Cron job (memory-consolidation):
+├── cron: config.memory.consolidation.cron (default "0 3 * * *")
+└── installed into the system crontab by Cron.sync() like any other job
+```
+
 ## Profile Management
 
 **Entry:** `src/memory/profile.js` → `loadProfile(), saveProfile(), hasProfile(), formatProfileContext(), processOnboardingInput(), getAttribute(), sanitizeProfileData()`
@@ -802,6 +824,64 @@ ATTRIBUTES (12 known profile fields):
 ├── name, dob, relationship, pets, hobbies, expertise,
 ├── favorite bands, favorite books, favorite tv, favorite movies,
 └── location, notes (free-form)
+```
+
+## Model Fallback
+
+**Entry:** `src/provider/modelFallbackMiddleware.js` → `createModelFallbackMiddleware()`
+
+```
+model call fails
+├── classify the error:
+│   ├── transient (HTTP 408/429/500/502/503/504, network error) → continue
+│   └── 4xx client error or AbortError → re-throw, no fallback
+├── walk the fallbackModels chain (ordered "provider:model" entries)
+│   ├── subAgentsFallbackModels[agentName] overrides the chain for subagents
+│   └── first entry that succeeds wins
+└── chain exhausted → re-throw the original error
+
+agent.resilience.modelRetry (separate, per-call retry):
+├── re-dispatch the SAME model on transient errors with exponential backoff
+│   (backoffFactor 2, initialDelayMs 1000, maxRetries)
+└── never retries 4xx or user aborts
+```
+
+## Integration Servers
+
+**Entry:** `index.js` → `--agui` / `--acp` / `--agent-protocol` CLI modes
+
+```
+index.js (integration server modes)
+├── AG-UI (config.agui.enabled):
+│   └── createAguiServer(config) → HTTP server on config.agui.port (default 3001)
+│       ├── origin allowlist (config.agui.allowedOrigins), connection cap (maxConnections)
+│       ├── SSE event streams mapped from agent events (aguiMapper.js)
+│       └── POST /agui/stream → LangGraph-protocol channel (langGraphStream.js)
+├── ACP (config.acp.enabled):
+│   └── stdio Agent Client Protocol server (src/acp/)
+│       ├── gates: exposeSkills, loadMemory, exposeSlashCommands
+│       └── editor.autoApprove → tool-call confirmation behavior
+└── Agent Protocol (--agent-protocol; config.agentProtocol.enabled required):
+    └── runAgentProtocolServer() → createAgentProtocolServer({ config, dispatchProvider,
+        │   threadStore: { checkpointer } })
+        ├── defaults: port 8123, host 127.0.0.1
+        └── auth.js: API keys (MADZ_AGENT_PROTOCOL_API_KEYS, "userId:secret[:role]";
+            timing-safe compare) or JWT HS256 (MADZ_AGENT_PROTOCOL_JWT_SECRET);
+            roles viewer | member | admin
+```
+
+## Run Continuation
+
+**Entry:** `src/run/` — `manager.js`, `buffer.js`, `observer.js`, `reconnect.js`
+
+```
+run lifecycle:
+├── manager.js → tracks active runs (start, lookup, completion)
+├── buffer.js → buffers run events so a late subscriber can catch up
+├── observer.js → fans events out to connected clients
+└── reconnect.js → single-use reconnect tokens:
+    ├── token hashed at rest, 30-second TTL, max 5 attempts
+    └── a dropped client resumes the stream without replaying from the start
 ```
 
 ## Shutdown Flow
@@ -877,6 +957,21 @@ index.js
 │     └── tools/image → filesystem:read + network:outbound
 ├── sandbox/pathResolver.js → node:path  (live: tools/common.js)
 ├── sandbox/urlFilter.js → node:url  (live: tools/common.js, tools/web, tools/api, tools/graphql)
+├── sandbox/fileTransfer.js → createFileTransfer (module implemented; production wiring pending)
+├── sandbox/webhookDelivery.js → deliverWebhook (module implemented; production wiring pending)
+├── provider/modelFallbackMiddleware.js → fallbackModels chain walk
+├── agent/storeBackend.js → PersistentStore (memory/store/store.json)
+├── agent/policyHooks.js → quota / contentFilter / auditLog hooks (fail-closed)
+├── agent/hitlMiddleware.js → agent.interruptOn gating
+├── agent/dynamicSystemPromptMiddleware.js → dynamicPrompt.fragments + featureFlags
+├── agent/compiledGraphs.js → compiledGraphs config registration
+├── agent/interpreterSubagents.js → QuickJS task() subagent dispatch
+├── agent/langgraphFactory.js → makeGraph() (langgraph.json entry)
+├── memory/consolidate.js → consolidateMemories() (memory-consolidation cron job)
+├── run/ → manager.js, buffer.js, observer.js, reconnect.js — run continuation
+├── web/ → aguiServer.js, aguiMapper.js, langGraphStream.js, relay.js, sshServer.js
+├── acp/ → Agent Client Protocol server (stdio)
+├── agentProtocol/ → server.js, threads.js, auth.js, permissions.js, protocol.js
 ├── skills/registry.js → discoverer.js, validator.js, agentMapper.js
 ├── skills/discoverer.js → js-yaml, node:fs/promises, node:path
 ├── skills/validator.js → types.js (zod schemas)

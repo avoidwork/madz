@@ -118,6 +118,17 @@ Subagent discovery: each `subagents` custom event carries the full snapshot —
 replace your local copy with `event.data.subagents` rather than merging, since
 the server is the source of truth for status transitions.
 
+## Run continuation (`src/run/`)
+
+Runs execute independently of client connections. `RunManager` tracks each run
+(`pending` → `running` → `completed` / `failed` / `cancelled`), buffers its
+events in a `StreamBuffer` (default capacity 1000, completed runs retained for
+1 hour), and fans events out to observers via `ObserverRegistry`. A dropped
+client can reconnect with a single-use token from `ReconnectHandler` (30-second
+TTL, hashed at rest, max 5 attempts) and replay from the buffer with
+exponential backoff plus jitter. **Status: module implemented; production
+wiring pending** — the AG-UI server does not yet route through `RunManager`.
+
 ## Security
 
 - **CORS:** the server only sets `Access-Control-Allow-Origin` for origins in
