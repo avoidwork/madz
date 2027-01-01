@@ -92,6 +92,9 @@ function subagentTypeFromPayload(payload) {
  *   message text are not fed to the detector.
  * @param {boolean} [options.toolCalls=true] - Whether tool-call metadata is fed to the
  *   loop detector. When false, tool-call metadata is not evaluated for loops.
+ * @param {import("../run/buffer.js").StreamBuffer} [options.buffer] - Optional stream
+ *   buffer. When provided, each event emitted via streamingCallback is also pushed to
+ *   the buffer with a monotonically increasing sequence number.
  * @param {{push: Function, settle?: Function, reset: Function}} [options.loopDetector] - Loop
  *   detector. Each non-subagent message/reasoning delta is pushed to it together with
  *   the stream block's id (the content-block index for messages, `block.id` for
@@ -107,8 +110,18 @@ function subagentTypeFromPayload(payload) {
  * @returns {Promise<{content: string, reasoning: string, interrupted: boolean, lastEventType: string | null, loopDetected: boolean, loopContext: { kind: string, detail: string } | null, silentViolation: boolean}>}
  */
 export async function consumeStream(stream, streamingCallback, options = {}) {
+	// When a buffer is provided, wrap the callback to also push events to it.
+	const buffer = options.buffer;
+	let effectiveCallback = streamingCallback;
+	if (buffer) {
+		effectiveCallback = (event) => {
+			buffer.push(event);
+			if (streamingCallback) streamingCallback(event);
+		};
+	}
+
 	try {
-		return await drainStream(stream, streamingCallback, options);
+		return await drainStream(stream, effectiveCallback, options);
 	} finally {
 		// The turn is over (finished, interrupted, abandoned on a loop, or thrown):
 		// release the detector's lists so nothing from this turn is retained.
