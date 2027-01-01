@@ -21,6 +21,8 @@ import { createCopilotRetryMiddleware } from "../provider/copilotRetryMiddleware
 import { createContextCalibrationMiddleware } from "../provider/contextCalibration.js";
 import { createEvictionAwareFilesystemMiddleware } from "./evictionCeiling.js";
 import { createSkillsMiddleware } from "./skillsMiddleware.js";
+import { createModelRetryMiddleware } from "./middleware/modelRetry.js";
+import { createToolRetryMiddleware } from "./middleware/toolRetry.js";
 import {
 	buildToolConfig,
 	getToolsForAgentTypes,
@@ -611,6 +613,24 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			? createCopilotRetryMiddleware({ maxRetries: 3 })
 			: null;
 
+	// Resilience retry middleware. Registered conditionally based on config.
+	const resilience = config.agent?.resilience;
+	const modelRetryMiddleware =
+		resilience?.modelRetry?.maxRetries > 0
+			? createModelRetryMiddleware({
+					maxRetries: resilience.modelRetry.maxRetries,
+					backoffFactor: resilience.modelRetry.backoffFactor,
+					initialDelayMs: resilience.modelRetry.initialDelayMs,
+				})
+			: null;
+	const toolRetryMiddleware =
+		resilience?.toolRetry?.maxRetries > 0 && resilience?.toolRetry?.tools?.length > 0
+			? createToolRetryMiddleware({
+					maxRetries: resilience.toolRetry.maxRetries,
+					tools: resilience.toolRetry.tools,
+				})
+			: null;
+
 	// Replacement for deepagents' FilesystemMiddleware with an eviction ceiling
 	// fixed to fit image payloads. The library evicts any ToolMessage whose
 	// stringified content exceeds `toolTokenLimitBeforeEvict * 4` characters
@@ -677,6 +697,8 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 				: []),
 			summarizationMiddleware,
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
+			...(modelRetryMiddleware ? [modelRetryMiddleware] : []),
+			...(toolRetryMiddleware ? [toolRetryMiddleware] : []),
 			tokenBudgetMiddleware,
 			// Innermost: measures the request exactly as sent, against the raw response.
 			createContextCalibrationMiddleware({ model }),
