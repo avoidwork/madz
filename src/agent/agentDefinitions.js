@@ -124,18 +124,51 @@ export const AGENT_CONFIGS = [
 ];
 
 /**
+ * Domain error thrown when a subagent's final output does not conform to its
+ * declared `responseFormat` schema. Validation fails closed: the raw text is
+ * never passed through to the orchestrator (AGENTS.md §3.3).
+ */
+export class SubagentResponseFormatError extends Error {
+	/**
+	 * @param {string} agentName - Name of the subagent whose output failed validation
+	 * @param {string[]} fieldPaths - Dotted field paths that failed validation
+	 * @param {string} [message] - Optional override message
+	 */
+	constructor(agentName, fieldPaths, message) {
+		super(
+			message ??
+				`Subagent "${agentName}" response failed responseFormat validation at: ${fieldPaths.join(", ")}`,
+		);
+		this.name = "SubagentResponseFormatError";
+		/** @type {string} */
+		this.agentName = agentName;
+		/** @type {string[]} */
+		this.fieldPaths = fieldPaths;
+	}
+}
+
+/**
  * Create an agent definition with an asynchronously-loaded system prompt.
  * @param {string} name - Agent name identifier
  * @param {string} promptFile - Prompt filename (e.g., "CODING.md")
  * @param {string} description - Agent description
- * @returns {Promise<{ name: string, description: string, systemPrompt: string }>}
+ * @param {Object} [responseFormat] - Optional Zod schema constraining the
+ *   subagent's final output to a structured, validated result
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object }>}
  */
-async function createAgentDefinition(name, promptFile, description) {
+async function createAgentDefinition(name, promptFile, description, responseFormat) {
 	const agent = {
 		name,
 		description,
 		systemPrompt: "",
 	};
+
+	// Retain the optional responseFormat schema on the definition so
+	// createSubagentDefinitions() can wire it onto the deepagents SubAgent
+	// spec for structured-output validation.
+	if (responseFormat !== undefined) {
+		agent.responseFormat = responseFormat;
+	}
 
 	try {
 		let prompt = await readFile(join(PROMPTS_DIR, promptFile), "utf-8");
@@ -172,7 +205,9 @@ let agents = null;
 async function buildAllAgents() {
 	if (agents === null) {
 		agents = await Promise.all(
-			AGENT_CONFIGS.map((cfg) => createAgentDefinition(cfg.name, cfg.promptFile, cfg.description)),
+			AGENT_CONFIGS.map((cfg) =>
+				createAgentDefinition(cfg.name, cfg.promptFile, cfg.description, cfg.responseFormat),
+			),
 		);
 	}
 

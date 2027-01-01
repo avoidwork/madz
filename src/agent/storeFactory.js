@@ -214,7 +214,10 @@ export function createStore(config) {
 		logger.info({ storePath }, "[store] Persistent memory store enabled");
 		return { store, persistent: true };
 	} catch (err) {
-		logger.error({ error: err.message, storePath }, "[store] Failed to initialize persistent store; falling back to in-memory");
+		logger.error(
+			{ error: err.message, storePath },
+			"[store] Failed to initialize persistent store; falling back to in-memory",
+		);
 		return { store: new InMemoryStore(), persistent: false };
 	}
 }
