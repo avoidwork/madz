@@ -43,6 +43,7 @@ export {
 	DynamicPromptFragmentConditionSchema,
 } from "./dynamicPrompt.js";
 export { FallbackModelsSchema, FallbackModelSpecSchema } from "./fallbackModels.js";
+export { ResilienceSchema, ModelRetrySchema, ToolRetrySchema } from "./resilience.js";
 export { SubAgentsFallbackModelsSchema } from "./subAgentsFallbackModels.js";
 export { SubAgentsInterruptOnSchema, InterruptOnConfigSchema } from "./subAgentsInterruptOn.js";
 export { BackendsSchema, BackendEntrySchema } from "./backends.js";

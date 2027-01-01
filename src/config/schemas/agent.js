@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResilienceSchema } from "./resilience.js";
 
 /**
  * Configuration for the structured-decision tool.
@@ -137,4 +138,12 @@ export const AgentSchema = z.object({
 	 * @type {z.ZodRecord}
 	 */
 	interruptOn: z.record(z.string(), z.union([z.boolean(), InterruptOnEntrySchema])).default({}),
+	/**
+	 * Transient error resilience configuration (issue #2844): model retry
+	 * with exponential backoff and tool-allowlist-scoped retry. Model
+	 * fallback lives in the top-level `fallbackModels` section (#2890),
+	 * not here. Defaults are no-op — the feature is opt-in.
+	 * @type {z.ZodObject}
+	 */
+	resilience: ResilienceSchema.default({}),
 });

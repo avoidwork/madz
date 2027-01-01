@@ -13,6 +13,8 @@ import { RemoveMessage } from "@langchain/core/messages";
 import {
 	modelCallLimitMiddleware,
 	toolCallLimitMiddleware,
+	modelRetryMiddleware,
+	toolRetryMiddleware,
 	piiMiddleware,
 	ToolStrategy,
 	ProviderStrategy,
@@ -28,7 +30,10 @@ import { getModelContextLength } from "../provider/modelInfo.js";
 import { getActiveProviderConfig, getActiveProviderName } from "../provider/index.js";
 import { createTokenBudgetMiddleware } from "../provider/tokenBudgetMiddleware.js";
 import { createCopilotRetryMiddleware } from "../provider/copilotRetryMiddleware.js";
-import { createModelFallbackMiddleware } from "../provider/modelFallbackMiddleware.js";
+import {
+	createModelFallbackMiddleware,
+	shouldFallback,
+} from "../provider/modelFallbackMiddleware.js";
 import { createContextCalibrationMiddleware } from "../provider/contextCalibration.js";
 import { createEvictionAwareFilesystemMiddleware } from "./evictionCeiling.js";
 import { loadCustomBackends } from "./backendRegistry.js";
@@ -613,6 +618,54 @@ export async function compactAgentContext(agent, config, sessionState, options =
 }
 
 /**
+ * Build the transient error resilience middlewares from the
+ * `agent.resilience` config section (issue #2844). Returns an empty array
+ * when the section is unconfigured (no-op defaults), so the default config
+ * registers neither middleware and behavior is unchanged.
+ *
+ * Model retry uses the same transient-error predicate as the fallback
+ * middleware (`shouldFallback`: 408/429/5xx and network errors, never 4xx
+ * client errors or aborts) so the two layers agree on what is transient.
+ * Tool retry is scoped to the configured tool-name allowlist; an empty
+ * allowlist registers nothing (an empty langchain filter would retry ALL
+ * tools, which is the opposite of the spec).
+ *
+ * @param {Object} [resilience] - The `agent.resilience` config section (may be empty)
+ * @returns {Object[]} Array of middleware instances (empty when unconfigured)
+ */
+export function buildResilienceMiddlewares(resilience) {
+	const { modelRetry, toolRetry } = resilience ?? {};
+	const middlewares = [];
+
+	if (modelRetry && modelRetry.maxRetries > 0) {
+		middlewares.push(
+			modelRetryMiddleware({
+				maxRetries: modelRetry.maxRetries,
+				backoffFactor: modelRetry.backoffFactor,
+				initialDelayMs: modelRetry.initialDelayMs,
+				// Propagate the error after exhaustion so the fallback
+				// middleware (registered outside this layer) can act on it.
+				onFailure: "error",
+				retryOn: shouldFallback,
+			}),
+		);
+	}
+
+	if (toolRetry && toolRetry.maxRetries > 0 && toolRetry.tools?.length > 0) {
+		middlewares.push(
+			toolRetryMiddleware({
+				maxRetries: toolRetry.maxRetries,
+				tools: toolRetry.tools,
+				onFailure: "error",
+				retryOn: shouldFallback,
+			}),
+		);
+	}
+
+	return middlewares;
+}
+
+/**
  * Build the call-limit middlewares for runaway protection from the
  * `callLimits` config section. Returns an empty array when no limits are
  * configured (limits are opt-in), so the default config registers neither
@@ -1044,6 +1097,12 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		orchestratorTools.map((t) => t.name),
 	);
 
+	// Transient error resilience middleware (issue #2844): model retry and
+	// tool-allowlist retry. Empty when `agent.resilience` is unconfigured
+	// (no-op defaults), so behavior is unchanged. Model fallback is NOT built
+	// here — it is the `modelFallbackMiddleware` registered above (#2890).
+	const resilienceMiddleware = buildResilienceMiddlewares(config.agent.resilience);
+
 	const agent = createDeepAgent({
 		model,
 		tools: orchestratorTools,
@@ -1099,6 +1158,12 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			...(modelFallbackMiddleware ? [modelFallbackMiddleware] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
+			// Transient error resilience (issue #2844). Empty when
+			// `agent.resilience` is unconfigured (opt-in). Positioned after the
+			// token-budget middleware so retries happen within a single window
+			// charge, and before context calibration so the final request is
+			// measured as sent.
+			...resilienceMiddleware,
 			// Runaway protection: per-run/per-thread model and tool call caps.
 			// Empty when `callLimits` is unconfigured (opt-in).
 			...buildCallLimitMiddlewares(config.callLimits, checkpointer),
