@@ -137,6 +137,11 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `<name>.description`                | _(none)_                         | Optional description for the delegation target |
 |                 | `<name>.tools`                      | _(none)_                         | Optional tool allowlist for the compiled graph |
 |                 | `<name>.mode`                       | _(none)_                         | `isolated` or `fork` execution mode |
+| `subAgentsAsync` | `<name>.graphId`                   | _(none)_                         | Required graph identifier of the remote Agent Protocol subagent (non-empty; validated at startup) |
+|                 | `<name>.url`                       | _(none)_                         | Remote Agent Protocol server URL; validated against the `api.allowlist` outbound policy at startup. When unset, the SDK defaults to the local server (`http://localhost:8123`) |
+|                 | `<name>.headers`                   | `{}`                             | Optional headers sent to the remote server (credentials resolved from the environment, never committed) |
+|                 | `<name>.notifyParent`              | _(unset)_                        | Whether the remote server may wake the parent agent on task completion |
+|                 | `<name>.mode`                      | `isolated`                       | `isolated` or `fork` execution mode |
 | `webhooks`      | `enabled`                           | `false`                          | Enable webhook delivery of async subagent notifications (opt-in) |
 |                 | `timeout`                           | `30000`                          | Per-attempt delivery timeout in ms |
 |                 | `maxAttempts`                       | `3`                              | Max delivery attempts (first try plus retries) |
@@ -634,6 +639,24 @@ sandbox:
 
 - **Policy hooks** are evaluated before backend operations (`read`, `readRaw`, `write`, `edit`, `delete` — or all operations when `operations` is omitted). Evaluation is fail-closed: a hook error blocks the operation.
 - Config is data, not code — each entry references a registered hook by name (`quota`, `contentFilter`, `auditLog`); unknown names fail config validation.
+
+### Async Subagents
+
+The `subAgentsAsync` section declares remote Agent Protocol subagents the orchestrator may launch in the background (`start_async_task` / `check_async_task` / `update_async_task` / `cancel_async_task` / `list_async_tasks` tools). It is experimental and off by default — the section defaults to `{}`, so the feature requires explicit opt-in per subagent. Dispatch is owned by the deepagents SDK (`createAsyncSubAgentMiddleware`, auto-wired by the presence of `graphId`); madz validates each entry at orchestrator startup (`src/agent/asyncSubagents.js`): `graphId` must be a non-empty string and `url` (when present) must pass the `api.allowlist` outbound policy — the same SSRF defense as webhook endpoints. Invalid entries are logged and skipped; startup never fails on a bad entry.
+
+```yaml
+subAgentsAsync:
+  researcher:
+    graphId: research-agent          # required; identifies the graph on the remote server
+    url: https://agents.example.com  # optional; defaults to the local server (http://localhost:8123)
+    headers: {}                      # optional; credentials resolved from the environment
+    notifyParent: true               # optional; may the remote server wake the parent?
+    mode: isolated                   # isolated | fork
+```
+
+- **Governance caveat:** async subagents run **remotely**. In-process governance — tool classifications (`TOOL_CLASSIFICATIONS`), `sandbox.permissions`, and the skills middleware — does **not** apply to them. The remote Agent Protocol server's own authentication and permissions govern what the subagent can do. A startup warning is emitted whenever at least one valid async subagent is configured.
+- **Limitation:** `graphId` is validated non-empty only. Remote graphs live on remote servers, which own their graph registries — madz performs no local registry check.
+- Completion notifications are delivered through the [webhooks](#webhooks) path when `webhooks.enabled` is true.
 
 ### Webhooks
 

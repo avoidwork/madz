@@ -68,6 +68,8 @@ The orchestrator also manages two filesystem backends via the deepagents `Compos
 
 **Subagent execution modes:** Subagents run isolated by default. `agent.subagentForkMode` is a global kill switch — when `false` (the default), any `mode: "fork"` declared on an agent definition is stripped before the spec reaches the deepagents SDK; when `true`, fork-capable agents inherit the parent's conversation history (compacted) at the cost of prompt-cache prefixes. The QuickJS code interpreter's `task()` global can dispatch subagents directly, gated by the `agent.interpreterSubagents` allowlist (empty = all configured subagents) and capped by `agent.interpreterSubagentConcurrency` (default 8). The `compiledGraphs` config section registers pre-compiled LangGraph graphs as additional delegation targets — see [CONFIGURATION.md](./CONFIGURATION.md#compiled-graphs).
 
+**Async subagents:** The `subAgentsAsync` config section declares remote Agent Protocol subagents the orchestrator launches in the background (experimental, off by default — explicit opt-in per subagent). Dispatch is owned by the deepagents SDK; madz validates each entry at startup (url against the `api.allowlist` outbound policy, non-empty `graphId`) and skips invalid entries with a warning. **Governance caveat:** async subagents run remotely, so in-process governance (tool classifications, sandbox permissions, skills middleware) does not apply — the remote Agent Protocol server's own auth/permissions govern. Completion notifications are delivered through the webhooks path — see [CONFIGURATION.md](./CONFIGURATION.md#async-subagents).
+
 ### Built-in Tools
 
 All built-in tools are defined in `src/tools/` and registered as LangChain tools, gated by sandbox permissions.
