@@ -9,14 +9,13 @@ agent:
     enabled: true         # false = ephemeral InMemoryStore, no /memories/ route
     namespace: thread     # store namespace strategy: thread | assistant | static
     # storePath: memory/store/store.json # persistent store file (default under app memory dir)
-# pii:                    # PII redaction at the model-call boundary (opt-in)
-#   enabled: false        # true = scrub user messages + tool results before the model call
-#   detectors:            # defaults: email/redact + credit_card/mask
-#     - type: email       # built-in: email | credit_card | ip | mac_address | url
-#       strategy: redact  # strategy: redact | mask | hash | block
-#     - type: employee_id # custom types require a "pattern" regex, e.g.:
-#       strategy: hash
-#       pattern: "EMP-[0-9]+"
+  pii:
+    enabled: false
+    detectors:
+      - type: email
+        strategy: redact
+      - type: credit_card
+        strategy: mask
   generalPurposeAgent: false # true = deepagents injects the 'general-purpose' catch-all subagent for open-ended tasks
   recursionLimit: 100000
   sampling: true          # false = tool not registered
@@ -40,11 +39,11 @@ browser:
   networkIdleMs: 500
   sessionIdleTimeoutMs: 300000
   timeoutMs: 30000
-# callLimits: # runaway protection (opt-in): uncomment and set limits
-#   modelRunLimit: 1000      # max model calls per run (required when section present)
-#   modelThreadLimit: 5000   # max model calls per thread (optional; requires a checkpointer)
-#   toolRunLimit: 2000       # max tool calls per run (required when section present)
-#   toolThreadLimit: 10000   # max tool calls per thread (optional; requires a checkpointer)
+callLimits:
+  modelRunLimit: 1000
+  modelThreadLimit: 5000
+  toolRunLimit: 2000
+  toolThreadLimit: 10000
 calendar:
   active: google
   google:
@@ -248,15 +247,6 @@ sandbox:
     - "/dev"
   pdf:
     maxFileSize: 52428800
-  # Backend policy hooks: programmatic allow/deny validation on backend operations.
-  # Each entry references a registered hook by name (quota, contentFilter, auditLog).
-  # Example:
-  # policyHooks:
-  #   - name: write-quota
-  #     hook: quota
-  #     operations: ["write", "edit"]
-  #     options:
-  #       maxBytes: 1048576
   policyHooks: []
   permissions:
     - filesystem:read
@@ -335,16 +325,7 @@ subAgentsReasoning:
   testing: medium
   textEditor: low
   translator: low
-# Experimental async subagents (off by default). Each entry describes a remote
-# Agent Protocol subagent the orchestrator may launch in the background. `graphId`
-# is required; `url`, `headers`, `notifyParent`, and `mode` (isolated|fork) are
-# optional. See docs/FEATURES.md.
-# subAgentsAsync:
-#   research:
-#     graphId: research-agent
-#     url: https://agent.example.com
-#     notifyParent: true
-#     mode: isolated
+subAgentsAsync: {}
 subAgentsTemperature:
   "code-review": 0.1
   coding: 0.3
@@ -394,24 +375,12 @@ webRelay:
     - http://localhost:3000
   maxSessions: 5
   idleTimeoutMs: 300000
-  # AG-UI route family on the consolidated web server (POST /agui,
-  # POST /agui/stream, GET /agui/health). No host/port — the one server
-  # uses webRelay.host / webRelay.port.
   agui:
     enabled: false
     allowedOrigins:
       - http://localhost:3000
     maxConnections: 10
     streamEnabled: true
-  # Agent Protocol route family on the consolidated web server (/runs,
-  # /threads, /store, /assistants, /ok). Auth credentials are modeled here
-  # under `auth`: apiKey (legacy single key), apiKeys (multi-user,
-  # `userId:secret[:role]` entries separated by `;`, roles: viewer|member|admin,
-  # default member), and jwtSecret (HS256; identity from the `sub`/`user_id`
-  # claim, role from the `role` claim). Secret values may reference environment
-  # variables via `${VAR}` interpolation so raw secrets never need to be
-  # committed. Threads, store namespaces, and RBAC are scoped per user when
-  # auth is configured.
   agentProtocol:
     enabled: false
     allowedOrigins:
