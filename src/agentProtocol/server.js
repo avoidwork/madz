@@ -99,7 +99,12 @@ function zodMessage(err) {
  *   overrides (used by tests). Defaults to fresh in-memory instances.
  * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
  */
-export function createAgentProtocolServer({ config = {}, dispatchProvider, threadStore = {} }) {
+export function createAgentProtocolServer({
+	config = {},
+	dispatchProvider,
+	threadStore = {},
+	runManager = null,
+}) {
 	const allowedOrigins = config.allowedOrigins || ["http://localhost:3000"];
 	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
 	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
@@ -465,6 +470,26 @@ export function createAgentProtocolServer({ config = {}, dispatchProvider, threa
 					return;
 				}
 				await handleStore(req, res, pathname, parsed.body);
+				return;
+			}
+			// GET /runs/:id/status — poll run state without streaming
+			const runStatusMatch = pathname.match(/^\/runs\/([^/]+)\/status$/);
+			if (runStatusMatch && req.method === "GET") {
+				const runId = runStatusMatch[1];
+				const runState = runManager?.getRun(runId);
+				if (!runState) {
+					writeJson(res, 404, { detail: "Run not found" });
+					return;
+				}
+				writeJson(res, 200, {
+					runId: runState.runId,
+					status: runState.status,
+					threadId: runState.threadId,
+					createdAt: runState.createdAt,
+					updatedAt: runState.updatedAt,
+					eventCount: runState.buffer.getEventCount(),
+					lastSeq: runState.buffer.getLatestSeq(),
+				});
 				return;
 			}
 			writeJson(res, 404, { detail: "Not found" });
