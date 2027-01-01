@@ -881,8 +881,8 @@ async function runWebServer() {
 		app.get("/runs/:runId/status", agentProtocol.handleRunStatus);
 	}
 
-	if (config.acp?.enabled && config.acp.transport === "http") {
-		const { createAcpContext } = await import("./src/acp/routes.js");
+	if (config.acp?.enabled) {
+		const { createAcpContext } = await import("./src/acp/index.js");
 		const acp = createAcpContext({
 			dispatchMessage: (message, _provider, streamingCallback, signal) =>
 				callProvider(message, streamingCallback, signal),
@@ -925,7 +925,7 @@ async function runWebServer() {
 		const families = ["terminal", "sandbox"];
 		if (webConfig.agui?.enabled) families.push("agui");
 		if (webConfig.agentProtocol?.enabled) families.push("agentProtocol");
-		if (config.acp?.enabled && config.acp.transport === "http") families.push("acp");
+		if (config.acp?.enabled) families.push("acp");
 		logger.info(
 			`[web] Consolidated web server listening on http://${webConfig.host}:${webConfig.port} (${families.join(", ")})`,
 		);
@@ -942,76 +942,6 @@ async function runWebServer() {
 		await flushLogger();
 		process.exit(0);
 	});
-}
-
-/**
- * Start the ACP server over stdio, wiring the orchestrator into the
- * Agent Client Protocol request handler.
- * @returns {Promise<void>}
- */
-async function runAcp() {
-	const { createAcpServer } = await import("./src/acp/server.js");
-	const acpConfig = config.acp || {};
-
-	if (!acpConfig.enabled) {
-		logger.info("[acp] ACP server disabled in config. Set acp.enabled: true to enable.");
-		process.exit(0);
-	}
-
-	// Build tool list from the registry
-	const listTools = () => {
-		const tools = [];
-		if (registry) {
-			for (const skill of registry.list()) {
-				if (!skill.disabled) {
-					tools.push({ name: skill.name, description: skill.description || "" });
-				}
-			}
-		}
-		return tools;
-	};
-
-	// Build skill list from the registry
-	const listSkills = () => {
-		const skills = [];
-		if (registry) {
-			for (const skill of registry.list()) {
-				if (!skill.disabled) {
-					skills.push({
-						name: skill.name,
-						description: skill.description || "",
-						metadata: skill.metadata || {},
-					});
-				}
-			}
-		}
-		return skills;
-	};
-
-	// Dispatch messages to the orchestrator
-	const dispatchMessage = async (content, callback) => {
-		return callProvider(content, callback);
-	};
-
-	const server = createAcpServer({
-		dispatchMessage,
-		listTools,
-		listSkills,
-		config: acpConfig,
-	});
-
-	server.start();
-	logger.info("[acp] ACP server started on stdio");
-
-	// Keep the process alive until stdin closes
-	await new Promise((resolve) => {
-		process.stdin.on("end", resolve);
-		process.stdin.on("close", resolve);
-	});
-
-	server.stop();
-	await runShutdown();
-	await flushLogger();
 }
 
 async function main() {
@@ -1037,10 +967,7 @@ async function main() {
 	await bootstrap();
 
 	const mode =
-		args.mode === "interactive" ||
-		args.mode === "agui" ||
-		args.mode === "acp" ||
-		args.mode === "serve"
+		args.mode === "interactive" || args.mode === "agui" || args.mode === "serve"
 			? args.mode
 			: "chat";
 	const chatSessionId = args.session || "";
@@ -1048,8 +975,6 @@ async function main() {
 
 	if (mode === "agui" || mode === "serve") {
 		await runWebServer();
-	} else if (mode === "acp") {
-		await runAcp();
 	} else if (mode === "chat") {
 		let exitCode = 0;
 		try {

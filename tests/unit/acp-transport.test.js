@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { createAcpHandler } from "../../src/acp/server.js";
+import { createAcpHandler } from "../../src/acp/index.js";
 import { ErrorCodes } from "../../src/acp/protocol.js";
 
 /**

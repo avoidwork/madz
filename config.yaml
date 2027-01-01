@@ -367,6 +367,21 @@ tui:
     tokens: true
     version: true
   toolCallCollapsed: true
+acp:
+  enabled: false
+  maxConcurrentRequests: 5
+  requestTimeoutMs: 120000
+  exposeSkills: true
+  loadMemory: true
+  exposeSlashCommands: true
+  auth:
+    apiKey: ""
+    apiKeys: ""
+    jwtSecret: ""
+  editor:
+    type: ""
+    workspaceRoot: ""
+    autoApprove: false
 webRelay:
   enabled: false
   host: 0.0.0.0

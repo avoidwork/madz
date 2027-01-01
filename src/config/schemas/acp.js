@@ -14,16 +14,16 @@ export const AcpEditorSchema = z.object({
 });
 
 /**
- * ACP (Agent Client Protocol) server configuration.
- * Controls the ACP server that exposes madz agents to IDEs over stdio
- * (default) or a woodland-based HTTP transport for containerized setups.
+ * ACP (Agent Client Protocol) configuration.
+ *
+ * ACP exposes madz agents to IDEs over JSON-RPC 2.0 on the consolidated
+ * woodland web server — a single route family at `POST /acp`. There is no
+ * second transport: every request goes through the one server.
  * @type {z.ZodObject}
  */
 export const AcpSchema = z.object({
-	/** Whether the ACP server is enabled */
+	/** Whether the ACP route family is mounted */
 	enabled: z.boolean().default(false),
-	/** Transport binding: "stdio" (default, backward compatible) or "http" (mounts POST /acp on the consolidated webRelay server) */
-	transport: z.enum(["stdio", "http"]).default("stdio"),
 	/** Auth credentials for the http transport (Bearer API key or HS256 JWT); env-interpolatable */
 	auth: z
 		.object({
