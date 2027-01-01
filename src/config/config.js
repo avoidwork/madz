@@ -36,6 +36,8 @@ import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
 import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
 import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
+import { AguiSchema } from "./schemas/agui.js";
+import { AcpSchema } from "./schemas/acp.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -111,6 +113,8 @@ export const ConfigSchema = z.object({
 	poppy: PoppyConfigSchema.default({}),
 	fallbackModels: FallbackModelsSchema,
 	subAgentsFallbackModels: SubAgentsFallbackModelsSchema,
+	agui: AguiSchema.default({}),
+	acp: AcpSchema.default({}),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,

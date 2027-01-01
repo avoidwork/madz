@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CloudSandboxSchema } from "./cloudSandbox.js";
 
 /** A positive integer byte count. */
 const bytes = (n) => z.number().int().positive().default(n);
@@ -27,4 +28,17 @@ export const SandboxScopeSchema = z.object({
 	git: z.object({ maxBuffer: bytes(67108864) }).prefault({}),
 	pdf: z.object({ maxFileSize: bytes(52428800) }).prefault({}),
 	audio: z.object({ maxFileSize: bytes(26214400) }).prefault({}),
+	// --- File transfer settings for remote sandbox environments ---
+	fileTransfer: z
+		.object({
+			/** Maximum file size for upload/download operations (default: 10 MB). */
+			maxFileSize: bytes(10485760),
+			/** Default upload path mappings (host path → sandbox path). */
+			uploadMappings: z.record(z.string()).default({}),
+			/** Default download path mappings (sandbox path → host path). */
+			downloadMappings: z.record(z.string()).default({}),
+		})
+		.prefault({}),
+	// Cloud sandbox provider configuration (opt-in)
+	cloud: CloudSandboxSchema.prefault({}),
 });

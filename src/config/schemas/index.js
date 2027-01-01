@@ -7,6 +7,11 @@ export {
 	BedrockProviderConfigSchema,
 } from "./providers.js";
 export { SandboxScopeSchema } from "./sandbox.js";
+export {
+	CloudSandboxSchema,
+	CLOUD_SANDBOX_PROVIDERS,
+	CLOUD_SANDBOX_SCOPES,
+} from "./cloudSandbox.js";
 export { ApiSchema, ApiCredentialSchema } from "./api.js";
 export { BrowserSchema } from "./browser.js";
 export { MemorySchema, MemoryGcSchema } from "./memory.js";

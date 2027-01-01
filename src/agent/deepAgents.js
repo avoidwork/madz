@@ -46,6 +46,7 @@ import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js
 import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
+import { resolveSandboxBackend } from "../sandbox/providers/index.js";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
 import { createTurnTransformer } from "../stream/transformers/index.js";
@@ -785,6 +786,23 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		}),
 	});
 
+	// Resolve cloud sandbox backend (opt-in via sandbox.cloud.enabled)
+	let cloudSandbox = null;
+	try {
+		cloudSandbox = await resolveSandboxBackend(config);
+		if (cloudSandbox) {
+			logger.info(
+				{ provider: cloudSandbox.provider, sandboxId: cloudSandbox.sandboxId },
+				"[sandbox] Cloud sandbox backend active",
+			);
+		}
+	} catch (err) {
+		logger.warn(
+			{ error: err.message },
+			"[sandbox] Cloud sandbox initialization failed; continuing without cloud sandbox",
+		);
+	}
+
 	// Create subagent definitions with filtered tools and agent-specific skills
 	const subagentDefinitions = await createSubagentDefinitions(
 		allTools,
@@ -987,5 +1005,5 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// the TUI explicitly (e.g. the status-bar context window) instead of the
 	// orchestrator mutating the shared config singleton. `undefined` when the
 	// context length could not be resolved.
-	return { agent, model, systemPrompt, mcpAdapters, contextLength };
+	return { agent, model, systemPrompt, mcpAdapters, contextLength, cloudSandbox };
 }
