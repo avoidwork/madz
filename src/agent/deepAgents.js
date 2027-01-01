@@ -45,6 +45,7 @@ import { createCoreBackend } from "./coreBackend.js";
 import { createContextBackend } from "./contextBackend.js";
 import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js";
 import { getAllAgents } from "./agentDefinitions.js";
+import { loadCompiledGraphs, createCompiledSubagentDefinitions } from "./compiledGraphs.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import {
@@ -824,7 +825,32 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// `createAsyncSubAgentMiddleware`, so async definitions are passed through
 	// unchanged. Empty when `subAgentsAsync` is unconfigured (off by default).
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(config);
-	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
+
+	// Compiled-graph subagent definitions (#2869): pre-compiled LangGraph
+	// graphs from the `compiledGraphs` config, wrapped as deepagents
+	// `CompiledSubAgent` entries. Fail-soft — invalid entries are logged and
+	// skipped inside `loadCompiledGraphs`. Empty when `compiledGraphs` is
+	// unconfigured (off by default).
+	const loadedGraphs = await loadCompiledGraphs(config);
+	const compiledSubagentDefinitions = createCompiledSubagentDefinitions(loadedGraphs, allTools);
+	// Warn on name collisions with declarative agents — deepagents resolves
+	// duplicates last-wins, so a collision silently shadows the declarative
+	// definition and deserves a log line.
+	const declarativeNames = new Set(subagentDefinitions.map((def) => def.name));
+	for (const def of compiledSubagentDefinitions) {
+		if (declarativeNames.has(def.name)) {
+			logger.warn(
+				{ compiledGraph: def.name },
+				`[compiledGraphs] Compiled graph "${def.name}" collides with a declarative subagent name — the compiled definition takes precedence`,
+			);
+		}
+	}
+
+	const allSubagentDefinitions = [
+		...subagentDefinitions,
+		...asyncSubagentDefinitions,
+		...compiledSubagentDefinitions,
+	];
 
 	// Subagent names dispatchable from the interpreter's task() global (#2870).
 	// Validated against the agent.interpreterSubagents allowlist at build time.
