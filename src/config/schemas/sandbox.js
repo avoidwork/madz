@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CloudSandboxSchema } from "./cloudSandbox.js";
 
 /** A positive integer byte count. */
 const bytes = (n) => z.number().int().positive().default(n);
@@ -38,4 +39,6 @@ export const SandboxScopeSchema = z.object({
 			downloadMappings: z.record(z.string()).default({}),
 		})
 		.prefault({}),
+	// Cloud sandbox provider configuration (opt-in)
+	cloud: CloudSandboxSchema.prefault({}),
 });
