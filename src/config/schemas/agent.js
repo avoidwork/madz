@@ -23,4 +23,5 @@ export const AgentSchema = z.object({
 	bundledSkillOverrides: z.array(z.string()).default([]),
 	autoContinueLimit: z.number().int().positive().default(1000),
 	resilience: ResilienceSchema.default({}),
+	subagentForkMode: z.boolean().default(false),
 });

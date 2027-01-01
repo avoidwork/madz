@@ -42,4 +42,18 @@ describe("AgentSchema", () => {
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: 0 }));
 		assert.throws(() => AgentSchema.parse({ autoContinueLimit: -1 }));
 	});
+
+	it("defaults subagentForkMode to false", () => {
+		const result = AgentSchema.parse({});
+		assert.strictEqual(result.subagentForkMode, false);
+	});
+
+	it("accepts subagentForkMode: true", () => {
+		const result = AgentSchema.parse({ subagentForkMode: true });
+		assert.strictEqual(result.subagentForkMode, true);
+	});
+
+	it("rejects a non-boolean subagentForkMode", () => {
+		assert.throws(() => AgentSchema.parse({ subagentForkMode: "yes" }));
+	});
 });

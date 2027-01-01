@@ -193,6 +193,13 @@ export async function createSubagentDefinitions(
 			definition.skills = agentSkills;
 		}
 
+		// Strip fork mode when the global toggle is off (default). Fork mode
+		// inherits the parent's conversation history, which breaks the prompt-cache
+		// prefix and exposes parent context to the subagent.
+		if (!config.agent?.subagentForkMode && definition.mode === "fork") {
+			delete definition.mode;
+		}
+
 		return definition;
 	});
 }
@@ -222,6 +229,10 @@ export function createAsyncSubagentDefinitions(config) {
 		if (entry.headers !== undefined) definition.headers = entry.headers;
 		if (entry.notifyParent !== undefined) definition.notifyParent = entry.notifyParent;
 		if (entry.mode !== undefined) definition.mode = entry.mode;
+		// Strip fork mode when the global toggle is off (default).
+		if (!config?.agent?.subagentForkMode && definition.mode === "fork") {
+			delete definition.mode;
+		}
 		return definition;
 	});
 }
