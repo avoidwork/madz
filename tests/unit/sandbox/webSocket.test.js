@@ -2,7 +2,7 @@ import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
 import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { sandboxBus, FILE_EVENTS, emitFileEvent } from "../../../src/web/sandboxEvents.js";
+import { sandboxBus, FILE_EVENTS, emitFileEvent } from "../../../src/sandbox/events.js";
 
 describe("sandboxWebSocket", () => {
 	let server;

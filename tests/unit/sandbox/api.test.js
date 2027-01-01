@@ -5,7 +5,7 @@ import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { woodland } from "woodland";
-import { registerSandboxRoutes } from "../../../src/web/sandboxApi.js";
+import { registerSandboxRoutes } from "../../../src/sandbox/api.js";
 
 /**
  * Make an HTTP request to the server and return the response.

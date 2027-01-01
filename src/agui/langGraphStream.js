@@ -20,7 +20,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { computeJsonPatch } from "./aguiMapper.js";
+import { computeJsonPatch } from "./mapper.js";
 
 /** Subagent lifecycle status values in the discovery snapshot. */
 export const SubagentStatus = {

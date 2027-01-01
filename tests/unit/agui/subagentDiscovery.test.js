@@ -4,7 +4,7 @@ import {
 	createStreamAdapterState,
 	foldSubagentEvent,
 	createSubagentSnapshot,
-} from "../../../src/web/streamAdapter.js";
+} from "../../../src/agui/streamAdapter.js";
 
 describe("foldSubagentEvent — lifecycle", () => {
 	it("spawn creates a running entry with identity", () => {

@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
 import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
-import { sandboxBus, FILE_EVENTS } from "./sandboxEvents.js";
-import { registerSandboxRoutes } from "./sandboxApi.js";
+import { sandboxBus, FILE_EVENTS } from "../sandbox/events.js";
+import { registerSandboxRoutes } from "../sandbox/api.js";
 import { isOriginAllowed, resolveAllowedOrigins } from "./origins.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

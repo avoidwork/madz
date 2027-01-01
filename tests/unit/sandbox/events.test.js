@@ -6,7 +6,7 @@ import {
 	emitFileEvent,
 	onFileEvent,
 	offFileEvent,
-} from "../../../src/web/sandboxEvents.js";
+} from "../../../src/sandbox/events.js";
 
 describe("sandboxEvents", () => {
 	describe("FILE_EVENTS", () => {

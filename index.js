@@ -835,7 +835,7 @@ async function runWebServer() {
 	const { app, server, registerStatic } = createSshWebServer({ config });
 
 	if (webConfig.agui?.enabled) {
-		const { createAguiContext } = await import("./src/web/aguiRoutes.js");
+		const { createAguiContext } = await import("./src/agui/routes.js");
 		const agui = createAguiContext({
 			config: webConfig.agui,
 			dispatchProvider: (message, _provider, streamingCallback, signal) =>

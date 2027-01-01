@@ -14,7 +14,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { request as httpRequest } from "node:http";
 import { createSshWebServer } from "../../src/web/sshServer.js";
-import { createAguiContext } from "../../src/web/aguiRoutes.js";
+import { createAguiContext } from "../../src/agui/routes.js";
 import { createAgentProtocolContext } from "../../src/agentProtocol/routes.js";
 import { createThreadRegistry, createStore } from "../../src/agentProtocol/threads.js";
 

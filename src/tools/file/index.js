@@ -22,7 +22,7 @@ import { promisify } from "node:util";
 import { validatePath, checkFileLimit, resolveBaseDir, resolveFilePath } from "../common.js";
 import { loadConfig } from "../../config/loader.js";
 import { fuzzyMatch, levenshteinDistance, lineNumberAt, suggestSimilarLines } from "./match.js";
-import { emitFileEvent, FILE_EVENTS } from "../../web/sandboxEvents.js";
+import { emitFileEvent, FILE_EVENTS } from "../../sandbox/events.js";
 
 export { fuzzyMatch, levenshteinDistance };
 export { resolveBaseDir, resolveFilePath };

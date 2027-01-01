@@ -7,7 +7,7 @@ import {
 	foldTodoEvent,
 	foldSubagentStatusEvent,
 	projectTodos,
-} from "../../../src/web/streamAdapter.js";
+} from "../../../src/agui/streamAdapter.js";
 
 describe("createStreamAdapterState", () => {
 	it("starts with empty messages and projections", () => {

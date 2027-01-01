@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { createLangGraphStreamMapper, SubagentStatus } from "../../../src/web/langGraphStream.js";
+import { createLangGraphStreamMapper, SubagentStatus } from "../../../src/agui/langGraphStream.js";
 
 describe("createLangGraphStreamMapper", () => {
 	it("generates threadId and runId", () => {

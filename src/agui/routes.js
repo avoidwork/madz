@@ -19,7 +19,7 @@
  */
 
 import { json as jsonBody } from "body-parser";
-import { createAguiMapper } from "./aguiMapper.js";
+import { createAguiMapper } from "./mapper.js";
 import { createLangGraphStreamMapper } from "./langGraphStream.js";
 import { logger } from "../shared/logger.js";
 

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { createAguiMapper, AguiEventType, computeJsonPatch } from "../../../src/web/aguiMapper.js";
+import { createAguiMapper, AguiEventType, computeJsonPatch } from "../../../src/agui/mapper.js";
 
 describe("AguiEventType", () => {
 	it("exports all standard event types", () => {
