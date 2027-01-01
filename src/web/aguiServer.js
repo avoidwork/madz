@@ -15,6 +15,7 @@
 
 import { createServer } from "node:http";
 import { createAguiMapper } from "./aguiMapper.js";
+import { createLangGraphStreamMapper } from "./langGraphStream.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -76,6 +77,7 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 	const aguiConfig = config || {};
 	const allowedOrigins = aguiConfig.allowedOrigins || ["http://localhost:3000"];
 	const maxConnections = aguiConfig.maxConnections || 10;
+	const streamEnabled = aguiConfig.streamEnabled !== false;
 	let activeConnections = 0;
 
 	const server = createServer(async (req, res) => {
@@ -198,6 +200,129 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			} catch (err) {
 				logger.error(`[agui] Run error: ${err.message}`);
 				writeSSE(res, mapper.emitRunError(err.message));
+			} finally {
+				activeConnections--;
+				res.end();
+			}
+			return;
+		}
+
+		// LangGraph-protocol stream channel (useStream clients)
+		if (req.method === "POST" && url.pathname === "/agui/stream") {
+			if (!streamEnabled) {
+				res.writeHead(404, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ error: "Not found" }));
+				return;
+			}
+			setCorsHeaders(res, allowedOrigins, req);
+
+			// Rate limit
+			if (activeConnections >= maxConnections) {
+				res.writeHead(429, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ error: "Too many active connections" }));
+				return;
+			}
+
+			let body;
+			try {
+				body = await parseBody(req);
+			} catch (err) {
+				res.writeHead(400, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ error: err.message }));
+				return;
+			}
+
+			// Validate required fields
+			if (!body.message && !body.resume) {
+				res.writeHead(400, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ error: "Missing 'message' or 'resume' field" }));
+				return;
+			}
+
+			// Set up SSE response
+			res.writeHead(200, {
+				"Content-Type": "text/event-stream",
+				"Cache-Control": "no-cache",
+				Connection: "keep-alive",
+			});
+
+			activeConnections++;
+			let closed = false;
+			res.on("close", () => {
+				closed = true;
+			});
+
+			/** Monotonic SSE event id for reconnection/dedupe. */
+			let eventId = 0;
+			/**
+			 * Write a LangGraph stream part as an SSE frame with a monotonic id.
+			 * @param {Object} part - The stream part.
+			 */
+			const writePart = (part) => {
+				if (closed) return;
+				eventId += 1;
+				res.write(`id: ${eventId}\ndata: ${JSON.stringify(part)}\n\n`);
+			};
+
+			const mapper = createLangGraphStreamMapper({
+				threadId: body.threadId,
+				runId: body.runId,
+			});
+
+			// Emit metadata first
+			const meta = mapper.emitMetadata();
+			if (meta) writePart(meta);
+
+			// Emit initial state snapshot if available
+			if (getState) {
+				try {
+					const state = await getState();
+					if (state && !closed) {
+						writePart(mapper.emitValues(state));
+					}
+				} catch {
+					// State unavailable — skip snapshot
+				}
+			}
+
+			try {
+				// Dispatch to the agent
+				const streamingCallback = (chunk) => {
+					const parts = mapper.mapEvent(chunk);
+					for (const part of parts) {
+						writePart(part);
+					}
+				};
+
+				let response;
+				if (body.resume) {
+					response = await resumeProvider(body.resume, streamingCallback);
+				} else {
+					response = await dispatchProvider(body.message, null, streamingCallback);
+				}
+
+				// Emit state delta if state changed
+				if (getState && !closed) {
+					try {
+						const state = await getState();
+						if (state) {
+							writePart(mapper.emitUpdates(state));
+						}
+					} catch {
+						// State unavailable — skip delta
+					}
+				}
+
+				// Emit terminal end part
+				writePart(
+					mapper.emitEnd({
+						content: response.content,
+						interrupted: response.interrupted,
+					}),
+				);
+			} catch (err) {
+				logger.error(`[agui] Stream error: ${err.message}`);
+				writePart(mapper.emitError(err.message));
 			} finally {
 				activeConnections--;
 				res.end();
