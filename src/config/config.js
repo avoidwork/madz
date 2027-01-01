@@ -39,7 +39,6 @@ import { WebhooksSchema } from "./schemas/webhooks.js";
 import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
 import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
 import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
-import { AguiSchema } from "./schemas/agui.js";
 import { AcpSchema } from "./schemas/acp.js";
 import { DynamicPromptSchema } from "./schemas/dynamicPrompt.js";
 import { BackendsSchema } from "./schemas/backends.js";
@@ -123,7 +122,6 @@ export const ConfigSchema = z.object({
 	fallbackModels: FallbackModelsSchema,
 	subAgentsFallbackModels: SubAgentsFallbackModelsSchema,
 	subAgentsInterruptOn: SubAgentsInterruptOnSchema,
-	agui: AguiSchema.default({}),
 	acp: AcpSchema.default({}),
 	backends: BackendsSchema,
 	dynamicPrompt: DynamicPromptSchema.default({

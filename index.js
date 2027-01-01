@@ -808,44 +808,71 @@ async function runInteractive() {
 }
 
 /**
- * Start the AG-UI protocol HTTP server.
+ * Start the consolidated woodland-based web server inside the agent process.
  *
- * Exposes the LangGraph agent as an AG-UI-compatible event stream over SSE.
- * Runs until the process is terminated.
+ * One server, one port (`webRelay.host` / `webRelay.port`): the SSH terminal
+ * relay and sandbox IDE always, plus the AG-UI and Agent Protocol route
+ * families when their `webRelay` toggles are enabled. The agent-engine
+ * dependencies (dispatch, resume, state, checkpointer) are injected here —
+ * they only exist after bootstrap.
  * @returns {Promise<void>}
  */
-async function runAguiServer() {
-	const { createAguiServer } = await import("./src/web/aguiServer.js");
-	const aguiConfig = config.agui || {};
+async function runWebServer() {
+	const { createSshWebServer } = await import("./src/web/sshServer.js");
+	const webConfig = config.webRelay || {};
 
-	if (!aguiConfig.enabled) {
-		logger.error("AG-UI endpoint is not enabled. Set agui.enabled: true in config.yaml.");
+	if (!webConfig.enabled) {
+		logger.error(
+			"Web server is not enabled. Set webRelay.enabled: true in config.yaml (or WEB_RELAY_ENABLED=true).",
+		);
 		process.exit(1);
 	}
 
-	const { server } = createAguiServer({
-		config: aguiConfig,
-		dispatchProvider: (message, _provider, streamingCallback, signal) =>
-			callProvider(message, streamingCallback, signal),
-		resumeProvider: (answer, streamingCallback, signal) =>
-			resumeProvider(answer, streamingCallback, signal),
-		getState: async () => {
-			try {
-				const state = await agent.getState(currentSessionConfig());
-				return state?.values
-					? { todos: state.values.todos, messages: state.values.messages?.length }
-					: null;
-			} catch {
-				return null;
-			}
-		},
+	const { createAguiHandler } = await import("./src/web/aguiServer.js");
+	const { createAgentProtocolHandler } = await import("./src/agentProtocol/server.js");
+
+	const aguiHandler = webConfig.agui?.enabled
+		? createAguiHandler({
+				config: webConfig.agui,
+				dispatchProvider: (message, _provider, streamingCallback, signal) =>
+					callProvider(message, streamingCallback, signal),
+				resumeProvider: (answer, streamingCallback, signal) =>
+					resumeProvider(answer, streamingCallback, signal),
+				getState: async () => {
+					try {
+						const state = await agent.getState(currentSessionConfig());
+						return state?.values
+							? { todos: state.values.todos, messages: state.values.messages?.length }
+							: null;
+					} catch {
+						return null;
+					}
+				},
+			})
+		: null;
+
+	const agentProtocolHandler = webConfig.agentProtocol?.enabled
+		? createAgentProtocolHandler({
+				config: webConfig.agentProtocol,
+				dispatchProvider: (message, _provider, streamingCallback, signal) =>
+					callProvider(message, streamingCallback, signal),
+				threadStore: { checkpointer },
+			})
+		: null;
+
+	const { server } = createSshWebServer({
+		config,
+		aguiHandler,
+		agentProtocolHandler,
 	});
 
-	const port = aguiConfig.port || 3001;
-	const host = aguiConfig.host || "127.0.0.1";
-
-	server.listen(port, host, () => {
-		logger.info(`[agui] AG-UI server listening on http://${host}:${port}/agui`);
+	server.listen(webConfig.port, webConfig.host, () => {
+		const families = ["terminal", "sandbox"];
+		if (aguiHandler) families.push("agui");
+		if (agentProtocolHandler) families.push("agentProtocol");
+		logger.info(
+			`[web] Consolidated web server listening on http://${webConfig.host}:${webConfig.port} (${families.join(", ")})`,
+		);
 	});
 
 	// Keep the process alive until shutdown
@@ -931,53 +958,6 @@ async function runAcp() {
 	await flushLogger();
 }
 
-/**
- * Start the Agent Protocol HTTP server.
- *
- * Exposes the madz orchestrator via the LangGraph Platform-compatible REST API
- * with SSE streaming, authentication, and thread persistence.
- * @returns {Promise<void>}
- */
-async function runAgentProtocolServer() {
-	const { createAgentProtocolServer } = await import("./src/agentProtocol/index.js");
-	const apConfig = config.agentProtocol || {};
-
-	if (!apConfig.enabled) {
-		logger.error(
-			"Agent Protocol server is not enabled. Set agentProtocol.enabled: true in config.yaml.",
-		);
-		process.exit(1);
-	}
-
-	const { createCheckpointer } = await import("./src/session/checkpointer.js");
-	const checkpointer = createCheckpointer(config);
-
-	const { server } = createAgentProtocolServer({
-		config: apConfig,
-		dispatchProvider: (message, _provider, streamingCallback, signal) =>
-			callProvider(message, streamingCallback, signal),
-		threadStore: { checkpointer },
-	});
-
-	const port = apConfig.port || 8123;
-	const host = apConfig.host || "127.0.0.1";
-
-	server.listen(port, host, () => {
-		logger.info(`[agentProtocol] Agent Protocol server listening on http://${host}:${port}`);
-	});
-
-	process.on("SIGINT", async () => {
-		await runShutdown();
-		await flushLogger();
-		process.exit(0);
-	});
-	process.on("SIGTERM", async () => {
-		await runShutdown();
-		await flushLogger();
-		process.exit(0);
-	});
-}
-
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
 
@@ -1010,10 +990,8 @@ async function main() {
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
 
-	if (mode === "agui") {
-		await runAguiServer();
-	} else if (mode === "serve") {
-		await runAgentProtocolServer();
+	if (mode === "agui" || mode === "serve") {
+		await runWebServer();
 	} else if (mode === "acp") {
 		await runAcp();
 	} else if (mode === "chat") {

@@ -9,7 +9,7 @@ For the internal streaming pipeline (segments, coalescing, block identity), see
 
 ## Endpoints
 
-The AG-UI server (`agui.enabled: true` in `config.yaml`) exposes:
+The AG-UI routes are a route family on the consolidated woodland-based web server (`webRelay.agui.enabled: true` in `config.yaml`, served on `webRelay.port`), exposing:
 
 | Endpoint | Protocol | Purpose |
 |----------|----------|---------|
@@ -17,9 +17,9 @@ The AG-UI server (`agui.enabled: true` in `config.yaml`) exposes:
 | `POST /agui/stream` | LangGraph stream parts | `@langchain/react` `useStream` clients |
 | `GET /agui/health` | JSON | Health check with active connection count |
 
-Both stream endpoints share the same CORS allowlist (`agui.allowedOrigins`)
-and connection rate limit (`agui.maxConnections`). The LangGraph channel can
-be disabled independently with `agui.streamEnabled: false` (default `true`);
+Both stream endpoints share the same CORS allowlist (`webRelay.agui.allowedOrigins`)
+and connection rate limit (`webRelay.agui.maxConnections`). The LangGraph channel can
+be disabled independently with `webRelay.agui.streamEnabled: false` (default `true`);
 when disabled, `POST /agui/stream` returns 404.
 
 ## `POST /agui/stream` contract
@@ -96,7 +96,7 @@ import { useStream } from "@langchain/react";
 function MadzChat() {
   const stream = useStream({
     assistantId: "madz",
-    apiUrl: "http://localhost:3001",
+    apiUrl: "http://localhost:3000",
     threadId: "my-thread",
   });
 

@@ -1,11 +1,12 @@
 /**
- * AG-UI Protocol HTTP Server
+ * AG-UI Protocol Route Handler
  *
- * Serves the AG-UI event stream over Server-Sent Events (SSE). AG-UI clients
- * connect to `POST /agui` with a JSON body containing the user message, and
- * receive a stream of typed AG-UI events until the run completes.
+ * Serves the AG-UI event stream over Server-Sent Events (SSE) as a route
+ * family on the consolidated woodland-based web server. AG-UI clients connect
+ * to `POST /agui` with a JSON body containing the user message, and receive a
+ * stream of typed AG-UI events until the run completes.
  *
- * The server integrates with madz's existing agent infrastructure:
+ * The handler integrates with madz's existing agent infrastructure:
  * - Uses the same LangGraph agent and checkpointer
  * - Maps stream events via `aguiMapper.js`
  * - Supports CORS configuration for cross-origin frontend access
@@ -13,7 +14,6 @@
  * @see https://github.com/ag-ui-protocol/ag-ui
  */
 
-import { createServer } from "node:http";
 import { createAguiMapper } from "./aguiMapper.js";
 import { createLangGraphStreamMapper } from "./langGraphStream.js";
 import { logger } from "../shared/logger.js";
@@ -64,31 +64,35 @@ function writeSSE(res, event) {
 }
 
 /**
- * Create the AG-UI HTTP server.
+ * Create the AG-UI route handler for the consolidated web server.
+ *
+ * The handler owns the `/agui` route family: `POST /agui`, `POST /agui/stream`,
+ * and `GET /agui/health`, plus CORS preflight for those paths. Requests outside
+ * the family return `false` so the server can dispatch to other route families.
  *
  * @param {Object} options
- * @param {Object} options.config - The AG-UI config section (`config.agui`).
+ * @param {Object} [options.config] - The AG-UI config section (`config.webRelay.agui`).
  * @param {Function} options.dispatchProvider - The agent dispatch function.
  * @param {Function} [options.resumeProvider] - The agent resume function.
  * @param {Function} [options.getState] - Function to get current agent state.
- * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
+ * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>}
  */
-export function createAguiServer({ config, dispatchProvider, resumeProvider, getState }) {
+export function createAguiHandler({ config, dispatchProvider, resumeProvider, getState }) {
 	const aguiConfig = config || {};
 	const allowedOrigins = aguiConfig.allowedOrigins || ["http://localhost:3000"];
 	const maxConnections = aguiConfig.maxConnections || 10;
 	const streamEnabled = aguiConfig.streamEnabled !== false;
 	let activeConnections = 0;
 
-	const server = createServer(async (req, res) => {
+	return async function handleAguiRequest(req, res) {
 		const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
 
-		// CORS preflight
-		if (req.method === "OPTIONS") {
+		// CORS preflight for the AG-UI family
+		if (req.method === "OPTIONS" && url.pathname === "/agui") {
 			setCorsHeaders(res, allowedOrigins, req);
 			res.writeHead(204);
 			res.end();
-			return;
+			return true;
 		}
 
 		// Health check
@@ -96,7 +100,7 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			setCorsHeaders(res, allowedOrigins, req);
 			res.writeHead(200, { "Content-Type": "application/json" });
 			res.end(JSON.stringify({ status: "ok", activeConnections }));
-			return;
+			return true;
 		}
 
 		// Main AG-UI endpoint
@@ -107,7 +111,7 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			if (activeConnections >= maxConnections) {
 				res.writeHead(429, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: "Too many active connections" }));
-				return;
+				return true;
 			}
 
 			let body;
@@ -116,14 +120,14 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			} catch (err) {
 				res.writeHead(400, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: err.message }));
-				return;
+				return true;
 			}
 
 			// Validate required fields
 			if (!body.message && !body.resume) {
 				res.writeHead(400, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: "Missing 'message' or 'resume' field" }));
-				return;
+				return true;
 			}
 
 			// Set up SSE response
@@ -204,7 +208,7 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 				activeConnections--;
 				res.end();
 			}
-			return;
+			return true;
 		}
 
 		// LangGraph-protocol stream channel (useStream clients)
@@ -212,7 +216,7 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			if (!streamEnabled) {
 				res.writeHead(404, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: "Not found" }));
-				return;
+				return true;
 			}
 			setCorsHeaders(res, allowedOrigins, req);
 
@@ -220,7 +224,7 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			if (activeConnections >= maxConnections) {
 				res.writeHead(429, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: "Too many active connections" }));
-				return;
+				return true;
 			}
 
 			let body;
@@ -229,14 +233,14 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 			} catch (err) {
 				res.writeHead(400, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: err.message }));
-				return;
+				return true;
 			}
 
 			// Validate required fields
 			if (!body.message && !body.resume) {
 				res.writeHead(400, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ error: "Missing 'message' or 'resume' field" }));
-				return;
+				return true;
 			}
 
 			// Set up SSE response
@@ -327,22 +331,10 @@ export function createAguiServer({ config, dispatchProvider, resumeProvider, get
 				activeConnections--;
 				res.end();
 			}
-			return;
+			return true;
 		}
 
-		// 404 for everything else
-		res.writeHead(404, { "Content-Type": "application/json" });
-		res.end(JSON.stringify({ error: "Not found" }));
-	});
-
-	/**
-	 * Close the server.
-	 * @returns {Promise<void>}
-	 */
-	const close = () =>
-		new Promise((resolve) => {
-			server.close(() => resolve());
-		});
-
-	return { server, close };
+		// Not an AG-UI route — let the server dispatch elsewhere
+		return false;
+	};
 }

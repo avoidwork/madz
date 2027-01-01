@@ -8,11 +8,11 @@ Exposes the madz orchestrator to remote clients over a self-hosted Agent Protoco
 
 ### Requirement: Run execution endpoint
 
-The system SHALL accept `POST /runs/wait` with a JSON body containing `assistant_id` and `input`, execute the agent on the given thread, and return the final run state as JSON.
+The system SHALL accept `POST /runs/wait` as a route on the consolidated woodland-based web server with a JSON body containing `assistant_id` and `input`, execute the agent on the given thread, and return the final run state as JSON.
 
 #### Scenario: Successful blocking run
 
-- **WHEN** a client posts a valid run request to `/runs/wait`
+- **WHEN** a client posts a valid run request to `/runs/wait` on the consolidated server's port
 - **THEN** the server executes the agent and responds 200 with the final run state including `run_id` and `thread_id`
 
 #### Scenario: Invalid run body
@@ -22,11 +22,11 @@ The system SHALL accept `POST /runs/wait` with a JSON body containing `assistant
 
 ### Requirement: Streaming run endpoint
 
-The system SHALL accept `POST /runs/stream` and deliver run events as Server-Sent Events (`text/event-stream`), emitting a `metadata` event first, then value/message events, and a terminal `end` event.
+The system SHALL accept `POST /runs/stream` on the consolidated server and deliver run events as Server-Sent Events (`text/event-stream`), emitting a `metadata` event first, then value/message events, and a terminal `end` event.
 
 #### Scenario: Successful streaming run
 
-- **WHEN** a client posts a valid run request to `/runs/stream`
+- **WHEN** a client posts a valid run request to `/runs/stream` on the consolidated server's port
 - **THEN** the server responds 200 with `Content-Type: text/event-stream` and emits `metadata`, content events, then `end`, each framed as `data: {...}\n\n`
 
 #### Scenario: Run failure during streaming
@@ -45,11 +45,11 @@ The system SHALL expose `GET /assistants` returning the madz assistant descripto
 
 ### Requirement: Liveness endpoint
 
-The system SHALL expose `GET /ok` returning a liveness payload without requiring authentication.
+The system SHALL expose `GET /ok` as a route on the consolidated server returning a liveness payload without requiring authentication.
 
 #### Scenario: Health check
 
-- **WHEN** a client requests `GET /ok`
+- **WHEN** a client requests `GET /ok` on the consolidated server's port
 - **THEN** the server responds 200 with a JSON status payload
 
 ### Requirement: Request body validation
@@ -87,17 +87,22 @@ The system SHALL cap concurrent active runs (default 10) with a 429 response whe
 
 ### Requirement: Serve CLI mode
 
-The system SHALL provide a `serve` CLI mode (`madz --mode serve`) that boots the full agent stack and starts the Agent Protocol server on the configured host and port (default `127.0.0.1:8123`), shutting down cleanly on SIGINT/SIGTERM.
+The system SHALL provide a `serve` CLI mode (`madz --mode serve`) that boots the full agent stack and starts the consolidated woodland-based web server (serving the terminal, sandbox, AG-UI, and Agent Protocol routes on one port), shutting down cleanly on SIGINT/SIGTERM. No standalone Agent Protocol listener on a separate port SHALL exist.
 
 #### Scenario: Start in serve mode
 
-- **WHEN** madz is started with `--mode serve` and the `agentProtocol` config section is enabled
-- **THEN** the server listens on the configured host and port and the process stays alive until signalled
+- **WHEN** madz is started with `--mode serve` and the `webRelay` config section is enabled
+- **THEN** the consolidated server listens on the configured `webRelay.host` and `webRelay.port` and the process stays alive until signalled
 
 #### Scenario: Disabled configuration
 
-- **WHEN** madz is started with `--mode serve` and `agentProtocol.enabled` is false
+- **WHEN** madz is started with `--mode serve` and `webRelay.enabled` is false
 - **THEN** the process logs a clear message and exits without listening
+
+#### Scenario: Agent Protocol routes gated
+
+- **WHEN** the consolidated server runs with `webRelay.agentProtocol.enabled` false
+- **THEN** the Agent Protocol routes are not served and requests to those paths fall through to the remaining handlers
 
 ### Requirement: Unknown routes
 

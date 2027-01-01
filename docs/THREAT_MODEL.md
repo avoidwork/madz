@@ -104,10 +104,10 @@ The threat model covers the runtime components:
 | Config loading    | `src/config/loader.js`                       | YAML + env var resolution + Zod validation                                                                                                                                 |
 | Telemetry         | `src/telemetry/redaction.js`                 | Redacts sensitive span attributes                                                                                                                                          |
 | CLI entry         | `index.js`                                   | `--message`, `--session`, chat/interactive modes                                                                                                                           |
-| AG-UI server      | `src/web/aguiServer.js`                      | Opt-in HTTP/SSE server for AG-UI frontends; loopback bind by default, origin allowlist, connection cap                                                                    |
+| AG-UI routes     | `src/web/aguiServer.js`                      | Opt-in route family on the consolidated web server; origin allowlist, connection cap                                                                    |
 | ACP server        | `src/acp/`                                   | Opt-in stdio Agent Client Protocol server for IDE/editor clients; `editor.autoApprove` gates tool confirmation                                                             |
-| Agent Protocol    | `src/agentProtocol/`                         | Opt-in HTTP server (`--agent-protocol`); API-key or JWT (HS256) auth with `viewer`/`member`/`admin` roles, timing-safe key comparison                                      |
-| SSH terminal relay| `src/web/relay.js`, `src/web/sshServer.js`   | Opt-in browser terminal relay to the container shell; Origin validation against CSWSH                                                                                      |
+| Agent Protocol    | `src/agentProtocol/`                         | Opt-in route family on the consolidated web server; API-key or JWT (HS256) auth with `viewer`/`member`/`admin` roles, timing-safe key comparison                                      |
+| Web server        | `src/web/relay.js`, `src/web/sshServer.js`   | Opt-in consolidated woodland-based web server (terminal relay, sandbox IDE, AG-UI + Agent Protocol routes); Origin validation against CSWSH                      |
 | Webhook delivery  | `src/sandbox/webhookDelivery.js`             | Opt-in outbound HTTP notifications; URL validated against the outbound policy, HMAC-SHA256 signed (module implemented; production wiring pending)                          |
 
 ---

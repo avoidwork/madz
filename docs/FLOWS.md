@@ -848,26 +848,27 @@ agent.resilience.modelRetry (separate, per-call retry):
 
 ## Integration Servers
 
-**Entry:** `index.js` → `--agui` / `--acp` / `--agent-protocol` CLI modes
+**Entry:** `index.js` → `--mode agui` / `--mode serve` / `--mode acp` CLI modes
 
 ```
 index.js (integration server modes)
-├── AG-UI (config.agui.enabled):
-│   └── createAguiServer(config) → HTTP server on config.agui.port (default 3001)
-│       ├── origin allowlist (config.agui.allowedOrigins), connection cap (maxConnections)
-│       ├── SSE event streams mapped from agent events (aguiMapper.js)
-│       └── POST /agui/stream → LangGraph-protocol channel (langGraphStream.js)
-├── ACP (config.acp.enabled):
-│   └── stdio Agent Client Protocol server (src/acp/)
-│       ├── gates: exposeSkills, loadMemory, exposeSlashCommands
-│       └── editor.autoApprove → tool-call confirmation behavior
-└── Agent Protocol (--agent-protocol; config.agentProtocol.enabled required):
-    └── runAgentProtocolServer() → createAgentProtocolServer({ config, dispatchProvider,
-        │   threadStore: { checkpointer } })
-        ├── defaults: port 8123, host 127.0.0.1
-        └── auth.js: API keys (MADZ_AGENT_PROTOCOL_API_KEYS, "userId:secret[:role]";
-            timing-safe compare) or JWT HS256 (MADZ_AGENT_PROTOCOL_JWT_SECRET);
-            roles viewer | member | admin
+├── Consolidated web server (--mode agui or --mode serve; config.webRelay.enabled):
+│   └── createSshWebServer({ config, aguiHandler, agentProtocolHandler })
+│       → ONE server on config.webRelay.port (default 3000)
+│       ├── SSH terminal relay (/ws) + sandbox IDE — always mounted
+│       ├── AG-UI routes (config.webRelay.agui.enabled):
+│       │   └── createAguiHandler → POST /agui, POST /agui/stream,
+│       │       GET /agui/health; origin allowlist, connection cap (maxConnections)
+│       └── Agent Protocol routes (config.webRelay.agentProtocol.enabled):
+│           └── createAgentProtocolHandler → /runs, /threads, /store,
+│               /assistants, /ok; auth.js: API keys
+│               (webRelay.agentProtocol.auth.apiKeys, "userId:secret[:role]";
+│               timing-safe compare) or JWT HS256 (auth.jwtSecret);
+│               roles viewer | member | admin
+└── ACP (config.acp.enabled):
+    └── stdio Agent Client Protocol server (src/acp/)
+        ├── gates: exposeSkills, loadMemory, exposeSlashCommands
+        └── editor.autoApprove → tool-call confirmation behavior
 ```
 
 ## Run Continuation

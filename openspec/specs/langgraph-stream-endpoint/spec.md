@@ -12,13 +12,11 @@ rate-limit enforcement.
 
 ### Requirement: LangGraph-protocol stream endpoint
 
-The system SHALL expose a `POST /agui/stream` endpoint that accepts a JSON
-body with a `message` (or a `resume` payload) and streams LangGraph-protocol
-events over Server-Sent Events until the run completes.
+The system SHALL expose a `POST /agui/stream` endpoint as a route on the consolidated woodland-based web server (the same server that serves the SSH terminal relay, sandbox IDE, and AG-UI endpoint) that accepts a JSON body with a `message` (or a `resume` payload) and streams LangGraph-protocol events over Server-Sent Events until the run completes. No standalone listener on a separate port SHALL exist.
 
 #### Scenario: Successful run
 
-- **WHEN** a client POSTs a valid `message` body to `/agui/stream`
+- **WHEN** a client POSTs a valid `message` body to `/agui/stream` on the consolidated server's port
 - **THEN** the response is an SSE stream that emits a `metadata` event first,
   then content events, then an `end` event, then closes
 
@@ -98,13 +96,11 @@ so SDK clients can detect gaps and resume after a dropped connection.
 
 ### Requirement: Stream channel configuration gate
 
-The system SHALL allow the LangGraph stream channel to be disabled
-independently of the AG-UI endpoint via a `streamEnabled` configuration
-field that defaults to enabled.
+The system SHALL allow the LangGraph stream channel to be disabled independently of the AG-UI endpoint via a `streamEnabled` configuration field nested under the `webRelay.agui` config sub-section that defaults to enabled.
 
 #### Scenario: Channel disabled
 
-- **WHEN** `streamEnabled` is false and a client POSTs to `/agui/stream`
+- **WHEN** `webRelay.agui.streamEnabled` is false and a client POSTs to `/agui/stream`
 - **THEN** the server responds 404
 
 #### Scenario: Default configuration

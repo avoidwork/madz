@@ -1,4 +1,3 @@
-import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { logger } from "../shared/logger.js";
 import { createAuthMiddleware, ROLE_WEIGHT } from "./auth.js";
@@ -18,13 +17,14 @@ import {
 } from "./protocol.js";
 
 // ---------------------------------------------------------------------------
-// Agent Protocol HTTP Server
+// Agent Protocol Route Handler
 // ---------------------------------------------------------------------------
-// Self-hosted, LangGraph Platform-compatible server exposing the madz
+// Self-hosted, LangGraph Platform-compatible route family exposing the madz
 // orchestrator over /runs, /threads, /store, and /assistants. Built on
 // node:http with zero new runtime dependencies, mirroring the
 // src/web/aguiServer.js pattern: manual routing, SSE framing, CORS allowlist,
-// and connection caps.
+// and connection caps. Mounted as routes on the consolidated woodland-based
+// web server — there is no dedicated port.
 
 const DEFAULT_MAX_BODY_SIZE = 1024 * 1024; // 1 MB
 const DEFAULT_MAX_CONCURRENT_RUNS = 10;
@@ -89,17 +89,23 @@ function zodMessage(err) {
 }
 
 /**
- * Create the Agent Protocol HTTP server.
+ * Create the Agent Protocol route handler for the consolidated web server.
+ *
+ * The handler owns the Agent Protocol route family: `/runs/wait`,
+ * `/runs/stream`, `/runs/:id/status`, `/threads`, `/threads/:id(/state)`,
+ * `/store/items`, `/store/items/search`, `/assistants`, `/ok`, and CORS
+ * preflight for those paths. Requests outside the family return `false` so
+ * the server can dispatch to other route families.
  *
  * @param {Object} options
- * @param {Object} [options.config] - The `agentProtocol` config section.
+ * @param {Object} [options.config] - The `webRelay.agentProtocol` config section.
  * @param {Function} options.dispatchProvider - The agent dispatch function
  *   (`(message, provider, streamingCallback, signal) => Promise<{content, interrupted}>`).
  * @param {Object} [options.threadStore] - Optional `{ registry, store, checkpointer }`
  *   overrides (used by tests). Defaults to fresh in-memory instances.
- * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
+ * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>}
  */
-export function createAgentProtocolServer({
+export function createAgentProtocolHandler({
 	config = {},
 	dispatchProvider,
 	threadStore = {},
@@ -112,8 +118,8 @@ export function createAgentProtocolServer({
 	const auth = createAuthMiddleware(config.auth || {});
 	if (!auth.configured) {
 		logger.warn(
-			"[agentProtocol] No authentication configured (MADZ_AGENT_PROTOCOL_API_KEY / " +
-				"MADZ_AGENT_PROTOCOL_JWT_SECRET). Server relies on the loopback bind for isolation.",
+			"[agentProtocol] No authentication configured (webRelay.agentProtocol.auth). " +
+				"The server relies on its bind address for isolation.",
 		);
 	}
 
@@ -446,9 +452,26 @@ export function createAgentProtocolServer({
 		writeJson(res, 404, { detail: "Not found" });
 	}
 
-	const server = createServer(async (req, res) => {
+	return async function handleAgentProtocolRequest(req, res) {
 		const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
 		const pathname = url.pathname;
+
+		// Route-family membership: only Agent Protocol paths are handled.
+		const isAgentProtocolPath =
+			pathname === "/ok" ||
+			pathname === "/assistants" ||
+			pathname === "/threads" ||
+			pathname.startsWith("/threads/") ||
+			pathname === "/store/items" ||
+			pathname === "/store/items/search" ||
+			pathname === "/runs/wait" ||
+			pathname === "/runs/stream" ||
+			/^\/runs\/([^/]+)\/status$/.test(pathname) ||
+			(req.method === "OPTIONS" &&
+				["/ok", "/assistants", "/threads", "/store/items", "/store/items/search"].includes(
+					pathname,
+				));
+		if (!isAgentProtocolPath) return false;
 
 		setCorsHeaders(res, req);
 
@@ -456,27 +479,27 @@ export function createAgentProtocolServer({
 		if (req.method === "OPTIONS") {
 			res.writeHead(204);
 			res.end();
-			return;
+			return true;
 		}
 
 		// Liveness — unauthenticated
 		if (req.method === "GET" && pathname === "/ok") {
 			writeJson(res, 200, { status: "ok", activeRuns });
-			return;
+			return true;
 		}
 
 		// Authentication on everything else
 		const authResult = await auth.authenticate(req.headers.authorization);
 		if (!authResult.ok) {
 			writeJson(res, 401, { detail: "Unauthorized" });
-			return;
+			return true;
 		}
 		const identity = { userId: authResult.userId, role: authResult.role };
 
 		// Viewers may only read: deny every state-changing method up front.
 		if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method) && !hasRole(identity, "member")) {
 			writeJson(res, 403, { detail: "Forbidden" });
-			return;
+			return true;
 		}
 
 		// JSON content-type enforcement for all state-changing methods
@@ -484,7 +507,7 @@ export function createAgentProtocolServer({
 			const contentType = req.headers["content-type"] || "";
 			if (!contentType.includes("application/json")) {
 				writeJson(res, 415, { detail: "Content-Type must be application/json" });
-				return;
+				return true;
 			}
 		}
 
@@ -493,19 +516,19 @@ export function createAgentProtocolServer({
 				const parsed = await parseBody(req, maxBodySize);
 				if (!parsed.ok) {
 					writeJson(res, parsed.status, { detail: parsed.error });
-					return;
+					return true;
 				}
 				await handleRunWait(req, res, parsed.body, identity);
-				return;
+				return true;
 			}
 			if (pathname === "/runs/stream" && req.method === "POST") {
 				const parsed = await parseBody(req, maxBodySize);
 				if (!parsed.ok) {
 					writeJson(res, parsed.status, { detail: parsed.error });
-					return;
+					return true;
 				}
 				await handleRunStream(req, res, parsed.body, identity);
-				return;
+				return true;
 			}
 			if (pathname === "/assistants" && req.method === "GET") {
 				writeJson(res, 200, [
@@ -517,7 +540,7 @@ export function createAgentProtocolServer({
 						config: {},
 					},
 				]);
-				return;
+				return true;
 			}
 			if (pathname === "/threads" || pathname.startsWith("/threads/")) {
 				let body = {};
@@ -525,21 +548,21 @@ export function createAgentProtocolServer({
 					const parsed = await parseBody(req, maxBodySize);
 					if (!parsed.ok) {
 						writeJson(res, parsed.status, { detail: parsed.error });
-						return;
+						return true;
 					}
 					body = parsed.body;
 				}
 				await handleThreads(req, res, pathname, body, identity);
-				return;
+				return true;
 			}
 			if (pathname === "/store/items" || pathname === "/store/items/search") {
 				const parsed = await parseBody(req, maxBodySize);
 				if (!parsed.ok) {
 					writeJson(res, parsed.status, { detail: parsed.error });
-					return;
+					return true;
 				}
 				await handleStore(req, res, pathname, parsed.body, identity);
-				return;
+				return true;
 			}
 			// GET /runs/:id/status — poll run state without streaming
 			const runStatusMatch = pathname.match(/^\/runs\/([^/]+)\/status$/);
@@ -548,7 +571,7 @@ export function createAgentProtocolServer({
 				const runState = runManager?.getRun(runId);
 				if (!runState) {
 					writeJson(res, 404, { detail: "Run not found" });
-					return;
+					return true;
 				}
 				writeJson(res, 200, {
 					runId: runState.runId,
@@ -559,23 +582,14 @@ export function createAgentProtocolServer({
 					eventCount: runState.buffer.getEventCount(),
 					lastSeq: runState.buffer.getLatestSeq(),
 				});
-				return;
+				return true;
 			}
 			writeJson(res, 404, { detail: "Not found" });
+			return true;
 		} catch (err) {
 			logger.error(`[agentProtocol] Unhandled error: ${err.message}`);
 			writeJson(res, 500, { detail: "Internal server error" });
+			return true;
 		}
-	});
-
-	/**
-	 * Close the server.
-	 * @returns {Promise<void>}
-	 */
-	const close = () =>
-		new Promise((resolve) => {
-			server.close(() => resolve());
-		});
-
-	return { server, close };
+	};
 }
