@@ -29,9 +29,7 @@ describe("pii-redaction config schema", () => {
 	});
 
 	it("rejects an invalid strategy", () => {
-		assert.throws(() =>
-			PiiDetectorSchema.parse({ type: "email", strategy: "invalid" }),
-		);
+		assert.throws(() => PiiDetectorSchema.parse({ type: "email", strategy: "invalid" }));
 	});
 
 	it("rejects an empty type", () => {
@@ -70,7 +68,10 @@ describe("pii middleware registration logic", () => {
 	}
 
 	it("returns empty when disabled", () => {
-		const result = resolveDetectors({ enabled: false, detectors: [{ type: "email", strategy: "redact" }] });
+		const result = resolveDetectors({
+			enabled: false,
+			detectors: [{ type: "email", strategy: "redact" }],
+		});
 		assert.strictEqual(result.length, 0);
 	});
 

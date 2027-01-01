@@ -869,9 +869,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 		const BUILT_IN_TYPES = new Set(["email", "credit_card", "ip", "mac_address", "url"]);
 		for (const det of piiConfig.detectors) {
 			if (!BUILT_IN_TYPES.has(det.type) && !det.pattern) {
-				logger.warn(
-					`[pii] Skipping detector "${det.type}": unknown type without a pattern`,
-				);
+				logger.warn(`[pii] Skipping detector "${det.type}": unknown type without a pattern`);
 				continue;
 			}
 			piiMiddlewares.push(
