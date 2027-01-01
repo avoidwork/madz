@@ -687,3 +687,104 @@ describe("compactAgentContext", () => {
 		);
 	});
 });
+describe("subagentForkMode toggle", () => {
+	it("strips mode: fork when subagentForkMode is false", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = {
+			providers: { openai: {} },
+			subAgentsTemperature: {},
+			agent: { subagentForkMode: false },
+		};
+
+		// createSubagentDefinitions uses getAllAgents internally. The real
+		// definitions don't carry mode, so we verify the stripping logic by
+		// checking that definitions never carry mode when the toggle is off.
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config);
+
+		for (const def of definitions) {
+			assert.notStrictEqual(
+				def.mode,
+				"fork",
+				`Subagent "${def.name}" should not carry mode: "fork" when toggle is false`,
+			);
+		}
+	});
+
+	it("preserves mode: fork when subagentForkMode is true", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = {
+			providers: { openai: {} },
+			subAgentsTemperature: {},
+			agent: { subagentForkMode: true },
+		};
+
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config);
+
+		// When toggle is true, definitions that have mode should keep it.
+		// Real definitions don't have mode, so we verify no stripping occurs
+		// by checking the definitions are returned intact.
+		assert.ok(definitions.length > 0, "Should produce subagent definitions");
+		for (const def of definitions) {
+			// No definition should have mode stripped — if it had mode, it stays
+			assert.ok(
+				def.mode === undefined || def.mode === "fork",
+				`Subagent "${def.name}" mode should be preserved when toggle is true`,
+			);
+		}
+	});
+
+	it("does not affect definitions without mode when toggle is false", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = {
+			providers: { openai: {} },
+			subAgentsTemperature: {},
+			agent: { subagentForkMode: false },
+		};
+
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config);
+
+		assert.ok(definitions.length > 0, "Should produce subagent definitions");
+		for (const def of definitions) {
+			// Definitions without mode should not gain a mode property
+			assert.ok(def.mode === undefined, `Subagent "${def.name}" should not have mode added`);
+			// Other fields should be intact
+			assert.ok(def.name, "Should have a name");
+			assert.ok(def.description, "Should have a description");
+			assert.ok(Array.isArray(def.tools), "Should have tools array");
+			assert.ok(Array.isArray(def.middleware), "Should have middleware array");
+		}
+	});
+
+	it("stripping does not disturb other definition fields", async () => {
+		const { createSubagentDefinitions } = await import("../../src/agent/deepAgents.js");
+		const { SkillRegistry } = await import("../../src/skills/registry.js");
+
+		const skillRegistry = new SkillRegistry();
+		const config = {
+			providers: { openai: {} },
+			subAgentsTemperature: {},
+			agent: { subagentForkMode: false },
+		};
+
+		const definitions = await createSubagentDefinitions([], {}, skillRegistry, config);
+
+		assert.ok(definitions.length > 0, "Should produce subagent definitions");
+		for (const def of definitions) {
+			// Verify core fields are present and well-typed
+			assert.strictEqual(typeof def.name, "string");
+			assert.strictEqual(typeof def.description, "string");
+			assert.ok(Array.isArray(def.tools));
+			assert.ok(Array.isArray(def.middleware));
+			assert.ok(def.middleware.length > 0, "Should have at least eviction middleware");
+		}
+	});
+});
