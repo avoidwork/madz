@@ -889,8 +889,8 @@ async function runWebServer() {
 }
 
 /**
- * Start the ACP server over stdio or the woodland HTTP transport, wiring
- * the orchestrator into the Agent Client Protocol request handler.
+ * Start the ACP server over stdio, wiring the orchestrator into the
+ * Agent Client Protocol request handler.
  * @returns {Promise<void>}
  */
 async function runAcp() {
@@ -937,39 +937,12 @@ async function runAcp() {
 		return callProvider(content, callback);
 	};
 
-	const handlerOptions = { dispatchMessage, listTools, listSkills, config: acpConfig };
-
-	if (acpConfig.transport === "http") {
-		const { createAcpHttpTransport } = await import("./src/acp/httpTransport.js");
-		const transport = createAcpHttpTransport(handlerOptions);
-		try {
-			const address = await transport.start(acpConfig.port, acpConfig.host);
-			logger.info(`[acp] ACP server started on http transport at ${address}`);
-		} catch (err) {
-			logger.error(`[acp] Failed to bind ${acpConfig.host}:${acpConfig.port}: ${err.message}`);
-			process.exit(1);
-		}
-
-		// Keep the process alive until shutdown.
-		await new Promise((resolve) => {
-			process.once("SIGINT", async () => {
-				await transport.stop();
-				await runShutdown();
-				await flushLogger();
-				process.exit(0);
-			});
-			process.once("SIGTERM", async () => {
-				await transport.stop();
-				await runShutdown();
-				await flushLogger();
-				process.exit(0);
-			});
-			resolve();
-		});
-		return;
-	}
-
-	const server = createAcpServer(handlerOptions);
+	const server = createAcpServer({
+		dispatchMessage,
+		listTools,
+		listSkills,
+		config: acpConfig,
+	});
 
 	server.start();
 	logger.info("[acp] ACP server started on stdio");
