@@ -11,7 +11,7 @@
 
 ## 3. Orchestrator Wiring
 
-- [ ] 3.1 Register the HITL middleware in `createDeepAgentsOrchestrator` (`src/agent/deepAgents.js`): build from `config.agent.interruptOn` and the orchestrator tool names, spread into the `middleware` array before `summarizationMiddleware`. Verify: orchestrator builds with a configured `interruptOn` (unit test or build smoke check); unconfigured path unchanged (existing tests pass).
+- [x] 3.1 Register the HITL middleware in `createDeepAgentsOrchestrator` (`src/agent/deepAgents.js`): build from `config.agent.interruptOn` and the orchestrator tool names, spread into the `middleware` array before `summarizationMiddleware`. Verify: orchestrator builds with a configured `interruptOn` (unit test or build smoke check); unconfigured path unchanged (existing tests pass).
 
 ## 4. Stream Classification
 
