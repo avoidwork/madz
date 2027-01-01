@@ -378,6 +378,13 @@ vector:
   model: local
   projects: {}
   searchMode: hybrid
+# Agent Protocol server. Auth credentials come only from environment
+# variables: MADZ_AGENT_PROTOCOL_API_KEY (legacy single key),
+# MADZ_AGENT_PROTOCOL_API_KEYS (multi-user, `userId:secret[:role]` entries
+# separated by `;`, roles: viewer|member|admin, default member), and
+# MADZ_AGENT_PROTOCOL_JWT_SECRET (HS256; identity from the `sub`/`user_id`
+# claim, role from the `role` claim). Threads, store namespaces, and RBAC are
+# scoped per user when auth is configured.
 agentProtocol:
   enabled: false
   host: 127.0.0.1

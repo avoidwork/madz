@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 /**
  * Create a thread registry.
  * @returns {{
- *   create: (metadata?: object) => object,
+ *   create: (metadata?: object, owner?: string|null) => object,
  *   get: (threadId: string) => object|undefined,
  *   patch: (threadId: string, patch: object) => object|undefined,
  *   remove: (threadId: string) => boolean,
@@ -20,20 +20,22 @@ import { randomUUID } from "node:crypto";
  * }}
  */
 export function createThreadRegistry() {
-	/** @type {Map<string, {thread_id: string, status: string, metadata: object, created_at: string, updated_at: string}>} */
+	/** @type {Map<string, {thread_id: string, status: string, owner: string|null, metadata: object, created_at: string, updated_at: string}>} */
 	const threads = new Map();
 
 	/**
 	 * Create a new thread with a generated id.
 	 * @param {object} [metadata] - Optional initial metadata.
+	 * @param {string|null} [owner] - Optional owning user id for multi-tenancy.
 	 * @returns {object} The created thread.
 	 */
-	function create(metadata = {}) {
+	function create(metadata = {}, owner = null) {
 		const threadId = randomUUID();
 		const now = new Date().toISOString();
 		const thread = {
 			thread_id: threadId,
 			status: "idle",
+			owner: owner ?? null,
 			metadata,
 			created_at: now,
 			updated_at: now,
