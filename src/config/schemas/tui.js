@@ -24,4 +24,5 @@ export const TuiSchema = z.object({
 			project: z.boolean().default(true),
 		})
 		.default({}),
+	todoDashboard: z.boolean().default(true),
 });
