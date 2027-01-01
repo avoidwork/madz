@@ -34,6 +34,7 @@ import { SlackSchema } from "./schemas/slack.js";
 import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
+import { AguiSchema } from "./schemas/agui.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -107,6 +108,7 @@ export const ConfigSchema = z.object({
 	nosql: NosqlConfigSchema.default({}),
 	mcp: McpSchema,
 	poppy: PoppyConfigSchema.default({}),
+	agui: AguiSchema.default({}),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,
