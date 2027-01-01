@@ -55,6 +55,7 @@ import { getAllAgents } from "./agentDefinitions.js";
 import { loadCompiledGraphs, createCompiledSubagentDefinitions } from "./compiledGraphs.js";
 import { buildHitlMiddleware } from "./hitlMiddleware.js";
 import { createWebhookNotifyMiddleware } from "./webhookNotifyMiddleware.js";
+import { createAsyncSubagentDefinitions } from "./asyncSubagents.js";
 import { validateWebhookEndpoints } from "../sandbox/webhookDelivery.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
@@ -67,6 +68,11 @@ import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
 import { createTurnTransformer } from "../stream/transformers/index.js";
 import { z } from "zod";
+
+// Re-exported so the existing public API (`deepAgents.js`) keeps exposing the
+// async subagent definition builder after the move to `asyncSubagents.js`
+// (issue #2921).
+export { createAsyncSubagentDefinitions };
 
 /**
  * Cached number of recent messages kept verbatim after compaction. Read once
@@ -377,34 +383,6 @@ export function buildSubagentFallbackMiddleware(override, config) {
 			},
 		}),
 	];
-}
-
-/**
- * Build async subagent definitions from the `subAgentsAsync` config section.
- *
- * Each entry describes a remote Agent Protocol subagent the orchestrator may
- * launch in the background. The deepagents library auto-detects async entries
- * by the presence of `graphId` and auto-wires `createAsyncSubAgentMiddleware`.
- * Async definitions must not carry `tools`/`middleware`/`model` — they are
- * remote and run on their own server.
- *
- * @param {Object} config - Resolved config object
- * @returns {Object[]} Array of async subagent definitions (empty when unconfigured)
- */
-export function createAsyncSubagentDefinitions(config) {
-	const entries = config?.subAgentsAsync ?? {};
-	return Object.entries(entries).map(([name, entry]) => {
-		const definition = {
-			name,
-			description: `Async subagent ${name}`,
-			graphId: entry.graphId,
-		};
-		if (entry.url !== undefined) definition.url = entry.url;
-		if (entry.headers !== undefined) definition.headers = entry.headers;
-		if (entry.notifyParent !== undefined) definition.notifyParent = entry.notifyParent;
-		if (entry.mode !== undefined) definition.mode = entry.mode;
-		return definition;
-	});
 }
 
 /**
@@ -954,7 +932,11 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// Combine sync and async subagent definitions. The deepagents library
 	// auto-detects async entries by the presence of `graphId` and auto-wires
 	// `createAsyncSubAgentMiddleware`, so async definitions are passed through
-	// unchanged. Empty when `subAgentsAsync` is unconfigured (off by default).
+	// unchanged. `createAsyncSubagentDefinitions` validates each entry first
+	// (url against the outbound allowlist, non-empty graphId) and skips invalid
+	// entries with a warning, plus emits the remote-governance warning when any
+	// valid entry remains (issue #2921). Empty when `subAgentsAsync` is
+	// unconfigured (off by default).
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(config);
 
 	// Compiled-graph subagent definitions (#2869): pre-compiled LangGraph

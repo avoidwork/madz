@@ -153,6 +153,7 @@ The provider instance is consumed by the Deep Agents orchestrator (`createDeepAg
 | `storeBackend.js`     | `PersistentStore` — durable cross-session store backend (`memory/store/store.json` by default) used when `agent.memory.enabled`                                    |
 | `policyHooks.js`      | Sandbox policy-hook evaluation (`quota`, `contentFilter`, `auditLog`) in front of backend file operations; fail-closed                                             |
 | `compiledGraphs.js`   | Registers pre-compiled LangGraph graphs (`compiledGraphs` config) as additional delegation targets                                                                 |
+| `asyncSubagents.js`   | Startup validation of `subAgentsAsync` entries (url allowlist, non-empty `graphId`, log-and-skip) and async subagent definition building; emits the remote-governance warning |
 | `interpreterSubagents.js` | QuickJS code-interpreter `task()` global dispatching subagents, gated by `agent.interpreterSubagents` and capped by `agent.interpreterSubagentConcurrency`     |
 | `hitlMiddleware.js`   | Human-in-the-loop middleware — pauses gated tools (`agent.interruptOn`) for human review (`approve`/`edit`/`reject`/`respond`)                                     |
 | `dynamicSystemPromptMiddleware.js` | Appends `dynamicPrompt.fragments` text to the system message when the run context's `featureFlags` match                                                          |
@@ -173,7 +174,8 @@ The provider instance is consumed by the Deep Agents orchestrator (`createDeepAg
 4. `registerHarnessProfile()` — excludes `execute`, `grep`, `ls` for the configured model identifier
 5. `buildToolConfig()` → all tools; orchestrator receives only those in `ORCHESTRATOR_TOOLS`
 6. `createSubagentDefinitions()` → per-agent tool sets and skills
-7. `createDeepAgent({ model, tools, systemPrompt, store: InMemoryStore, backend: CompositeBackend, subagents, skills, checkpointer, middleware, streamTransformers })`
+7. `createAsyncSubagentDefinitions()` → validated remote async subagent definitions (`subAgentsAsync` config; invalid entries skipped with a warning, governance caveat warned)
+8. `createDeepAgent({ model, tools, systemPrompt, store: InMemoryStore, backend: CompositeBackend, subagents, skills, checkpointer, middleware, streamTransformers })`
 
 **Tool Classification:** Tools are classified per agent name in `TOOL_CLASSIFICATIONS` (`src/tools/index.js`) — a map of tool name → array of agent names (e.g. `"coding"`, `"debug"`, `"orchestrator"`). The orchestrator receives only the tools listed in `ORCHESTRATOR_TOOLS`; each subagent receives tools whose classification array includes its own name, via `getToolsForAgentTypes()`. Skills are mapped to agents by frontmatter `metadata.agent` first, then `skillAgentMap` config patterns (`src/skills/agentMapper.js`), and attached per-subagent via `SkillRegistry.getSkillPathsForAgent()`. There is no `shared` classification tier.
 
