@@ -47,6 +47,10 @@ import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js
 import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
+import {
+	buildInterpreterSubagentOptions,
+	createInterpreterAllowlistMiddleware,
+} from "./interpreterSubagents.js";
 import { resolveSandboxBackend } from "../sandbox/providers/index.js";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
@@ -822,6 +826,10 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(config);
 	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
 
+	// Subagent names dispatchable from the interpreter's task() global (#2870).
+	// Validated against the agent.interpreterSubagents allowlist at build time.
+	const subagentNames = allSubagentDefinitions.map((def) => def.name);
+
 	// All discovered skills are available to the orchestrator
 
 	// Token-budget enforcement middleware. Registered LAST: AgentNode composes
@@ -946,7 +954,19 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		...(checkpointer && { checkpointer }),
 		middleware: [
 			filesystemMiddleware,
-			createCodeInterpreterMiddleware(),
+			// Interpreter-dispatched subagents (issue #2870): the QuickJS REPL
+			// exposes a `task()` global that dispatches configured subagents
+			// programmatically. Orchestration patterns available to the model:
+			//   1. Fan-out/synthesize — Promise.all over task() calls, merge in JS
+			//   2. Classify-and-act — one classification dispatch, branch in JS
+			//   3. Adversarial verification — worker dispatch, then a critic
+			//   4. Tournament — pairwise elimination rounds via concurrent task()
+			//   5. Loop-until-done — JS while loop until a typed result passes
+			// Concurrency is bounded by agent.interpreterSubagentConcurrency;
+			// dispatchable types are gated by the agent.interpreterSubagents
+			// allowlist (empty = all configured subagents).
+			createInterpreterAllowlistMiddleware(config),
+			createCodeInterpreterMiddleware(buildInterpreterSubagentOptions(config, subagentNames)),
 			...(skillPaths.length > 0
 				? [
 						createSkillsMiddleware({
