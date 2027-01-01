@@ -370,6 +370,14 @@ webRelay:
     - http://localhost:3000
   maxSessions: 5
   idleTimeoutMs: 300000
+engine:
+  enabled: false # false = no WebSocket transport started (ENGINE_ENABLED)
+  host: 0.0.0.0
+  port: 3001
+  allowedOrigins:
+    - http://localhost:3001
+  maxSessions: 5
+  idleTimeoutMs: 300000
 vector:
   ftsTokenize: "porter unicode61"
   fulltext: true

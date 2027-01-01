@@ -15,6 +15,7 @@ import { TelemetrySchema } from "./schemas/telemetry.js";
 import { SchedulesSchema } from "./schemas/schedules.js";
 import { TuiSchema } from "./schemas/tui.js";
 import { WebRelaySchema } from "./schemas/webRelay.js";
+import { EngineSchema } from "./schemas/engine.js";
 import { AgentSchema } from "./schemas/agent.js";
 import { PersistenceSchema } from "./schemas/persistence.js";
 import { SkillAgentMapSchema } from "./schemas/skillAgentMap.js";
@@ -94,6 +95,7 @@ export const ConfigSchema = z.object({
 	schedules: SchedulesSchema.default({}),
 	tui: TuiSchema.default({}),
 	webRelay: WebRelaySchema.default({}),
+	engine: EngineSchema.default({}),
 	agent: AgentSchema.default({}),
 	persistence: PersistenceSchema.default({}),
 	skillAgentMap: SkillAgentMapSchema,

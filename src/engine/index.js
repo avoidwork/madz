@@ -1,0 +1,400 @@
+import { readdir, stat } from "node:fs/promises";
+import { join, resolve as resolvePath } from "node:path";
+import { HumanMessage } from "@langchain/core/messages";
+import { Command } from "@langchain/langgraph";
+import { loadConfig, setAppPath } from "../config/loader.js";
+import {
+	createSession,
+	ensureSessionsDir,
+	handleShutdown,
+	registerShutdownHandler,
+	SessionStateManager,
+	saveSession,
+	createCheckpointer,
+	ensureCheckpointsDir,
+} from "../session/index.js";
+import { getEffectiveMessages } from "../agent/effectiveMessages.js";
+import { resumeSession } from "../session/resume.js";
+import { logger } from "../shared/logger.js";
+import { consumeStream } from "../stream/consume.js";
+import { validateResume } from "../stream/decisions.js";
+import { captureTurnBaseline, restoreTurnBaseline } from "../stream/turnBaseline.js";
+import { createSegmentLoopDetector, destroyPool } from "../stream/loopDetector.js";
+import { trace, context, SpanKind, SpanStatusCode } from "@opentelemetry/api";
+import { RunContextSchema } from "../config/schemas/runContext.js";
+import { validateCommand } from "./contract.js";
+
+const UNSAVED_FILE = "unsaved.md";
+
+/**
+ * Run `fn` inside a root span opened in the ambient context.
+ * @param {string} name - Span name
+ * @param {object} [attributes] - Span attributes
+ * @param {Function} fn - Work to run inside the span
+ * @param {import("@opentelemetry/api").Tracer} [tracer] - Optional tracer override
+ * @returns {Promise<*>} The result of `fn`
+ */
+export async function withRootSpan(name, attributes, fn, tracer) {
+	const active = tracer ?? trace.getTracer("madz-engine");
+	const span = active.startSpan(name, {
+		kind: SpanKind.INTERNAL,
+		...(attributes ? { attributes } : {}),
+	});
+	return context.with(trace.setSpan(context.active(), span), async () => {
+		try {
+			const result = await fn();
+			span.setStatus({ code: SpanStatusCode.OK });
+			return result;
+		} catch (err) {
+			span.recordException(err);
+			span.setStatus({ code: SpanStatusCode.ERROR });
+			throw err;
+		} finally {
+			span.end();
+		}
+	});
+}
+
+/**
+ * Create the headless engine: initialize all subsystems and return the
+ * capability object every frontend consumes. The factory owns the bootstrap
+ * and the turn lifecycle; it has no knowledge of any UI.
+ *
+ * @param {Object} [options] - Engine options
+ * @param {Object} [options.config] - Pre-resolved config (defaults to loadConfig())
+ * @returns {Promise<Object>} The engine capability object
+ */
+export async function createEngine(options = {}) {
+	const config = options.config ?? loadConfig();
+
+	if (!config.appPath) {
+		try {
+			config.appPath = await setAppPath(config.cwd || process.cwd());
+		} catch (_err) {
+			// Bootstrap cwd could not be validated; consumers fall back to config.cwd.
+		}
+	}
+
+	const { createDeepAgentsOrchestrator } = await import("../agent/deepAgents.js");
+	const { ensureToolsDir, ensureScreenshotsDir, ensureContextDir, expireEphemeralMemories } =
+		await import("../memory/index.js");
+	const { ensureDownloadsDir } = await import("../downloads/index.js");
+
+	await Promise.all([
+		ensureSessionsDir(config.memory.sessionsDir),
+		ensureToolsDir(config.memory.toolsDir),
+		ensureScreenshotsDir(config.memory.screenshotsDir),
+		ensureContextDir(config.memory.contextDir),
+		ensureDownloadsDir(config.api.downloadsDir),
+	]);
+
+	// Skill registry
+	const { SkillRegistry, ensureSkillsDir } = await import("../skills/index.js");
+	const registry = new SkillRegistry();
+	await ensureSkillsDir(resolvePath(config.cwd || process.cwd(), "skills/"));
+	await registry.discover();
+
+	// Session
+	const { getActiveProviderName } = await import("../provider/index.js");
+	let providerName =
+		getActiveProviderName(config) || Object.keys(config.providers || {})[0] || "openai";
+	let providerConfig = config.providers?.[providerName] || {};
+	const { state: initialState } = createSession({ provider: providerName });
+	const sessionState = new SessionStateManager(initialState);
+
+	queueMicrotask(() =>
+		expireEphemeralMemories(
+			resolvePath(config.cwd || process.cwd(), config.memory.contextDir),
+		).catch(() => {}),
+	);
+
+	// Checkpointer must exist before the orchestrator
+	await ensureCheckpointsDir(config.memory?.checkpointsDir || "memory/checkpoints/");
+	const checkpointer = createCheckpointer(config);
+
+	let { agent, model, systemPrompt, mcpAdapters, contextLength } =
+		await createDeepAgentsOrchestrator(checkpointer);
+
+	// Message state captured at the start of the current turn, so an interrupt can
+	// restore to it and drop only the aborted turn's messages.
+	let turnBaselineMessages = [];
+
+	const currentSessionConfig = () => ({
+		configurable: { thread_id: sessionState.getSessionId() },
+	});
+
+	const sessionsPath = () => config.memory?.sessionsDir || "memory/sessions/";
+
+	/**
+	 * Stream an agent input on the current session thread.
+	 * @param {Object|Command} input - Messages input or a resume Command
+	 * @param {Object} threadExtras - Extra `configurable` fields
+	 * @param {Function} [streamingCallback] - Callback for streamed chunks
+	 * @param {AbortSignal} [signal] - Abort signal
+	 * @returns {Promise<Object>} The turn result
+	 */
+	async function runAgent(input, threadExtras, streamingCallback, signal) {
+		const loopConfig = config.loopDetection ?? {};
+		const loopDetector =
+			loopConfig.enabled === false
+				? undefined
+				: createSegmentLoopDetector({
+						wordWindowSize: loopConfig.wordWindowSize,
+						maxStreams: loopConfig.maxStreams,
+						maxThreads: loopConfig.maxThreads,
+						threshold: loopConfig.threshold,
+						minChain: loopConfig.minChain,
+						maxChain: loopConfig.maxChain,
+						maxRun: loopConfig.maxRun,
+						toolCallThreshold: loopConfig.toolCallThreshold,
+						ttlMs: loopConfig.ttlMs,
+					});
+		return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
+			try {
+				const state = await agent.getState(currentSessionConfig());
+				const incoming = input?.messages ?? [];
+				turnBaselineMessages = captureTurnBaseline(state, incoming);
+			} catch (_err) {
+				turnBaselineMessages = [];
+			}
+			RunContextSchema.parse({
+				sessionId: sessionState.getSessionId(),
+				model: providerConfig.model,
+				cwd: config.cwd || process.cwd(),
+				userId: config.userId,
+				featureFlags: config.featureFlags,
+			});
+
+			const stream = await agent.stream(input, {
+				configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
+				maxTokens: providerConfig.maxTokens,
+				signal,
+				recursionLimit: config.agent?.recursionLimit,
+				streamMode: ["messages", "tools", "values"],
+				subgraphs: true,
+			});
+			const {
+				content,
+				reasoning,
+				interrupted,
+				lastEventType,
+				loopDetected,
+				loopContext,
+				silentViolation,
+			} = await consumeStream(stream, streamingCallback, {
+				showToolResults: config.tui?.showToolResults,
+				loopDetector,
+				subagent: loopConfig.subagent !== false,
+				toolCalls: loopConfig.toolCallsEnabled !== false,
+				silent: config.agent?.silent === true,
+			});
+			return {
+				provider: providerName,
+				content,
+				reasoning: reasoning || undefined,
+				tokens: { input: 0, output: 0 },
+				interrupted,
+				lastEventType,
+				loopDetected,
+				loopContext,
+				silentViolation,
+			};
+		});
+	}
+
+	/**
+	 * Send a message to the agent.
+	 * @param {string} message - User message
+	 * @param {Function} [streamingCallback] - Callback for streamed chunks
+	 * @param {AbortSignal} [signal] - Abort signal
+	 * @returns {Promise<Object>} The turn result
+	 */
+	function dispatch(message, streamingCallback, signal) {
+		const isNewThread = sessionState.getConversation().length === 0;
+		return runAgent(
+			{ messages: [new HumanMessage(message)] },
+			{ isNewThread },
+			streamingCallback,
+			signal,
+		);
+	}
+
+	/**
+	 * Resume a paused agent (e.g. after a `clarify` interrupt) with the user's
+	 * answer, continuing on the same thread.
+	 * @param {string} answer - The user's answer
+	 * @param {Function} [streamingCallback] - Callback for streamed chunks
+	 * @param {AbortSignal} [signal] - Abort signal
+	 * @param {string} [interruptId] - The id of the interrupt being resumed
+	 * @param {boolean} [expectedDecisions=false] - Whether a decision set was declared
+	 * @returns {Promise<Object>} The resumed response
+	 * @throws {DecisionError} When the answer is outside the declared set
+	 */
+	function resume(answer, streamingCallback, signal, interruptId, expectedDecisions = false) {
+		validateResume(answer, interruptId, expectedDecisions);
+		return runAgent(new Command({ resume: answer }), {}, streamingCallback, signal);
+	}
+
+	/**
+	 * Switch the active provider, rebuilding the orchestrator against the same
+	 * checkpointer so the current thread and history are preserved.
+	 * @param {string} name - Provider key to activate
+	 * @returns {Promise<{provider: string, model: string}>} The active provider and model
+	 * @throws {Error} When `name` is not configured, or the rebuild fails
+	 */
+	async function switchProvider(name) {
+		const { selectProvider } = await import("../provider/index.js");
+		selectProvider(config, name);
+		if (name !== providerName) {
+			({ agent, model, systemPrompt, mcpAdapters, contextLength } =
+				await createDeepAgentsOrchestrator(checkpointer));
+			providerName = name;
+			providerConfig = config.providers?.[name] || {};
+		}
+		return { provider: providerName, model: providerConfig?.model || "" };
+	}
+
+	/**
+	 * List persisted sessions, newest first.
+	 * @returns {Promise<Array<{sessionId: string, mtimeMs: number}>>} The session list
+	 */
+	async function listSessions() {
+		const dir = join(config.appPath || config.cwd || process.cwd(), sessionsPath());
+		let files;
+		try {
+			files = await readdir(dir);
+		} catch (err) {
+			if (err.code === "ENOENT") return [];
+			throw err;
+		}
+		const sessions = [];
+		for (const file of files) {
+			if (!file.endsWith(".md") || file === UNSAVED_FILE) continue;
+			const st = await stat(join(dir, file));
+			sessions.push({ sessionId: file.slice(0, -3), mtimeMs: st.mtimeMs });
+		}
+		sessions.sort((a, b) => b.mtimeMs - a.mtimeMs);
+		return sessions;
+	}
+
+	/**
+	 * Get context usage (effective message window) for the current thread.
+	 * @returns {Promise<Array|null>} The effective messages, or null on failure
+	 */
+	async function getContextMessages() {
+		try {
+			const state = await agent.getState(currentSessionConfig());
+			return state?.values ? getEffectiveMessages(state.values) : null;
+		} catch (_err) {
+			return null;
+		}
+	}
+
+	/**
+	 * Clear the checkpointed `messages` channel back to the turn baseline.
+	 * @returns {Promise<void>}
+	 */
+	async function resetThreadState() {
+		await restoreTurnBaseline(agent, currentSessionConfig(), turnBaselineMessages, (err) =>
+			logger.warn(`[engine] failed to reset thread state: ${err.message}`),
+		);
+	}
+
+	/**
+	 * Manually compact the context (the `/compact` command).
+	 * @param {Object} [compactOptions] - Compaction options
+	 * @returns {Promise<*>} The compaction result
+	 */
+	function compactContext(compactOptions) {
+		return agent.compactContext(currentSessionConfig(), sessionState, compactOptions);
+	}
+
+	/**
+	 * Run one conversation turn (non-interactive), persisting the exchange.
+	 * @param {string} message - User message
+	 * @param {string} [sessionId] - Session to restore first
+	 * @returns {Promise<Object>} The agent response
+	 */
+	async function handleConversation(message, sessionId = "") {
+		if (sessionId) {
+			await resumeSession(sessionState, sessionsPath(), sessionId, config.cwd);
+		}
+		let question = null;
+		const response = await dispatch(message, (chunk) => {
+			if (chunk.type === "clarify") {
+				question = chunk.question;
+			}
+		});
+		sessionState.addExchange({ role: "user", content: message });
+		sessionState.addExchange({
+			role: "assistant",
+			content: response.content,
+			reasoningContent: response.reasoning,
+		});
+		await saveSession(sessionsPath(), sessionState.getConversation(), sessionState.getSessionId());
+		if (response.interrupted) {
+			throw new Error(
+				`The agent needs input: ${question ?? "(no question provided)"} Re-run with --mode interactive.`,
+			);
+		}
+		return response;
+	}
+
+	/**
+	 * Persist the current session.
+	 * @returns {Promise<void>}
+	 */
+	function saveCurrentSession() {
+		return saveSession(
+			sessionsPath(),
+			sessionState.getConversation(),
+			sessionState.getSessionId(),
+		).catch(() => {});
+	}
+
+	// Shared, idempotent shutdown.
+	let shutdownPromise = null;
+	/**
+	 * Shut down all engine subsystems. Idempotent.
+	 * @returns {Promise<void>}
+	 */
+	function shutdown() {
+		if (!shutdownPromise) {
+			shutdownPromise = handleShutdown({
+				onShutdown: async () => {
+					await destroyPool();
+					if (mcpAdapters) {
+						for (const adapter of mcpAdapters) {
+							await adapter.close();
+						}
+					}
+				},
+			});
+		}
+		return shutdownPromise;
+	}
+
+	registerShutdownHandler(shutdown);
+
+	return {
+		config,
+		registry,
+		sessionState,
+		checkpointer,
+		model,
+		systemPrompt,
+		contextLength,
+		dispatch,
+		resume,
+		switchProvider,
+		compactContext,
+		getContextMessages,
+		resetThreadState,
+		listSessions,
+		handleConversation,
+		saveCurrentSession,
+		shutdown,
+	};
+}
+
+export { validateCommand };

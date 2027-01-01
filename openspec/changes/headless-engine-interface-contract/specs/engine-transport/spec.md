@@ -1,0 +1,63 @@
+# Spec Delta
+
+## Purpose
+
+Defines the WebSocket transport adapter that exposes the engine's interface contract to remote frontends (web UI, native desktop app), with config-gated enablement, origin allowlisting, and authentication.
+
+## ADDED Requirements
+
+### Requirement: Config-gated transport
+
+The system SHALL expose the engine contract over a WebSocket server only when the `engine` config section enables it. All transport settings (enabled, host, port, allowed origins, session limits, idle timeout) SHALL be modeled in `config.yaml` with a Zod schema — no env-var-only configuration.
+
+#### Scenario: Transport disabled
+
+- **WHEN** the `engine` config section is absent or disabled
+- **THEN** no WebSocket server is started and no port is bound
+
+#### Scenario: Transport enabled
+
+- **WHEN** the `engine` config section enables the transport with a host and port
+- **THEN** the WebSocket server listens on the configured address
+
+### Requirement: Origin allowlisting
+
+The transport SHALL reject connections whose Origin header is not in the configured allowlist.
+
+#### Scenario: Allowed origin
+
+- **WHEN** a browser client connects with an allowlisted Origin
+- **THEN** the connection is accepted
+
+#### Scenario: Disallowed origin
+
+- **WHEN** a client connects with an Origin outside the allowlist
+- **THEN** the connection is refused before any command processing
+
+### Requirement: Authentication
+
+The transport SHALL authenticate clients using the project's existing auth modes (jwt, apikey) before accepting commands. Unauthenticated clients SHALL NOT reach the engine.
+
+#### Scenario: Authenticated client
+
+- **WHEN** a client presents valid credentials for the configured auth mode
+- **THEN** commands from that client are validated against the contract and routed to the engine
+
+#### Scenario: Unauthenticated client
+
+- **WHEN** a client presents no credentials or invalid ones
+- **THEN** the connection is refused and no engine capability is exposed
+
+### Requirement: Command routing and streaming
+
+The transport SHALL route validated commands to the engine and stream canonical events back to the connected client, supporting interrupt/resume and abort across the boundary.
+
+#### Scenario: Full turn over the wire
+
+- **WHEN** an authenticated client sends a message command
+- **THEN** the client receives the canonical event sequence for the turn, including any clarify interrupt, and can resume or abort
+
+#### Scenario: Transport drop
+
+- **WHEN** a client connection drops mid-turn
+- **THEN** the engine's turn handling follows the abort semantics and the thread remains consistent for reconnection
