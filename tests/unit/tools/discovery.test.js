@@ -292,4 +292,36 @@ describe("tools - discovery", () => {
 			assert.match(result.error, /Unknown action/);
 		});
 	});
+
+	describe("discoveryImpl permission enforcement", () => {
+		it("refuses when filesystem:read is not in permissions", async () => {
+			const result = await discoveryImpl(
+				{ action: "ls", path: TEST_DIR },
+				{ ...getOptions(), permissions: ["filesystem:write"] },
+			);
+			assert.strictEqual(result.ok, false);
+			assert.match(result.error, /filesystem:read/);
+		});
+
+		it("succeeds when filesystem:read is in permissions", async () => {
+			const result = await discoveryImpl(
+				{ action: "ls", path: TEST_DIR },
+				{ ...getOptions(), permissions: ["filesystem:read"] },
+			);
+			assert.strictEqual(result.ok, true);
+		});
+
+		it("succeeds when permissions is empty (no restriction)", async () => {
+			const result = await discoveryImpl(
+				{ action: "ls", path: TEST_DIR },
+				{ ...getOptions(), permissions: [] },
+			);
+			assert.strictEqual(result.ok, true);
+		});
+
+		it("succeeds when permissions is absent (no restriction)", async () => {
+			const result = await discoveryImpl({ action: "ls", path: TEST_DIR }, getOptions());
+			assert.strictEqual(result.ok, true);
+		});
+	});
 });

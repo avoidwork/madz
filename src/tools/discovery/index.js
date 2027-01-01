@@ -187,6 +187,17 @@ export async function grepImpl(input, options) {
 export async function discoveryImpl(input, options) {
 	const { action } = input;
 
+	// Runtime permission check: refuse when filesystem:read is not enabled.
+	// This catches permission revocations mid-run that the registration-time
+	// gate cannot see.
+	const permissions = options.permissions || [];
+	if (permissions.length > 0 && !permissions.includes("filesystem:read")) {
+		return {
+			ok: false,
+			error: "Permission denied: discovery requires filesystem:read",
+		};
+	}
+
 	switch (action) {
 		case "ls":
 			return lsImpl(input, options);
@@ -211,6 +222,7 @@ export const discovery = tool(
 	(input) =>
 		discoveryImpl(input, {
 			allowedPaths: config.sandbox?.paths || [],
+			permissions: config.sandbox?.permissions || [],
 		}),
 	{
 		name: "discovery",
