@@ -2,6 +2,7 @@ export { writeMemoryFile } from "./writer.js";
 export { readMemoryFile, parseFrontmatter } from "./reader.js";
 export { loadContext } from "./context.js";
 export { cleanRetainedMemory, enforceMaxEntries } from "./retention.js";
+export { consolidateMemory, normalizeBody } from "./consolidate.js";
 export {
 	expireEphemeralMemories,
 	isExpired,

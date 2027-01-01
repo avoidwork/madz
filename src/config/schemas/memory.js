@@ -6,6 +6,13 @@ const MemoryGcSchema = z.object({
 	maxGcPerHour: z.number().int().positive().default(4),
 });
 
+const MemoryConsolidationSchema = z.object({
+	enabled: z.boolean().default(false),
+	cron: z.string().default("0 3 * * *"),
+	retentionDays: z.number().int().positive().default(90),
+	promotionWindowDays: z.number().int().positive().default(7),
+});
+
 /**
  * Memory storage configuration section.
  * @type {z.ZodObject}
@@ -22,4 +29,10 @@ export const MemorySchema = z.object({
 	maxEntries: z.number().int().positive().default(100),
 	maxTodos: z.number().int().positive().default(100),
 	gc: MemoryGcSchema.default({ enabled: true, idleTimeoutMs: 300000, maxGcPerHour: 4 }),
+	consolidation: MemoryConsolidationSchema.default({
+		enabled: false,
+		cron: "0 3 * * *",
+		retentionDays: 90,
+		promotionWindowDays: 7,
+	}),
 });
