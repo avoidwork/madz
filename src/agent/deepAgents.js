@@ -46,6 +46,7 @@ import { createContextBackend } from "./contextBackend.js";
 import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js";
 import { getAllAgents } from "./agentDefinitions.js";
 import { loadCompiledGraphs, createCompiledSubagentDefinitions } from "./compiledGraphs.js";
+import { buildHitlMiddleware } from "./hitlMiddleware.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import {
@@ -896,7 +897,13 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 
 	// Subagent names dispatchable from the interpreter's task() global (#2870).
 	// Validated against the agent.interpreterSubagents allowlist at build time.
-	const subagentNames = allSubagentDefinitions.map((def) => def.name);
+	// The library-injected `general-purpose` subagent (#2883) joins the list
+	// only when its opt-in flag is on, so allowlist validation tracks actual
+	// availability.
+	const subagentNames = [
+		...allSubagentDefinitions.map((def) => def.name),
+		...(config.agent.generalPurposeAgent ? ["general-purpose"] : []),
+	];
 
 	// All discovered skills are available to the orchestrator
 
@@ -1007,11 +1014,21 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// behavior; deepAgentStateSchema merges this over its default delta fields.
 	const stateSchema = new StateSchema({ messages: MessagesValue });
 
+	// Per-tool human-in-the-loop approval (issue #2872). Null when
+	// `agent.interruptOn` is unconfigured or every entry was invalid (off by
+	// default — no middleware registered, behavior unchanged). Registered
+	// before the summarization/token-budget middlewares so tool-call gating
+	// happens before tool execution while those stay innermost.
+	const hitlMiddleware = buildHitlMiddleware(
+		config,
+		orchestratorTools.map((t) => t.name),
+	);
+
 	const agent = createDeepAgent({
 		model,
 		tools: orchestratorTools,
 		systemPrompt,
-		generalPurposeAgent: false,
+		generalPurposeAgent: config.agent.generalPurposeAgent,
 		store: persistentStore ?? new InMemoryStore(),
 		backend,
 		stateSchema,
@@ -1055,6 +1072,9 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 				fragments: config.dynamicPrompt?.enabled ? config.dynamicPrompt.fragments : [],
 				maxSectionChars: config.dynamicPrompt?.maxSectionChars,
 			}),
+			// Tool-approval gating (issue #2872). Empty when `agent.interruptOn`
+			// is unconfigured (the default).
+			...(hitlMiddleware ? [hitlMiddleware] : []),
 			summarizationMiddleware,
 			...(modelFallbackMiddleware ? [modelFallbackMiddleware] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),

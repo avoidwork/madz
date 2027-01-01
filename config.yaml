@@ -17,6 +17,7 @@ agent:
 #     - type: employee_id # custom types require a "pattern" regex, e.g.:
 #       strategy: hash
 #       pattern: "EMP-[0-9]+"
+  generalPurposeAgent: false # true = deepagents injects the 'general-purpose' catch-all subagent for open-ended tasks
   recursionLimit: 100000
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
@@ -367,3 +368,11 @@ vector:
   model: local
   projects: {}
   searchMode: hybrid
+agentProtocol:
+  enabled: false
+  host: 127.0.0.1
+  port: 8123
+  maxBodySize: 1048576
+  maxConcurrentRuns: 10
+  allowedOrigins:
+    - http://localhost:3000
