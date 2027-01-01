@@ -23,24 +23,27 @@ installed deepagents version is used as-is.
 
 ## Decisions
 
-1. **Validate at madz's subagent boundary, not via a deepagents-native field.** The installed
-   deepagents version's structured-output support is not guaranteed; implementing validation in madz
-   code at the point where the subagent's final output is captured keeps the change self-contained
-   and version-independent. Alternative considered: rely on an upstream `responseFormat` field —
-   rejected because it couples madz to an upstream feature that may not exist in the pinned version.
+1. **Use deepagents' native `SubAgent.responseFormat` field.** The installed deepagents 1.18.0
+   supports `responseFormat` on declarative subagent specs: `createSubAgent` passes it to
+   `createAgent`, the model produces a schema-conforming structured response via tool-calling, and
+   the task tool returns `JSON.stringify(structuredResponse)` to the orchestrator — replacing the
+   default last-message free-text extraction. madz wires the field through
+   `createSubagentDefinitions()` instead of reimplementing boundary validation. Alternative
+   considered: madz-side parse-then-validate post-processing — rejected because the native path
+   already validates (langchain `ToolStrategy.parse` throws `StructuredOutputParsingError` on
+   mismatch) and avoids duplicating library behavior.
 
-2. **Parse-then-validate.** The subagent's final text is parsed as JSON (when `responseFormat` is
-   present) and validated with `schema.safeParse()`. A parse failure or validation failure both
-   produce the same structured error class. Alternative considered: `structuredOutput`/tool-call
-   based extraction — rejected as more invasive for this change.
+2. **Fail closed at the boundary.** A non-conforming result surfaces as a structured error naming
+   the failing field path (from the validation error's `issues`/`path` data); the raw text is never
+   passed through. madz wraps the dispatch boundary so a `StructuredOutputParsingError` (or any
+   validation failure) becomes a `SubagentResponseFormatError` domain error carrying the failing
+   field path(s), per AGENTS.md §3.3.
 
-3. **Dedicated error class.** A domain error (e.g. `SubagentResponseFormatError` extending `Error`)
-   carries the failing field path(s) joined from Zod's `issues[].path`, per AGENTS.md §3.3. The
-   orchestrator receives the error, never the raw text (fail closed).
+3. **Dedicated error class.** `SubagentResponseFormatError extends Error` carries the subagent name
+   and the failing field path(s), so the orchestrator and logs can branch precisely.
 
-4. **No automatic retry.** A validation failure surfaces immediately; retry policy belongs to the
-   caller/orchestrator, not the boundary. This keeps the boundary simple and avoids hangs on
-   reject-everything schemas.
+4. **No automatic retry in madz.** langchain's ToolStrategy default is auto-retry on mismatch;
+   madz does not add its own retry loop. A reject-everything schema errors out rather than hanging.
 
 ## Risks / Trade-offs
 

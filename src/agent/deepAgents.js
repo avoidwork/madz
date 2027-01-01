@@ -34,7 +34,7 @@ import {
 import { createEmailProvider, validateProviderConfig } from "../tools/email/index.js";
 import { createCoreBackend } from "./coreBackend.js";
 import { createContextBackend } from "./contextBackend.js";
-import { getAllAgents } from "./agentDefinitions.js";
+import { getAllAgents, SubagentResponseFormatError } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
@@ -217,6 +217,43 @@ export async function createSubagentDefinitions(
 
 		return definition;
 	});
+}
+
+/**
+ * Extract the failing field paths from a structured-output validation error.
+ * Handles langchain's `StructuredOutputParsingError` (whose `errors` array
+ * carries Zod issues with `path` arrays) and plain Zod errors (with `issues`).
+ * @param {Object} err - The caught validation error
+ * @returns {string[]} Dotted field paths that failed validation
+ */
+export function extractResponseFormatFieldPaths(err) {
+	const issues = err?.errors ?? err?.issues ?? [];
+	const paths = issues
+		.map((issue) => (Array.isArray(issue?.path) ? issue.path.join(".") : issue?.path))
+		.filter((path) => typeof path === "string" && path.length > 0);
+	return paths.length > 0 ? paths : ["(root)"];
+}
+
+/**
+ * Wrap a subagent dispatch so a `responseFormat` validation failure surfaces
+ * as a `SubagentResponseFormatError` naming the failing field path. Validation
+ * fails closed: the raw text is never passed through. Errors that are not
+ * structured-output validation failures are re-thrown unchanged.
+ * @param {string} agentName - Name of the subagent being dispatched
+ * @param {() => Promise<string>} dispatch - The underlying dispatch function
+ * @returns {Promise<string>} The dispatch result (structured JSON on success)
+ */
+export async function withResponseFormatGuard(agentName, dispatch) {
+	try {
+		return await dispatch();
+	} catch (err) {
+		const isValidationFailure =
+			err?.name === "StructuredOutputParsingError" ||
+			Array.isArray(err?.errors) ||
+			Array.isArray(err?.issues);
+		if (!isValidationFailure) throw err;
+		throw new SubagentResponseFormatError(agentName, extractResponseFormatFieldPaths(err));
+	}
 }
 
 /**
