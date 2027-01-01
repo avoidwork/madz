@@ -860,16 +860,56 @@ async function runWebServer() {
 			})
 		: null;
 
+	// ACP HTTP route family: mounts POST /acp on the consolidated web server
+	// when acp.enabled and acp.transport === "http". No separate server.
+	const { createAcpHttpHandler } = await import("./src/acp/httpTransport.js");
+	const acpHandler =
+		config.acp?.enabled && config.acp.transport === "http"
+			? createAcpHttpHandler({
+					dispatchMessage: (message, _provider, streamingCallback, signal) =>
+						callProvider(message, streamingCallback, signal),
+					listTools: () => {
+						const tools = [];
+						if (registry) {
+							for (const skill of registry.list()) {
+								if (!skill.disabled) {
+									tools.push({ name: skill.name, description: skill.description || "" });
+								}
+							}
+						}
+						return tools;
+					},
+					listSkills: () => {
+						const skills = [];
+						if (registry) {
+							for (const skill of registry.list()) {
+								if (!skill.disabled) {
+									skills.push({
+										name: skill.name,
+										description: skill.description || "",
+										metadata: skill.metadata || {},
+									});
+								}
+							}
+						}
+						return skills;
+					},
+					config: config.acp,
+				})
+			: null;
+
 	const { server } = createSshWebServer({
 		config,
 		aguiHandler,
 		agentProtocolHandler,
+		acpHandler,
 	});
 
 	server.listen(webConfig.port, webConfig.host, () => {
 		const families = ["terminal", "sandbox"];
 		if (aguiHandler) families.push("agui");
 		if (agentProtocolHandler) families.push("agentProtocol");
+		if (acpHandler) families.push("acp");
 		logger.info(
 			`[web] Consolidated web server listening on http://${webConfig.host}:${webConfig.port} (${families.join(", ")})`,
 		);
