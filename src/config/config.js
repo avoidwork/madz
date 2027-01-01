@@ -22,6 +22,7 @@ import { SubAgentsTemperatureSchema } from "./schemas/subAgentsTemperature.js";
 import { SubAgentsReasoningSchema } from "./schemas/subAgentsReasoning.js";
 import { SubAgentsAsyncSchema } from "./schemas/subAgentsAsync.js";
 import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
+import { SubAgentsDescriptionsSchema } from "./schemas/subAgentsDescriptions.js";
 import { SummarizationSchema } from "./schemas/summarization.js";
 import { LoopDetectionSchema } from "./schemas/loopDetection.js";
 import { VectorConfigSchema } from "./schemas/vector.js";
@@ -102,6 +103,7 @@ export const ConfigSchema = z.object({
 	subAgentsReasoning: SubAgentsReasoningSchema,
 	subAgentsAsync: SubAgentsAsyncSchema,
 	subAgentsInterruptOn: SubAgentsInterruptOnSchema,
+	subAgentsDescriptions: SubAgentsDescriptionsSchema,
 	summarization: SummarizationSchema.default({}),
 	loopDetection: LoopDetectionSchema.default({}),
 	vector: VectorConfigSchema.default({}),
