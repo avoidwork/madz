@@ -95,6 +95,52 @@ export function buildSubAgentModelOverrides(temperature, reasoning) {
 }
 
 /**
+ * Create a CompiledSubAgent definition from a compiled LangGraph graph.
+ *
+ * Validates that exactly one of prompt-based or graph-based fields is present,
+ * that name and description are non-empty strings, and that the graph is truthy.
+ * Applies fork-mode stripping when the global toggle is off.
+ * @param {object} opts - Definition options
+ * @param {string} opts.name - The subagent name (non-empty)
+ * @param {string} opts.description - The subagent description (non-empty)
+ * @param {object} opts.graph - A compiled LangGraph graph (Runnable)
+ * @param {string} [opts.mode] - Context mode: "isolated" or "fork"
+ * @param {object} [opts.config] - Resolved config (for fork-mode stripping)
+ * @returns {object} A CompiledSubAgent-shaped definition
+ * @throws {TypeError} When validation fails
+ */
+export function createCompiledSubagentDefinition(opts) {
+	const { name, description, graph, mode, config = {} } = opts;
+
+	if (typeof name !== "string" || name.trim() === "") {
+		throw new TypeError("CompiledSubAgent: name must be a non-empty string");
+	}
+	if (typeof description !== "string" || description.trim() === "") {
+		throw new TypeError(`CompiledSubAgent "${name}": description must be a non-empty string`);
+	}
+	if (!graph) {
+		throw new TypeError(`CompiledSubAgent "${name}": graph is required`);
+	}
+	if (opts.prompt || opts.systemPrompt) {
+		throw new TypeError(
+			`CompiledSubAgent "${name}": cannot carry both prompt and graph — choose one`,
+		);
+	}
+
+	const definition = { name, description, runnable: graph };
+	if (mode) {
+		// Apply fork-mode stripping when the global toggle is off.
+		if (mode === "fork" && !config.agent?.subagentForkMode) {
+			// Strip fork mode — subagent runs isolated.
+		} else {
+			definition.mode = mode;
+		}
+	}
+
+	return definition;
+}
+
+/**
  * Create subagent definitions with filtered tools and agent-specific skills.
  * @param {Object[]} allTools - Array of built tool instances
  * @param {Object} model - Chat model instance (orchestrator model)
@@ -466,7 +512,7 @@ export async function compactAgentContext(agent, config, sessionState, options =
  * @param {import("@langchain/langgraph").BaseCheckpointSaver | null} [checkpointer=null] - Optional checkpointer
  * @returns {Promise<{agent: Object, model: Object}>} The orchestrator agent and its chat model
  */
-export async function createDeepAgentsOrchestrator(checkpointer = null) {
+export async function createDeepAgentsOrchestrator(checkpointer = null, compiledDefinitions = []) {
 	const config = loadConfig();
 	let systemPrompt = await loadSystemPrompt();
 
@@ -594,7 +640,11 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// and skipped rather than causing a dispatch-time failure.
 	const validatedConfig = validateSubAgentsAsync(config);
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(validatedConfig);
-	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
+	const allSubagentDefinitions = [
+		...subagentDefinitions,
+		...asyncSubagentDefinitions,
+		...compiledDefinitions,
+	];
 
 	// Security validation: refuse an empty interruptOn on a subagent that has
 	// write-capable tools. The orchestrator's interrupt list is a floor — a
