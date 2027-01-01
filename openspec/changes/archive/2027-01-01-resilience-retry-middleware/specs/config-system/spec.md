@@ -1,10 +1,10 @@
 # Spec Delta
 
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Config schema validates all agent settings
+### Requirement: Resilience config section validates retry settings
 
-The config system SHALL validate the `agent` section including the new `resilience` sub-section with `modelRetry` and `toolRetry` configurations. The `resilience` section SHALL be optional and default to disabled (maxRetries=0 for both).
+The config system SHALL validate the `agent.resilience` section with `modelRetry` and `toolRetry` configurations. The `resilience` section SHALL be optional and default to disabled (maxRetries=0 for both).
 
 #### Scenario: Config parses without resilience section
 - **WHEN** config.yaml has no `agent.resilience` section
