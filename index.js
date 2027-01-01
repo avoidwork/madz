@@ -47,7 +47,8 @@ function parseArgs(argv) {
 		.option("mode", {
 			alias: "m",
 			type: "string",
-			description: "CLI mode: 'headless' (one message, print, exit) or 'interactive' (the TUI)",
+			description:
+				"CLI mode: 'chat' (headless — one message, print, exit) or 'interactive' (the TUI)",
 		})
 		.option("session", {
 			type: "string",
@@ -953,8 +954,9 @@ async function main() {
 		await runWebServer();
 	}
 
-	// Two modes only: headless (one message, print, exit) and interactive (TUI).
-	const mode = args.mode === "interactive" ? "interactive" : "headless";
+	// Two modes: `chat` (headless — one message, print, exit) and `interactive`
+	// (the TUI). `chat` is also the default when no mode is given.
+	const mode = args.mode === "interactive" ? "interactive" : "chat";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
 
