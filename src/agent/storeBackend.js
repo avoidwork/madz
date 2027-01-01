@@ -130,7 +130,7 @@ export class PersistentStore extends InMemoryStore {
 					if (this.#isReadOnly(op.namespace)) {
 						throw new Error(
 							`Namespace "${op.namespace.join("/")}" is read-only. ` +
-							`Write to your own namespace instead.`,
+								`Write to your own namespace instead.`,
 						);
 					}
 				}

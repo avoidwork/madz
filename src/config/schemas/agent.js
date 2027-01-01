@@ -26,9 +26,7 @@ export const AgentMemorySchema = z.object({
 	 * that namespace are rejected. Default: empty object (all writable).
 	 * @type {z.ZodRecord}
 	 */
-	readOnlyNamespaces: z
-		.record(z.string(), z.object({ readOnly: z.boolean() }))
-		.default({}),
+	readOnlyNamespaces: z.record(z.string(), z.object({ readOnly: z.boolean() })).default({}),
 });
 
 /**
