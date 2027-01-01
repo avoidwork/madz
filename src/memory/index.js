@@ -8,6 +8,7 @@ export {
 	readEphemeralFile,
 } from "./expireEphemeralMemories.js";
 export { gc, isAvailable, initGC, getGcCalls } from "./gc.js";
+export { consolidate } from "./consolidation.js";
 export { ensureToolsDir } from "./tools.js";
 export { ensureScreenshotsDir } from "./screenshots.js";
 export { ensureContextDir } from "./contextDir.js";

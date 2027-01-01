@@ -17,6 +17,14 @@ const REFLECTION_JOB = {
 	enabled: true,
 };
 
+// Default memory-consolidation job definition
+const CONSOLIDATION_JOB = {
+	name: "memory-consolidation",
+	cron: "0 3 * * *",
+	skill: "memory-consolidation",
+	enabled: false,
+};
+
 const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SAFE_SHELL_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
 
@@ -479,6 +487,59 @@ export const Cron = {
 	},
 
 	/**
+	 * Ensure the memory-consolidation job file exists on disk when consolidation is enabled.
+	 * Creates it with the configured cron expression if missing. When consolidation is
+	 * disabled, removes the job file if it exists (idempotent).
+	 * @param {string} schedulesDir - Path to the schedules directory
+	 * @param {Object} consolidationConfig - The consolidation config section
+	 * @param {boolean} consolidationConfig.enabled - Whether consolidation is enabled
+	 * @param {string} consolidationConfig.cron - Cron expression for the job
+	 * @returns {Promise<void>} Resolves when done
+	 */
+	async _ensureConsolidationJob(schedulesDir, consolidationConfig) {
+		const filePath = join(schedulesDir, `${CONSOLIDATION_JOB.name}.json`);
+
+		if (!consolidationConfig?.enabled) {
+			// Disabled: remove the job file if it exists
+			try {
+				await unlink(filePath);
+			} catch (err) {
+				if (err.code !== "ENOENT") {
+					logger.debug(`[cron] Could not remove consolidation job: ${err.message}`);
+				}
+			}
+			return;
+		}
+
+		// Enabled: ensure the directory exists
+		try {
+			await readdir(schedulesDir);
+		} catch {
+			try {
+				await mkdir(schedulesDir, { recursive: true });
+			} catch (mkdirErr) {
+				logger.debug(`[cron] Directory creation failed: ${mkdirErr.message}`);
+				return;
+			}
+		}
+
+		const now = new Date().toISOString();
+		const jobData = {
+			name: CONSOLIDATION_JOB.name,
+			cron: consolidationConfig.cron || CONSOLIDATION_JOB.cron,
+			command: buildSkillCommand(CONSOLIDATION_JOB.skill),
+			enabled: true,
+			createdAt: now,
+			updatedAt: now,
+		};
+		try {
+			await writeFile(filePath, JSON.stringify(jobData, null, 2));
+		} catch (err) {
+			logger.warn(`[cron] Failed to create ${filePath}: ${err.message}`);
+		}
+	},
+
+	/**
 	 * Read all valid job definitions from the schedules directory.
 	 * Jobs failing the cronJob tool's validation (name, cron expression, command) are skipped
 	 * with a warning. Files are read in name order; when two files define the same job name the
@@ -545,6 +606,11 @@ export const Cron = {
 
 			// Ensure reflection-daily job file exists on disk before reading
 			await this._ensureReflectionJob(schedulesDir);
+
+			// Ensure memory-consolidation job file exists when enabled
+			const { loadConfig } = await import("../config/loader.js");
+			const config = loadConfig();
+			await this._ensureConsolidationJob(schedulesDir, config.memory?.consolidation);
 
 			// Desired state: name -> crontab line
 			const desired = new Map();

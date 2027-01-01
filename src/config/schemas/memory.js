@@ -7,6 +7,17 @@ const MemoryGcSchema = z.object({
 });
 
 /**
+ * Memory consolidation (dreaming) configuration.
+ * @type {z.ZodObject}
+ */
+const ConsolidationSchema = z.object({
+	enabled: z.boolean().default(false),
+	cron: z.string().default("0 3 * * *"),
+	retentionDays: z.number().int().positive().default(90),
+	promotionWindowDays: z.number().int().positive().default(7),
+});
+
+/**
  * A memory namespace declaration: a path relative to the memory directory and
  * whether writes into it are refused.
  * @type {z.ZodObject}
@@ -32,5 +43,11 @@ export const MemorySchema = z.object({
 	maxEntries: z.number().int().positive().default(100),
 	maxTodos: z.number().int().positive().default(100),
 	gc: MemoryGcSchema.default({ enabled: true, idleTimeoutMs: 300000, maxGcPerHour: 4 }),
+	consolidation: ConsolidationSchema.default({
+		enabled: false,
+		cron: "0 3 * * *",
+		retentionDays: 90,
+		promotionWindowDays: 7,
+	}),
 	namespaces: z.array(MemoryNamespaceSchema).default([]),
 });
