@@ -320,10 +320,7 @@ describe("tools - discovery", () => {
 		});
 
 		it("succeeds when permissions is absent (no restriction)", async () => {
-			const result = await discoveryImpl(
-				{ action: "ls", path: TEST_DIR },
-				getOptions(),
-			);
+			const result = await discoveryImpl({ action: "ls", path: TEST_DIR }, getOptions());
 			assert.strictEqual(result.ok, true);
 		});
 	});
