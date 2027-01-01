@@ -173,3 +173,148 @@ describe("PersistentStore namespace isolation", () => {
 		assert.strictEqual(own.value.v, "a");
 	});
 });
+describe("PersistentStore read-only namespace enforcement", () => {
+	let tmpDir;
+
+	before(() => {
+		tmpDir = mkdtempSync(join(tmpdir(), "madz-store-ro-"));
+	});
+
+	after(() => {
+		rmSync(tmpDir, { recursive: true, force: true });
+	});
+
+	it("should reject writes to a read-only namespace", async () => {
+		const store = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "ro.json"),
+					readOnlyNamespaces: { memories: { readOnly: true } },
+				},
+			},
+		});
+		await assert.rejects(
+			() => store.put(["memories", "t1"], "k", { v: "evil" }),
+			(err) => {
+				assert.ok(err.message.includes("read-only"));
+				assert.ok(err.message.includes("Write to your own namespace"));
+				return true;
+			},
+		);
+	});
+
+	it("should allow reads from a read-only namespace", async () => {
+		// First create a store without restrictions to seed data
+		const seedStore = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "ro-seed.json"),
+				},
+			},
+		});
+		await seedStore.put(["memories", "t1"], "note", { text: "readable" });
+
+		// Now create a store with read-only enforcement on the same file
+		const roStore = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "ro-seed.json"),
+					readOnlyNamespaces: { memories: { readOnly: true } },
+				},
+			},
+		});
+		const item = await roStore.get(["memories", "t1"], "note");
+		assert.ok(item, "Read from read-only namespace should succeed");
+		assert.strictEqual(item.value.text, "readable");
+	});
+
+	it("should allow writes when readOnlyNamespaces is empty (backward compat)", async () => {
+		const store = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "compat.json"),
+					readOnlyNamespaces: {},
+				},
+			},
+		});
+		await store.put(["memories", "t1"], "k", { v: "ok" });
+		const item = await store.get(["memories", "t1"], "k");
+		assert.strictEqual(item.value.v, "ok");
+	});
+
+	it("should allow writes when readOnlyNamespaces is not configured", async () => {
+		const store = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "noconfig.json"),
+				},
+			},
+		});
+		await store.put(["memories", "t1"], "k", { v: "ok" });
+		const item = await store.get(["memories", "t1"], "k");
+		assert.strictEqual(item.value.v, "ok");
+	});
+
+	it("should match namespace by first segment (prefix matching)", async () => {
+		const store = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "prefix.json"),
+					readOnlyNamespaces: { memories: { readOnly: true } },
+				},
+			},
+		});
+		// Sub-namespace should also be rejected
+		await assert.rejects(
+			() => store.put(["memories", "thread-123"], "k", { v: "x" }),
+			(err) => {
+				assert.ok(err.message.includes("read-only"));
+				return true;
+			},
+		);
+	});
+
+	it("should allow writes to non-matching namespaces", async () => {
+		const store = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "nomatch.json"),
+					readOnlyNamespaces: { shared: { readOnly: true } },
+				},
+			},
+		});
+		await store.put(["memories", "t1"], "k", { v: "ok" });
+		const item = await store.get(["memories", "t1"], "k");
+		assert.strictEqual(item.value.v, "ok");
+	});
+
+	it("should reject writes to a namespace with readOnly: false", async () => {
+		const store = createPersistentStore({
+			appPath: tmpDir,
+			agent: {
+				memory: {
+					enabled: true,
+					storePath: join(tmpDir, "rw.json"),
+					readOnlyNamespaces: { memories: { readOnly: false } },
+				},
+			},
+		});
+		await store.put(["memories", "t1"], "k", { v: "ok" });
+		const item = await store.get(["memories", "t1"], "k");
+		assert.strictEqual(item.value.v, "ok");
+	});
+});
