@@ -7,7 +7,7 @@ import {
 } from "../../../src/agent/backendRegistry.js";
 
 // A valid mock backend factory.
-function validFactory(config) {
+function validFactory(_config) {
 	return { name: "test-backend", type: "test", create: () => ({}) };
 }
 
@@ -54,10 +54,7 @@ describe("createRegistry", () => {
 
 	it("rejects invalid name with path traversal", () => {
 		const reg = createRegistry();
-		assert.throws(
-			() => reg.register("../../evil", validFactory),
-			{ code: "EBACKENDREG" },
-		);
+		assert.throws(() => reg.register("../../evil", validFactory), { code: "EBACKENDREG" });
 	});
 
 	it("rejects invalid name with slashes", () => {

@@ -50,14 +50,10 @@ export function createRegistry() {
 				);
 			}
 			if (typeof factory !== "function") {
-				throw new BackendRegistryError(
-					`Backend "${name}": factory must be a function`,
-				);
+				throw new BackendRegistryError(`Backend "${name}": factory must be a function`);
 			}
 			if (factories.has(name)) {
-				throw new BackendRegistryError(
-					`Backend "${name}": already registered`,
-				);
+				throw new BackendRegistryError(`Backend "${name}": already registered`);
 			}
 			factories.set(name, factory);
 		},
@@ -90,18 +86,14 @@ export function createRegistry() {
 		resolve(name, config) {
 			const factory = factories.get(name);
 			if (!factory) {
-				throw new BackendRegistryError(
-					`Backend "${name}" is not registered`,
-				);
+				throw new BackendRegistryError(`Backend "${name}" is not registered`);
 			}
 			try {
 				const instance = factory(config);
 				// Validate the returned instance against the protocol schema.
 				const result = BackendProtocolSchema.safeParse(instance);
 				if (!result.success) {
-					const fields = result.error.issues
-						.map((i) => i.path.join("."))
-						.join(", ");
+					const fields = result.error.issues.map((i) => i.path.join(".")).join(", ");
 					throw new BackendRegistryError(
 						`Backend "${name}": returned instance does not conform to protocol (missing: ${fields})`,
 					);
@@ -109,9 +101,7 @@ export function createRegistry() {
 				return result.data;
 			} catch (err) {
 				if (err instanceof BackendRegistryError) throw err;
-				throw new BackendRegistryError(
-					`Backend "${name}": factory threw — ${err.message}`,
-				);
+				throw new BackendRegistryError(`Backend "${name}": factory threw — ${err.message}`);
 			}
 		},
 	};
