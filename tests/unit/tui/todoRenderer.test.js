@@ -1,10 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import {
-	computeProgress,
-	renderTodoItem,
-	renderTodoList,
-} from "../../../src/tui/todoRenderer.js";
+import { computeProgress, renderTodoItem, renderTodoList } from "../../../src/tui/todoRenderer.js";
 import { TuiSchema } from "../../../src/config/schemas/tui.js";
 
 describe("computeProgress", () => {
@@ -25,10 +21,7 @@ describe("computeProgress", () => {
 	});
 
 	it("computes 100% when all complete", () => {
-		const todos = [
-			{ status: "completed" },
-			{ status: "completed" },
-		];
+		const todos = [{ status: "completed" }, { status: "completed" }];
 		assert.deepStrictEqual(computeProgress(todos), {
 			complete: 2,
 			total: 2,
