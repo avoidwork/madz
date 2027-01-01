@@ -34,3 +34,4 @@ export { NotifySchema, NotifyChannelSchema } from "./notify.js";
 export { ResilienceSchema, ModelRetrySchema, ToolRetrySchema } from "./resilience.js";
 export { CallLimitsSchema } from "./callLimits.js";
 export { InterruptSchema, ToolInterruptSchema } from "./interrupt.js";
+export { RunContextSchema } from "./runContext.js";

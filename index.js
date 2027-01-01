@@ -31,6 +31,7 @@ import {
 	DEFAULT_EXCLUDE,
 	getDefaultMaxFileSize,
 } from "./src/vector/fileFilters.js";
+import { RunContextSchema } from "./src/config/schemas/runContext.js";
 
 // ---------------------------------------------------------------------------
 // CLI arguments
@@ -466,6 +467,16 @@ async function runAgent(input, threadExtras, streamingCallback, signal) {
 		} catch (_err) {
 			turnBaselineMessages = [];
 		}
+		// Validate the per-run runtime context against the schema before passing
+		// it to the agent. A validation failure halts the run (fail closed).
+		RunContextSchema.parse({
+			sessionId: sessionState.getSessionId(),
+			model: providerConfig.model,
+			cwd: config.cwd || process.cwd(),
+			userId: config.userId,
+			featureFlags: config.featureFlags,
+		});
+
 		const stream = await agent.stream(input, {
 			configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
 			maxTokens: providerConfig.maxTokens,
