@@ -21,8 +21,8 @@ describe("StateProjectionPanel integration", () => {
 		assert.ok(projIdx < sysIdx);
 	});
 
-	it("panel order has 9 entries", () => {
+	it("panel order has 10 entries", () => {
 		const order = getPanelOrder();
-		assert.equal(order.length, 9);
+		assert.equal(order.length, 10);
 	});
 });

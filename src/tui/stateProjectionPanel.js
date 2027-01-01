@@ -99,61 +99,72 @@ export function StateProjectionPanel({ stateValues = {}, activeView, onViewChang
 
 	const detailHeight = Math.max(1, rows - 4);
 
-	return (
-		<Box flexDirection={wide ? "row" : "column"} height="100%">
-			{/* Projection list */}
-			<Box
-				flexDirection="column"
-				borderStyle="round"
-				borderColor="cyan"
-				width={wide ? "30%" : "100%"}
-				height={wide ? "100%" : selectedKey ? "30%" : "100%"}
-				paddingX={1}
-			>
-				<Text bold color="cyan">
-					State Projections
-				</Text>
-				<Box flexDirection="column" marginTop={1}>
-					{projections.map((proj, idx) => (
-						<Text key={proj.key} color={idx === selectedIndex ? "green" : undefined}>
-							{idx === selectedIndex ? "▸ " : "  "}
-							{sanitizeForTerminal(proj.label)}
-							{proj.builtin ? "" : " *"}
-						</Text>
-					))}
-					{projections.length === 0 && <Text dimColor>No projections available</Text>}
-				</Box>
-				<Box marginTop={1}>
-					<Text dimColor>↑↓ navigate · Enter select · Esc back</Text>
-				</Box>
-			</Box>
+	const listItems = projections.map((proj, idx) =>
+		React.createElement(
+			Text,
+			{ key: proj.key, color: idx === selectedIndex ? "green" : undefined },
+			`${idx === selectedIndex ? "▸ " : "  "}${sanitizeForTerminal(proj.label)}${proj.builtin ? "" : " *"}`,
+		),
+	);
 
-			{/* Detail view */}
-			{selectedKey && (
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor="green"
-					width={wide ? "70%" : "100%"}
-					height={wide ? "100%" : "70%"}
-					paddingX={1}
-				>
-					<Text bold color="green">
-						{sanitizeForTerminal(
-							projections.find((p) => p.key === selectedKey)?.label || selectedKey,
-						)}
-					</Text>
-					<Box flexDirection="column" marginTop={1} flexWrap="wrap">
-						{renderedLines.slice(0, detailHeight - 4).map((line, i) => (
-							<Text key={i}>{line}</Text>
-						))}
-						{renderedLines.length === 0 && <Text dimColor>No data</Text>}
-					</Box>
-					<Box marginTop={1}>
-						<Text dimColor>Esc back to list</Text>
-					</Box>
-				</Box>
-			)}
-		</Box>
+	const detailLines = renderedLines.slice(0, detailHeight - 4).map((line, i) =>
+		React.createElement(Text, { key: i }, line),
+	);
+
+	const selectedLabel = projections.find((p) => p.key === selectedKey)?.label || selectedKey;
+
+	return React.createElement(
+		Box,
+		{ flexDirection: wide ? "row" : "column", height: "100%" },
+		// Projection list
+		React.createElement(
+			Box,
+			{
+				flexDirection: "column",
+				borderStyle: "round",
+				borderColor: "cyan",
+				width: wide ? "30%" : "100%",
+				height: wide ? "100%" : selectedKey ? "30%" : "100%",
+				paddingX: 1,
+			},
+			React.createElement(Text, { bold: true, color: "cyan" }, "State Projections"),
+			React.createElement(Box, { flexDirection: "column", marginTop: 1 }, listItems),
+			projections.length === 0
+				? React.createElement(Text, { dimColor: true }, "No projections available")
+				: null,
+			React.createElement(
+				Box,
+				{ marginTop: 1 },
+				React.createElement(Text, { dimColor: true }, "↑↓ navigate · Enter select · Esc back"),
+			),
+		),
+		// Detail view
+		selectedKey
+			? React.createElement(
+					Box,
+					{
+						flexDirection: "column",
+						borderStyle: "round",
+						borderColor: "green",
+						width: wide ? "70%" : "100%",
+						height: wide ? "100%" : "70%",
+						paddingX: 1,
+					},
+					React.createElement(Text, { bold: true, color: "green" }, sanitizeForTerminal(selectedLabel)),
+					React.createElement(
+						Box,
+						{ flexDirection: "column", marginTop: 1, flexWrap: "wrap" },
+						detailLines,
+						renderedLines.length === 0
+							? React.createElement(Text, { dimColor: true }, "No data")
+							: null,
+					),
+					React.createElement(
+						Box,
+						{ marginTop: 1 },
+						React.createElement(Text, { dimColor: true }, "Esc back to list"),
+					),
+				)
+			: null,
 	);
 }
