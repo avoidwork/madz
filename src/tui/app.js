@@ -66,25 +66,16 @@ export function safeChdir(target) {
  * or a panel component in panel views.
  */
 function App({
+	engine,
 	config,
 	registry,
 	sessionState,
-	dispatchProvider,
-	switchProvider,
-	resumeProvider,
 	scheduleManager,
 	appInfo,
 	authPrompt,
 	onboarding,
-	onSaveSession,
 	gcManager,
 	gcTrigger,
-	compactContext,
-	getContextMessages,
-	resetThreadState,
-	model,
-	systemPrompt,
-	contextLength,
 }) {
 	const [showBanner, setShowBanner] = useState(true);
 	const [showOnboarding, setShowOnboarding] = useState(!!onboarding);
@@ -169,7 +160,7 @@ function App({
 			// config.providers by the orchestrator at init) over the `contextLength`
 			// prop, which is captured at render time and goes stale after a
 			// `/provider set` switch.
-			contextWindow: active?.contextWindow ?? contextLength ?? 0,
+			contextWindow: active?.contextWindow ?? engine?.contextLength ?? 0,
 		};
 	});
 	const activeProvider = providerMeta.activeProvider;
@@ -217,10 +208,10 @@ function App({
 				// Prefer the active provider's resolved context window (written
 				// into config.providers by the rebuilt orchestrator) over the
 				// `contextLength` prop, which is stale after a `/provider set`.
-				contextWindow: active?.contextWindow ?? contextLength ?? 0,
+				contextWindow: active?.contextWindow ?? engine?.contextLength ?? 0,
 			});
 		},
-		[config, appInfo, contextLength],
+		[config, appInfo, engine],
 	);
 
 	/**
@@ -842,16 +833,13 @@ function App({
 							// reaches the interrupt path while a panel is active.
 							React.createElement(ConversationArea, {
 								ref: conversationAreaRef,
+								engine,
 								config,
 								registry,
 								sessionState,
-								dispatchProvider,
-								switchProvider,
 								onProviderSwitched: handleProviderSwitched,
-								resumeProvider,
 								scheduleManager,
 								appInfo,
-								onSaveSession,
 								gcManager,
 								gcTrigger,
 								onContextChange,
@@ -863,11 +851,6 @@ function App({
 								onNewSession: handleNewSession,
 								onViewChange: handleViewChange,
 								messageCountRef,
-								compactContext,
-								getContextMessages,
-								resetThreadState,
-								model,
-								systemPrompt,
 								activeProject,
 								setActiveProject,
 								selection,

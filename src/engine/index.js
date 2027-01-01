@@ -2,7 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
 import { HumanMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
-import { loadConfig, setAppPath } from "../config/loader.js";
+import { loadConfig, setAppPath, setConfigValue } from "../config/loader.js";
 import {
 	createSession,
 	ensureSessionsDir,
@@ -394,6 +394,17 @@ export async function createEngine(options = {}) {
 		handleConversation,
 		saveCurrentSession,
 		shutdown,
+		setConfigValue,
+		/**
+		 * Get the active provider name.
+		 * @returns {string} The active provider key
+		 */
+		getProviderName: () => providerName,
+		/**
+		 * Get the active provider config.
+		 * @returns {Object} The active provider's config section
+		 */
+		getProviderConfig: () => providerConfig,
 	};
 }
 

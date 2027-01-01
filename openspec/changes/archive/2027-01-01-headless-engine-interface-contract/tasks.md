@@ -3,7 +3,7 @@
 ## 1. Engine extraction
 
 - [x] 1.1 Create `src/engine/index.js` with a `createEngine()` factory that owns the bootstrap bindings and turn lifecycle currently in `index.js` (doBootstrap, runAgent, callProvider, resumeProvider, switchProvider, compactContext, getContextMessages, resetThreadState, shutdown) and returns the capability object (dispatch, resume, abort, switchProvider, compactContext, getContextMessages, resetThreadState, listSessions, shutdown). Verify: `tests/unit/engine/index.test.js` boots the engine headless and asserts the full capability surface exists.
-- [ ] 1.2 Slim `index.js` to CLI parsing, mode selection, and Ink rendering; keep compatibility re-exports for live bindings consumed by tests (`config`, `sessionState`, `registry`, etc.). Verify: `npm run test` passes with existing index/TUI tests unchanged.
+- [x] 1.2 Slim `index.js` to CLI parsing, mode selection, and Ink rendering; keep compatibility re-exports for live bindings consumed by tests (`config`, `sessionState`, `registry`, etc.). Verify: `npm run test` passes with existing index/TUI tests unchanged.
 - [x] 1.3 Add JSDoc (`@param`/`@returns`) to all public engine functions and ensure no console.log or silent catches. Verify: `npm run lint` passes.
 
 ## 2. Interface contract
@@ -13,7 +13,7 @@
 
 ## 3. TUI rewiring
 
-- [ ] 3.1 Change `runInteractive()` in `index.js` to build the engine and pass a contract-shaped client into `src/tui/app.js`; expose the TUI's current internals access (checkpointer, gcManager, model/systemPrompt/contextLength) explicitly through the contract. Verify: existing TUI tests pass; `madz --mode interactive` starts and renders identically.
+- [x] 3.1 Change `runInteractive()` in `index.js` to build the engine and pass a contract-shaped client into `src/tui/app.js`; expose the TUI's current internals access (checkpointer, gcManager, model/systemPrompt/contextLength) explicitly through the contract. Verify: existing TUI tests pass; `madz --mode interactive` starts and renders identically.
 
 ## 4. WebSocket transport
 
@@ -23,9 +23,9 @@
 
 ## 5. Integration verification
 
-- [ ] 5.1 Run the full suite, lint, and coverage; confirm the TUI behaves identically and the headless transport serves a full turn. Verify: `npm run test`, `npm run lint`, and `npm run coverage` all pass.
+- [x] 5.1 Run the full suite, lint, and coverage; confirm the TUI behaves identically and the headless transport serves a full turn. Verify: `npm run test`, `npm run lint`, and `npm run coverage` all pass.
 
 ## Workflow follow-up
 
-- Archive the OpenSpec change after implementation and audit pass.
-- Update `docs/OVERVIEW.md` and `docs/FEATURES.md` with the engine/interface architecture.
+- [x] Archive the OpenSpec change after implementation and audit pass.
+- [ ] Update `docs/OVERVIEW.md` and `docs/FEATURES.md` with the engine/interface architecture.

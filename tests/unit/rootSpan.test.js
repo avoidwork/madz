@@ -8,7 +8,7 @@ import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
 
 describe("withRootSpan", () => {
 	it("runs fn inside a span and sets OK status and ends on success", async () => {
-		const { withRootSpan } = await import("../../index.js");
+		const { withRootSpan } = await import("../../src/engine/index.js");
 		const calls = [];
 		const tracer = {
 			startSpan: (name, options) => {
@@ -38,7 +38,7 @@ describe("withRootSpan", () => {
 	});
 
 	it("records the exception, sets ERROR status and rethrows on failure", async () => {
-		const { withRootSpan } = await import("../../index.js");
+		const { withRootSpan } = await import("../../src/engine/index.js");
 		const calls = [];
 		const tracer = {
 			startSpan: () => ({
@@ -64,7 +64,7 @@ describe("withRootSpan", () => {
 	});
 
 	it("handles a synchronous throw inside fn", async () => {
-		const { withRootSpan } = await import("../../index.js");
+		const { withRootSpan } = await import("../../src/engine/index.js");
 		const calls = [];
 		const tracer = {
 			startSpan: () => ({
@@ -90,7 +90,7 @@ describe("withRootSpan", () => {
 	});
 
 	it("stays inert on the no-op tracer path (telemetry disabled)", async () => {
-		const { withRootSpan } = await import("../../index.js");
+		const { withRootSpan } = await import("../../src/engine/index.js");
 		// With no tracer injected, getSpanTracer() falls back to the no-op
 		// tracer; the wrapper must not throw and must resolve the result.
 		const result = await withRootSpan("agent.turn", undefined, async () => "ok");

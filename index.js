@@ -3,36 +3,17 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HumanMessage } from "@langchain/core/messages";
-import { Command } from "@langchain/langgraph";
 import React from "react";
 import yargs from "yargs";
-import { loadConfig, setAppPath, setConfigValue } from "./src/config/loader.js";
-import {
-	createSession,
-	ensureSessionsDir,
-	handleShutdown,
-	registerShutdownHandler,
-	SessionStateManager,
-	saveSession,
-} from "./src/session/index.js";
-import { getEffectiveMessages } from "./src/agent/effectiveMessages.js";
-import { resumeSession } from "./src/session/resume.js";
+import { loadConfig } from "./src/config/loader.js";
+import { handleShutdown, registerShutdownHandler } from "./src/session/index.js";
 import { logger, flush as flushLogger } from "./src/shared/logger.js";
-import { consumeStream } from "./src/stream/consume.js";
-import { validateResume } from "./src/stream/decisions.js";
-import { captureTurnBaseline, restoreTurnBaseline } from "./src/stream/turnBaseline.js";
-import {
-	createSegmentLoopDetector,
-	destroyPool as destroyLoopPool,
-} from "./src/stream/loopDetector.js";
-import { context, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import {
 	DEFAULT_INCLUDE,
 	DEFAULT_EXCLUDE,
 	getDefaultMaxFileSize,
 } from "./src/vector/fileFilters.js";
-import { RunContextSchema } from "./src/config/schemas/runContext.js";
+import { createEngine, withRootSpan } from "./src/engine/index.js";
 
 // ---------------------------------------------------------------------------
 // CLI arguments
@@ -44,7 +25,7 @@ import { RunContextSchema } from "./src/config/schemas/runContext.js";
  * @param {string[]} argv - Arguments (without node and script path)
  * @returns {{mode: string|undefined, session: string|undefined, indexCode: boolean, message: string|undefined}}
  */
-function parseArgs(argv) {
+export function parseArgs(argv) {
 	const parsed = yargs(argv)
 		.option("mode", {
 			alias: "m",
@@ -70,7 +51,7 @@ function parseArgs(argv) {
 	return {
 		mode: parsed.mode,
 		session: parsed.session,
-		indexCode: Boolean(parsed.indexCode),
+		indexCode: Boolean(parsed["index-code"]),
 		message: message || undefined,
 	};
 }
@@ -89,182 +70,38 @@ function isMainModule() {
 	}
 }
 
-/**
- * Resolve the current thread at call time: `/new` replaces the session ID, so
- * this must not be captured once at bootstrap.
- * @returns {Object} LangGraph runnable config
- */
-const currentSessionConfig = () => ({
-	configurable: { thread_id: sessionState.getSessionId() },
-});
-
 // ---------------------------------------------------------------------------
-// Module state (populated by bootstrap(); exported as live bindings)
+// Module state
 // ---------------------------------------------------------------------------
 
-let config;
-let sessionState;
-let registry;
-let tracer = null;
-// The no-op tracer. `getTracer()` is only meaningful after the SDK starts;
-// before that (or when telemetry is disabled) spans must be inert rather than
-// throw on a null tracer.
-let noopTracer = null;
-let scheduleManager;
-let loadContext;
-let readMemoryFile;
-
-let agent;
-let model;
-let systemPrompt;
-let mcpAdapters;
-let contextLength;
-let checkpointer;
-let providerName;
-let providerConfig = {};
-let showToolResults;
+let engine = null;
+let config = null;
 let onboardingInstance = null;
 let gcManager = null;
 let gcTrace = null;
-let shutdownFn = null;
+let scheduleManager = null;
 let slackListener = null;
-let compactContext;
-let getContextMessages;
-let resetThreadState;
-// Message state captured at the start of the current turn, so an interrupt can
-// restore to it and drop only the aborted turn's messages (not the whole thread).
-let turnBaselineMessages = [];
-
-let bootstrapPromise = null;
+let shutdownFn = null;
 
 /**
- * Resolve the tracer used to open harness spans. Falls back to the no-op
- * tracer so a span opened before the SDK starts (or with telemetry disabled)
- * is inert instead of throwing on a null tracer.
- * @returns {import("@opentelemetry/api").Tracer} The tracer
+ * Initialize the engine and CLI-only subsystems (telemetry, cron, onboarding,
+ * GC, scheduler, Slack listener). The engine owns the agent bootstrap; this
+ * function owns the process-level concerns.
+ * @returns {Promise<Object>} The engine capability object
  */
-function getSpanTracer() {
-	if (tracer) return tracer;
-	noopTracer ??= trace.getTracer("madz-harness");
-	return noopTracer;
-}
-
-/**
- * Run `fn` inside a root span opened in the ambient context.
- *
- * Starts a span via `getSpanTracer()`, runs `fn` inside
- * `context.with(trace.setSpan(context.active(), span), fn)`, records
- * exceptions, sets status, and ends the span in `finally`. When telemetry is
- * disabled the no-op tracer keeps the span inert rather than throwing.
- * @param {string} name - Span name
- * @param {object} [attributes] - Span attributes
- * @param {Function} fn - Work to run inside the span
- * @param {import("@opentelemetry/api").Tracer} [tracer] - Optional tracer override (for tests)
- * @returns {Promise<*>} The result of `fn`
- */
-export async function withRootSpan(name, attributes, fn, tracer = getSpanTracer()) {
-	const span = tracer.startSpan(name, {
-		kind: SpanKind.INTERNAL,
-		...(attributes ? { attributes } : {}),
-	});
-	return context.with(trace.setSpan(context.active(), span), async () => {
-		try {
-			const result = await fn();
-			span.setStatus({ code: SpanStatusCode.OK });
-			return result;
-		} catch (err) {
-			span.recordException(err);
-			span.setStatus({ code: SpanStatusCode.ERROR });
-			throw err;
-		} finally {
-			span.end();
-		}
-	});
-}
-
-/** Resolve a (possibly relative) config path against the configured cwd. */
-function fromCwd(path) {
-	return resolve(config?.cwd || process.cwd(), path);
-}
-
-/** The session-storage directory, used consistently everywhere. */
-function sessionsPath() {
-	return config.memory?.sessionsDir || "memory/sessions/";
-}
-
-// ---------------------------------------------------------------------------
-// Bootstrap
-// ---------------------------------------------------------------------------
-
-/**
- * Initialize all subsystems. Idempotent: repeated calls share one run.
- * Nothing in this module runs at import time except definitions.
- * @returns {Promise<void>}
- */
-export function bootstrap() {
-	if (!bootstrapPromise) {
-		bootstrapPromise = doBootstrap();
-	}
-	return bootstrapPromise;
-}
-
-/**
- * Initialize telemetry gracefully. Dynamically imports the telemetry provider,
- * initializes it, and captures the tracer and shutdown function into the
- * module-level bindings. On failure it logs a warning and does not throw, so
- * telemetry degrades gracefully.
- * @returns {Promise<void>}
- */
-async function initTelemetryGraceful() {
-	try {
-		const { initTelemetry, getTracer, shutdownTelemetry } =
-			await import("./src/telemetry/provider.js");
-		await initTelemetry(config.telemetry);
-		tracer = getTracer();
-		shutdownFn = shutdownTelemetry;
-	} catch (err) {
-		logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
-	}
-}
-
-async function doBootstrap() {
+async function initApp() {
 	config = loadConfig();
 
-	// Pin the immutable application root ONCE, before any safeChdir()/process.chdir()
-	// runs later in the TUI. App-centric tools resolve their storage paths against
-	// config.appPath so a /projects switch (which moves process.cwd()) cannot redirect
-	// app files (memory, todo, session, etc.) into the selected project. Nothing mutates
-	// appPath after this point; config.cwd keeps tracking the live process cwd for display.
-	if (!config.appPath) {
-		try {
-			config.appPath = await setAppPath(config.cwd || process.cwd());
-		} catch (_err) {
-			// Bootstrap cwd could not be validated as an existing directory; leave
-			// appPath empty so consumers fall back to the cached config.cwd.
-		}
-	}
-
-	const { createDeepAgentsOrchestrator } = await import("./src/agent/deepAgents.js");
-	const { ensureToolsDir, ensureScreenshotsDir, ensureContextDir, expireEphemeralMemories } =
-		await import("./src/memory/index.js");
-	const { ensureDownloadsDir } = await import("./src/downloads/index.js");
-
-	// Ensure storage directories exist before any subsystem initialization.
-	// These are independent, so create them in parallel.
-	await Promise.all([
-		ensureSessionsDir(config.memory.sessionsDir),
-		ensureToolsDir(config.memory.toolsDir),
-		ensureScreenshotsDir(config.memory.screenshotsDir),
-		ensureContextDir(config.memory.contextDir),
-		ensureDownloadsDir(config.api.downloadsDir),
-	]);
-
-	const schedulesDir = fromCwd(config.memory?.schedulesDir || "memory/schedules/");
-
-	// Telemetry — initialize before the subsystems that can fail (cron sync,
-	// onboarding) so bootstrap failures are traced. Failure degrades gracefully.
+	// Telemetry — initialize before the subsystems that can fail so bootstrap
+	// failures are traced. Failure degrades gracefully.
 	if (config.telemetry?.enabled) {
-		await initTelemetryGraceful();
+		try {
+			const { initTelemetry, shutdownTelemetry } = await import("./src/telemetry/provider.js");
+			await initTelemetry(config.telemetry);
+			shutdownFn = shutdownTelemetry;
+		} catch (err) {
+			logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
+		}
 	}
 
 	// Write .env.cron before any subsystem that may use cron
@@ -276,6 +113,10 @@ async function doBootstrap() {
 	}
 
 	// Sync crontab from persisted job definitions
+	const schedulesDir = resolve(
+		config.cwd || process.cwd(),
+		config.memory?.schedulesDir || "memory/schedules/",
+	);
 	if (config.schedules?.syncOnInit !== false) {
 		try {
 			const { Cron } = await import("./src/scheduler/cron.js");
@@ -306,15 +147,6 @@ async function doBootstrap() {
 		// Continue without onboarding if profile detection fails
 	}
 
-	// Skill registry
-	const { SkillRegistry, ensureSkillsDir } = await import("./src/skills/index.js");
-	registry = new SkillRegistry();
-	await ensureSkillsDir(fromCwd("skills/"));
-	await registry.discover();
-
-	// Memory system
-	({ readMemoryFile, loadContext } = await import("./src/memory/index.js"));
-
 	// GC manager (if enabled)
 	try {
 		const { initGC, gc: gcFn, isAvailable } = await import("./src/memory/gc.js");
@@ -344,60 +176,7 @@ async function doBootstrap() {
 	const { ScheduleManager } = await import("./src/scheduler/index.js");
 	scheduleManager = await ScheduleManager.loadFromDisk(schedulesDir);
 
-	// Session. Use the same provider-selection rule as the TUI and orchestrator.
-	const { getActiveProviderName } = await import("./src/provider/index.js");
-	providerName =
-		getActiveProviderName(config) || Object.keys(config.providers || {})[0] || "openai";
-	providerConfig = config.providers?.[providerName] || {};
-	const { state: initialState } = createSession({ provider: providerName });
-	sessionState = new SessionStateManager(initialState);
-
-	// Clean up expired ephemeral memories (non-blocking)
-	queueMicrotask(() => expireEphemeralMemories(fromCwd(config.memory.contextDir)).catch(() => {}));
-
-	// Checkpointer must exist before the orchestrator
-	const { createCheckpointer, ensureCheckpointsDir } =
-		await import("./src/session/checkpointer.js");
-	await ensureCheckpointsDir(config.memory?.checkpointsDir || "memory/checkpoints/");
-	checkpointer = createCheckpointer(config);
-
-	({ agent, model, systemPrompt, mcpAdapters, contextLength } =
-		await createDeepAgentsOrchestrator(checkpointer));
-
-	// Manual context compaction (the `/compact` slash command)
-	compactContext = (options) => agent.compactContext(currentSessionConfig(), sessionState, options);
-
-	// Real LangChain message array from the checkpointer for the context counter.
-	// Returns null on failure so the TUI falls back to sessionState.
-	getContextMessages = async () => {
-		try {
-			const state = await agent.getState(currentSessionConfig());
-			// The checkpointer keeps the full history; the model sees the
-			// summarization-adjusted window, so report that one.
-			return state?.values ? getEffectiveMessages(state.values) : null;
-		} catch (_err) {
-			return null;
-		}
-	};
-
-	// Clear the checkpointed `messages` channel back to the baseline captured at
-	// the start of the current turn, so a mid-turn interrupt does not leave a
-	// stale partial AIMessage (or dangling tool_calls) for the next HumanMessage
-	// to be appended after. Unlike the previous `__remove_all__`-only reset, this
-	// restores the pre-turn history instead of wiping the whole thread, so the
-	// conversation continues linearly. The TUI calls this from handleInterrupt
-	// before dispatching the user's next message.
-	resetThreadState = () =>
-		restoreTurnBaseline(agent, currentSessionConfig(), turnBaselineMessages, (err) =>
-			logger.warn(`[interrupt] failed to reset thread state: ${err.message}`),
-		);
-
-	showToolResults = config.tui?.showToolResults;
-
-	// Slack Socket Mode listener — conversation mode only. The listener persists
-	// inbound message events to the durable inbox, which the slack tool's
-	// `receive` action drains. Failure degrades gracefully: the tool still works
-	// in notify mode and `receive` falls back to polling.
+	// Slack Socket Mode listener — conversation mode only.
 	if (config.slack?.enabled !== false && config.slack?.mode === "conversation") {
 		try {
 			const { createListener } = await import("./src/tools/slack/listener.js");
@@ -413,234 +192,12 @@ async function doBootstrap() {
 		}
 	}
 
+	// Engine — owns the agent bootstrap and turn lifecycle.
+	engine = await createEngine({ config });
+
 	registerShutdownHandler(runShutdown);
-}
 
-// ---------------------------------------------------------------------------
-// Streaming
-// ---------------------------------------------------------------------------
-
-/**
- * Stream an agent input on the current session thread.
- * @param {Object|Command} input - Messages input or a resume Command
- * @param {Object} threadExtras - Extra `configurable` fields
- * @param {Function} [streamingCallback] - Callback for streamed chunks
- * @param {AbortSignal} [signal] - Abort signal
- */
-async function runAgent(input, threadExtras, streamingCallback, signal) {
-	const loopConfig = config.loopDetection ?? {};
-	const loopDetector =
-		loopConfig.enabled === false
-			? undefined
-			: createSegmentLoopDetector({
-					wordWindowSize: loopConfig.wordWindowSize,
-					maxStreams: loopConfig.maxStreams,
-					maxThreads: loopConfig.maxThreads,
-					threshold: loopConfig.threshold,
-					minChain: loopConfig.minChain,
-					maxChain: loopConfig.maxChain,
-					maxRun: loopConfig.maxRun,
-					toolCallThreshold: loopConfig.toolCallThreshold,
-					ttlMs: loopConfig.ttlMs,
-				});
-	// Open a turn-level root span inside the ambient context so LLM spans,
-	// skill spans, and auto-instrumented HTTP spans nest under it instead of
-	// being orphans. The span is ended when the turn settles.
-	return withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
-		// Capture the message state before this turn so an interrupt can restore
-		// to it, dropping only the aborted turn's partial assistant output. The
-		// baseline is the thread state at the start of the turn: prior history
-		// for a normal dispatch, or the paused state for a clarify resume. The
-		// incoming HumanMessage is deliberately NOT included — it is added to
-		// the thread by the stream, and the session state pops it on interrupt,
-		// so including it would leave a ghost message in the thread that the
-		// displayed conversation no longer has. Best effort: if the read fails,
-		// fall back to an empty baseline (the previous behavior).
-		try {
-			const state = await agent.getState(currentSessionConfig());
-			// Include the incoming messages in the baseline so an interrupt
-			// restores them to the thread. The session state preserves the
-			// incoming user message on interrupt (it is not popped), so the
-			// thread and the displayed conversation stay consistent — only the
-			// aborted turn's partial assistant output is dropped. See #2811.
-			const incoming = input?.messages ?? [];
-			turnBaselineMessages = captureTurnBaseline(state, incoming);
-		} catch (_err) {
-			turnBaselineMessages = [];
-		}
-		// Validate the per-run runtime context against the schema before passing
-		// it to the agent. A validation failure halts the run (fail closed).
-		RunContextSchema.parse({
-			sessionId: sessionState.getSessionId(),
-			model: providerConfig.model,
-			cwd: config.cwd || process.cwd(),
-			userId: config.userId,
-			featureFlags: config.featureFlags,
-		});
-
-		const stream = await agent.stream(input, {
-			configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
-			maxTokens: providerConfig.maxTokens,
-			signal,
-			recursionLimit: config.agent?.recursionLimit,
-			streamMode: ["messages", "tools", "values"],
-			subgraphs: true,
-		});
-		// A detected loop abandons the stream; the caller (the TUI) sends the silent
-		// nudge, the same way it sends the reasoning-only "Continue".
-		const {
-			content,
-			reasoning,
-			interrupted,
-			lastEventType,
-			loopDetected,
-			loopContext,
-			silentViolation,
-		} = await consumeStream(stream, streamingCallback, {
-			showToolResults,
-			loopDetector,
-			subagent: loopConfig.subagent !== false,
-			toolCalls: loopConfig.toolCallsEnabled !== false,
-			silent: config.agent?.silent === true,
-		});
-		return {
-			provider: providerName,
-			content,
-			reasoning: reasoning || undefined,
-			tokens: { input: 0, output: 0 },
-			interrupted,
-			lastEventType,
-			loopDetected,
-			loopContext,
-			silentViolation,
-		};
-	});
-}
-
-/**
- * Send a message to the agent.
- * @param {string} message - User message
- * @param {Function} [streamingCallback] - Callback for streamed chunks
- * @param {AbortSignal} [signal] - Abort signal
- */
-function callProvider(message, streamingCallback, signal) {
-	const isNewThread = sessionState.getConversation().length === 0;
-	return runAgent(
-		{ messages: [new HumanMessage(message)] },
-		{ isNewThread },
-		streamingCallback,
-		signal,
-	);
-}
-
-/**
- * Resume a paused agent (e.g. after a `clarify` interrupt) with the user's
- * answer, continuing on the same thread.
- * @param {string} answer - The user's answer to the clarification question
- * @param {Function} [streamingCallback] - Callback for streamed chunks
- * @param {AbortSignal} [signal] - Abort signal
- * @param {string} [interruptId] - The id of the interrupt being resumed
- * @param {boolean} [expectedDecisions=false] - Whether the interrupt declared
- *   an `allowedDecisions` set; when true the answer is validated against the
- *   set recorded at interrupt time and anything outside it is refused
- * @returns {Promise<Object>} The resumed response
- * @throws {DecisionError} When the answer is outside the declared set, or a
- *   declared set was expected but none is pending
- */
-export function resumeProvider(
-	answer,
-	streamingCallback,
-	signal,
-	interruptId,
-	expectedDecisions = false,
-) {
-	// Fail closed: when the paused interrupt declared a decision set, the answer
-	// must be one of the declared decisions. The set was recorded from the tool
-	// definition at interrupt time, never taken from the client's request.
-	validateResume(answer, interruptId, expectedDecisions);
-	return runAgent(new Command({ resume: answer }), {}, streamingCallback, signal);
-}
-
-/** LLM provider dispatch (for TUI and external callers). */
-export function dispatchProvider(message, _providerName = null, streamingCallback, signal) {
-	return callProvider(message, streamingCallback, signal);
-}
-
-/**
- * Switch the active provider for the running process, rebuilding the agent.
- *
- * The model is bound into the compiled agent graph at bootstrap, so a provider
- * change cannot be applied by editing config alone: the orchestrator is rebuilt
- * against the same checkpointer, which keeps the current thread and its history.
- * `/project`-style tools are rebuilt with it, so the new provider gets the same
- * filesystem/tool surface.
- * @param {string} name - Provider key to activate
- * @returns {Promise<{provider: string, model: string}>} The active provider and model
- * @throws {Error} When `name` is not configured, or the rebuild fails
- */
-export async function switchProvider(name) {
-	await bootstrap();
-	const { selectProvider } = await import("./src/provider/index.js");
-	selectProvider(config, name);
-	if (name !== providerName) {
-		const { createDeepAgentsOrchestrator } = await import("./src/agent/deepAgents.js");
-		({ agent, model, systemPrompt, mcpAdapters, contextLength } =
-			await createDeepAgentsOrchestrator(checkpointer));
-		providerName = name;
-		providerConfig = config.providers?.[name] || {};
-		// compactContext closes over `agent`, so it has to be re-bound to the new one.
-		compactContext = (options) =>
-			agent.compactContext(currentSessionConfig(), sessionState, options);
-		// resetThreadState also closes over `agent`; re-bind it to the new one.
-		resetThreadState = () =>
-			restoreTurnBaseline(agent, currentSessionConfig(), turnBaselineMessages, (err) =>
-				logger.warn(`[interrupt] failed to reset thread state: ${err.message}`),
-			);
-	}
-	return { provider: providerName, model: providerConfig?.model || "" };
-}
-
-/**
- * Run one conversation turn (non-interactive). If the agent pauses to ask a
- * clarifying question, the exchange is saved and an error carrying the question
- * is thrown, since a one-shot run has no way to answer it.
- * @param {string} message - User message
- * @param {string} [sessionId] - Session to restore first
- * @returns {Promise<Object>} The agent response
- */
-export async function handleConversation(message, sessionId = "") {
-	await bootstrap();
-
-	if (sessionId) {
-		await resumeSession(sessionState, sessionsPath(), sessionId, config.cwd);
-	}
-
-	let question = null;
-	const response = await callProvider(message, (chunk) => {
-		if (chunk.type === "clarify") {
-			question = chunk.question;
-		} else if (chunk.type === "message" && chunk.text) {
-			process.stdout.write(chunk.text);
-		}
-	});
-
-	sessionState.addExchange({ role: "user", content: message });
-	sessionState.addExchange({
-		role: "assistant",
-		content: response.content,
-		reasoningContent: response.reasoning,
-	});
-
-	// Persist session after each exchange
-	await saveSession(sessionsPath(), sessionState.getConversation(), sessionState.getSessionId());
-
-	if (response.interrupted) {
-		throw new Error(
-			`The agent needs input: ${question ?? "(no question provided)"} Re-run with --mode interactive.`,
-		);
-	}
-
-	return response;
+	return engine;
 }
 
 // ---------------------------------------------------------------------------
@@ -656,7 +213,6 @@ async function runShutdown() {
 			await handleShutdown({
 				onShutdown: async () => {
 					if (gcManager) gcManager.stop();
-					await destroyLoopPool();
 					if (slackListener) {
 						try {
 							await slackListener.stop();
@@ -664,11 +220,7 @@ async function runShutdown() {
 							logger.debug(`[slack-listener] stop error: ${err.message}`);
 						}
 					}
-					if (mcpAdapters) {
-						for (const adapter of mcpAdapters) {
-							await adapter.close();
-						}
-					}
+					if (engine) await engine.shutdown();
 					if (shutdownFn) await shutdownFn();
 				},
 			});
@@ -711,11 +263,11 @@ async function indexProjects({ createVectorStore, createEmbedder, reindex }) {
 
 	for (const [name, proj] of Object.entries(projects)) {
 		logger.info(`Indexing project "${name}"...`);
-		const store = await createVectorStore(fromCwd(proj.dbPath));
+		const store = await createVectorStore(resolve(config.cwd || process.cwd(), proj.dbPath));
 		try {
 			await store.init();
 			const result = await reindex(store, embedder, {
-				rootDir: fromCwd(proj.rootDir || "."),
+				rootDir: resolve(config.cwd || process.cwd(), proj.rootDir || "."),
 				include: proj.include || DEFAULT_INCLUDE,
 				exclude: proj.exclude || DEFAULT_EXCLUDE,
 				chunkSize: proj.chunkSize || 96,
@@ -775,31 +327,16 @@ async function runInteractive() {
 
 	render(
 		React.createElement(App, {
+			engine,
 			config,
-			registry,
-			sessionState,
-			dispatchProvider,
-			switchProvider,
-			resumeProvider,
+			registry: engine.registry,
+			sessionState: engine.sessionState,
 			scheduleManager,
 			appInfo,
 			authPrompt,
 			onboarding: onboardingInstance,
-			onSaveSession: () =>
-				saveSession(
-					sessionsPath(),
-					sessionState.getConversation(),
-					sessionState.getSessionId(),
-				).catch(() => {}),
 			gcManager: gcManager ? gcManager.onActivity.bind(gcManager) : null,
 			gcTrigger: gcTrace,
-			checkpointer,
-			compactContext,
-			getContextMessages,
-			resetThreadState,
-			model,
-			systemPrompt,
-			contextLength,
 		}),
 		{
 			// Restore terminal with newline when app exits
@@ -821,7 +358,12 @@ async function main() {
 		config = loadConfig();
 		// Initialize telemetry before indexing so indexing runs are traced.
 		if (config.telemetry?.enabled) {
-			await initTelemetryGraceful();
+			try {
+				const { initTelemetry } = await import("./src/telemetry/provider.js");
+				await initTelemetry(config.telemetry);
+			} catch (err) {
+				logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
+			}
 		}
 		let code = 1;
 		try {
@@ -833,7 +375,7 @@ async function main() {
 		process.exit(code);
 	}
 
-	await bootstrap();
+	await initApp();
 
 	const mode = args.mode === "interactive" ? "interactive" : "chat";
 	const chatSessionId = args.session || "";
@@ -842,7 +384,7 @@ async function main() {
 	if (mode === "chat") {
 		let exitCode = 0;
 		try {
-			await handleConversation(message, chatSessionId);
+			await engine.handleConversation(message, chatSessionId);
 			process.stdout.write("\n");
 		} catch (err) {
 			logger.error(`Conversation failed: ${err.message}`);
@@ -868,17 +410,5 @@ if (isMainModule()) {
 	});
 }
 
-// Export for testing and TUI integration. Values are populated by bootstrap().
-export {
-	config,
-	sessionState,
-	registry,
-	tracer,
-	handleShutdown,
-	scheduleManager,
-	setConfigValue,
-	loadContext,
-	readMemoryFile,
-	parseArgs,
-	getCopilotAuthPrompt,
-};
+// Export for testing and TUI integration.
+export { getCopilotAuthPrompt };
