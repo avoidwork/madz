@@ -1,0 +1,13 @@
+{
+  "name": "madz-web-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Example web frontend consuming madz agent streams via the @langchain/react useStream hook.",
+  "dependencies": {
+    "@langchain/langgraph-sdk": "^0.x",
+    "@langchain/react": "^2.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
