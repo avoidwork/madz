@@ -34,6 +34,7 @@ import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
 import { CallLimitsSchema } from "./schemas/callLimits.js";
+import { InterruptSchema } from "./schemas/interrupt.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -59,6 +60,7 @@ export {
 	LoopDetectionSchema,
 	PoppyConfigSchema,
 	CallLimitsSchema,
+	InterruptSchema,
 };
 
 // --- Root config ---
@@ -107,6 +109,7 @@ export const ConfigSchema = z.object({
 	mcp: McpSchema,
 	poppy: PoppyConfigSchema.default({}),
 	callLimits: CallLimitsSchema.default({}),
+	interrupt: InterruptSchema,
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,
