@@ -56,7 +56,7 @@ Skills are grouped by the agent that owns them (declared in frontmatter `metadat
 
 | Skill                   | Description                                                                                                                                  |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory-consolidation`  | Run the background memory consolidation pass (dreaming pattern): dedupe, prune stale, and promote fresh memory entries, then review the report. |
+| `memory-consolidation`  | Run the scheduled memory housekeeping pass: dedupe, prune stale, and promote recent memory entries, then review the report. This is mechanical maintenance — it does not synthesize or reinterpret memory content. |
 
 ## Invoking a Skill
 
