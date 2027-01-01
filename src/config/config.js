@@ -33,6 +33,7 @@ import { SlackSchema } from "./schemas/slack.js";
 import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
+import { CallLimitsSchema } from "./schemas/callLimits.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -57,6 +58,7 @@ export {
 	BedrockProviderConfigSchema,
 	LoopDetectionSchema,
 	PoppyConfigSchema,
+	CallLimitsSchema,
 };
 
 // --- Root config ---
@@ -104,6 +106,7 @@ export const ConfigSchema = z.object({
 	nosql: NosqlConfigSchema.default({}),
 	mcp: McpSchema,
 	poppy: PoppyConfigSchema.default({}),
+	callLimits: CallLimitsSchema.default({}),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,

@@ -53,6 +53,7 @@ slack:
   mode: notify   # notify (send-only) or conversation (adds receive via inbox) (SLACK_MODE)
   # Credentials come from environment variables only: SLACK_BOT_TOKEN (both modes),
   # SLACK_APP_TOKEN (conversation mode, Socket Mode). Never stored here.
+callLimits: {}
 cwd: ""
 email:
   provider:

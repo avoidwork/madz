@@ -31,3 +31,4 @@ export { McpSchema } from "./mcp.js";
 export { PoppyConfigSchema } from "./poppy.js";
 export { NotifySchema, NotifyChannelSchema } from "./notify.js";
 export { ResilienceSchema, ModelRetrySchema, ToolRetrySchema } from "./resilience.js";
+export { CallLimitsSchema } from "./callLimits.js";
