@@ -8,7 +8,7 @@ Defines the WebSocket transport adapter that exposes the engine's interface cont
 
 ### Requirement: Config-gated transport
 
-The system SHALL expose the engine contract over a WebSocket server only when the `engine` config section enables it. All transport settings (enabled, host, port, allowed origins, session limits, idle timeout) SHALL be modeled in `config.yaml` with a Zod schema — no env-var-only configuration.
+The system SHALL expose the engine contract over a WebSocket server only when the `engine` config section enables it. All transport settings (enabled, host, port, allowed origins, session limits, idle timeout) SHALL be modeled in `config.yaml` with a Zod schema — no env-var-only configuration. The application's initialization SHALL start the server when the section enables it, and the application's shutdown sequence SHALL stop it.
 
 #### Scenario: Transport disabled
 
@@ -19,6 +19,11 @@ The system SHALL expose the engine contract over a WebSocket server only when th
 
 - **WHEN** the `engine` config section enables the transport with a host and port
 - **THEN** the WebSocket server listens on the configured address
+
+#### Scenario: Transport stopped on shutdown
+
+- **WHEN** the application shuts down after the transport was started
+- **THEN** the WebSocket server is stopped and its open connections are terminated
 
 ### Requirement: Origin allowlisting
 
@@ -36,7 +41,7 @@ The transport SHALL reject connections whose Origin header is not in the configu
 
 ### Requirement: Authentication
 
-The transport SHALL authenticate clients using the project's existing auth modes (jwt, apikey) before accepting commands. Unauthenticated clients SHALL NOT reach the engine.
+The transport SHALL authenticate clients using the project's existing auth modes (jwt, apikey) before accepting commands. Unauthenticated clients SHALL NOT reach the engine. Credentials SHALL be resolved from environment variables at connection time; no new secrets SHALL be introduced.
 
 #### Scenario: Authenticated client
 
