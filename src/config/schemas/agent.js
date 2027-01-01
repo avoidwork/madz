@@ -19,6 +19,14 @@ export const AgentMemorySchema = z.object({
 	enabled: z.boolean().default(true),
 	namespace: z.enum(["thread", "assistant", "static"]).default("thread"),
 	storePath: z.string().optional(),
+	/**
+	 * Per-namespace read-only access control. Maps namespace prefix strings
+	 * to `{ readOnly: boolean }` objects. When a namespace's first segment
+	 * matches a key with `readOnly: true`, mutation operations targeting
+	 * that namespace are rejected. Default: empty object (all writable).
+	 * @type {z.ZodRecord}
+	 */
+	readOnlyNamespaces: z.record(z.string(), z.object({ readOnly: z.boolean() })).default({}),
 });
 
 /**

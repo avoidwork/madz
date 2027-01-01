@@ -20,12 +20,17 @@ const DEFAULT_STORE_PATH = "memory/store/store.json";
 export class PersistentStore extends InMemoryStore {
 	/**
 	 * @param {string} filePath - Absolute path to the JSON store file.
+	 * @param {Record<string, { readOnly: boolean }>} [readOnlyNamespaces={}] - Per-namespace read-only config.
 	 */
-	constructor(filePath) {
+	constructor(filePath, readOnlyNamespaces = {}) {
 		super();
 		this.filePath = filePath;
+		this.#readOnlyNamespaces = readOnlyNamespaces;
 		this.#hydrate();
 	}
+
+	/** @type {Record<string, { readOnly: boolean }>} */
+	#readOnlyNamespaces;
 
 	/**
 	 * Load previously persisted items from the store file. A missing file
@@ -97,11 +102,40 @@ export class PersistentStore extends InMemoryStore {
 	}
 
 	/**
+	 * Check if a namespace is read-only based on the first segment.
+	 * @param {string[]} namespace - The namespace array to check.
+	 * @returns {boolean} True if the namespace is read-only.
+	 */
+	#isReadOnly(namespace) {
+		const keys = Object.keys(this.#readOnlyNamespaces);
+		if (keys.length === 0) return false;
+		const firstSegment = namespace[0];
+		if (!firstSegment) return false;
+		const entry = this.#readOnlyNamespaces[firstSegment];
+		return entry?.readOnly === true;
+	}
+
+	/**
 	 * Execute store operations, persisting to disk when any operation mutates.
+	 * Rejects mutation operations targeting read-only namespaces.
 	 * @param {readonly object[]} operations - LangGraph store operations.
 	 * @returns {Promise<object[]>} Operation results.
 	 */
 	async batch(operations) {
+		// Enforce read-only namespace restrictions on mutations.
+		const hasReadOnly = Object.keys(this.#readOnlyNamespaces).length > 0;
+		if (hasReadOnly) {
+			for (const op of operations) {
+				if (op && "value" in op && Array.isArray(op.namespace)) {
+					if (this.#isReadOnly(op.namespace)) {
+						throw new Error(
+							`Namespace "${op.namespace.join("/")}" is read-only. ` +
+								`Write to your own namespace instead.`,
+						);
+					}
+				}
+			}
+		}
 		const results = await super.batch(operations);
 		const mutates = operations.some((op) => op && "value" in op);
 		if (mutates) await this.#persist();
@@ -142,7 +176,7 @@ export function createPersistentStore(config) {
 	if (!existsSync(dir)) {
 		mkdirSync(dir, { recursive: true });
 	}
-	return new PersistentStore(filePath);
+	return new PersistentStore(filePath, memory.readOnlyNamespaces || {});
 }
 
 /**
