@@ -2,67 +2,70 @@
 
 ## Purpose
 
-Schema-validated, typed results from subagents: an optional `responseFormat` Zod schema on subagent
-definitions constrains the subagent's final output, validated at the subagent boundary before it
-reaches the orchestrator, with fail-closed structured errors on mismatch.
+Validates subagent final output against a configurable Zod schema, producing structured errors on failure and passing through validated results on success.
 
 ## Requirements
 
-### Requirement: Optional responseFormat on subagent definitions
+### Requirement: Optional responseFormat field on subagent definitions
 
-The system SHALL accept an optional `responseFormat` field on subagent definitions, holding a Zod
-schema. Subagent definitions that do not declare `responseFormat` SHALL behave exactly as before,
-returning free text to the orchestrator.
+The system SHALL support an optional `responseFormat` field on subagent definitions. When absent, the subagent behaves exactly as before with no validation applied. When present, the field SHALL contain a Zod schema definition that constrains the subagent's final output.
 
-#### Scenario: Definition without responseFormat is unaffected
+#### Scenario: Subagent without responseFormat
+- **WHEN** a subagent definition has no `responseFormat` field
+- **THEN** the subagent's final output passes through to the orchestrator unchanged with no validation
 
-- **WHEN** a subagent definition is created without a `responseFormat`
-- **THEN** the subagent's final output SHALL be returned to the orchestrator as free text, unchanged
+#### Scenario: Subagent with responseFormat
+- **WHEN** a subagent definition includes a `responseFormat` field with a valid Zod schema
+- **THEN** the subagent's final output is validated against that schema before reaching the orchestrator
 
-#### Scenario: Definition with responseFormat is accepted
+### Requirement: Validation occurs on final output only
 
-- **WHEN** a subagent definition is created with a `responseFormat` Zod schema
-- **THEN** the definition SHALL be registered and the schema SHALL be retained for boundary validation
+The system SHALL validate only the subagent's final output against the `responseFormat` schema. Intermediate tool call outputs and streaming tokens SHALL NOT be validated.
 
-### Requirement: Boundary validation of subagent output
+#### Scenario: Intermediate tool calls are not validated
+- **WHEN** a subagent with `responseFormat` makes intermediate tool calls
+- **THEN** those tool call outputs pass through without schema validation
 
-When a subagent definition declares `responseFormat`, the system SHALL validate the subagent's final
-output against the schema before it reaches the orchestrator. On successful validation, the
-orchestrator SHALL receive the parsed structured object, not a string.
+#### Scenario: Final output is validated
+- **WHEN** a subagent with `responseFormat` produces its final response
+- **THEN** that response is validated against the configured Zod schema
 
-#### Scenario: Conforming result reaches the orchestrator parsed
+### Requirement: Fail-closed validation
 
-- **WHEN** a subagent with `responseFormat` produces output conforming to the schema
-- **THEN** the orchestrator SHALL receive the parsed structured object
+The system SHALL fail closed: a non-conforming result MUST produce a structured error and MUST NEVER be passed through as raw text. There SHALL be no code path where invalid output silently becomes the result.
 
-#### Scenario: Validation does not hang on pathological input
+#### Scenario: Output conforms to schema
+- **WHEN** a subagent's final output passes Zod schema validation
+- **THEN** the parsed and validated result is returned to the orchestrator
 
-- **WHEN** a subagent with `responseFormat` produces output that is extremely large or malformed
-- **THEN** validation SHALL complete with a result or a structured error, never hang
+#### Scenario: Output does not conform to schema
+- **WHEN** a subagent's final output fails Zod schema validation
+- **THEN** a structured error is returned to the orchestrator and the raw output is NOT passed through
 
-### Requirement: Fail-closed structured validation errors
+### Requirement: Structured error on validation failure
 
-When a subagent's final output does not conform to its `responseFormat` schema, the system SHALL
-surface a structured error naming the failing field path, including nested paths. The system SHALL
-NOT fall back to passing the raw text through to the orchestrator.
+The system SHALL return a structured error object on validation failure that includes the field path that failed, the expected type, the received value (truncated if large), and the Zod error code.
 
-#### Scenario: Non-conforming result produces a structured error
+#### Scenario: Single field failure
+- **WHEN** validation fails on a top-level field
+- **THEN** the error object contains the field name, expected type, received value, and Zod error code
 
-- **WHEN** a subagent with `responseFormat` produces output that fails schema validation
-- **THEN** the system SHALL surface a structured error naming the failing field
-- **THEN** the raw text SHALL NOT be passed through to the orchestrator
+#### Scenario: Nested field failure
+- **WHEN** validation fails on a nested field (e.g., `results[0].score`)
+- **THEN** the error object contains the full dot-path to the failing field
 
-#### Scenario: Nested schema failure identifies the path
+### Requirement: Bounded schema input
 
-- **WHEN** validation fails on a nested field of the schema
-- **THEN** the structured error SHALL identify the full field path of the failure
+The system SHALL enforce bounded input on the `responseFormat` schema to prevent unbounded input. String lengths, array sizes, and nesting depth SHALL be limited by the config schema validation.
 
-#### Scenario: Valid JSON of the wrong shape is rejected
+#### Scenario: Schema with unbounded string
+- **WHEN** a `responseFormat` schema definition contains an unbounded string field
+- **THEN** the config validation rejects it or the runtime enforces a maximum length
 
-- **WHEN** a subagent returns valid JSON that does not match the schema's shape
-- **THEN** the system SHALL surface a structured validation error
+### Requirement: No MADZ_ prefix on environment variables
 
-#### Scenario: Reject-everything schema errors without hanging
+The system SHALL NOT introduce any environment variables with the `MADZ_` prefix for the `responseFormat` feature. Configuration is modeled entirely in `config.yaml`.
 
-- **WHEN** a subagent's `responseFormat` schema rejects all possible output
-- **THEN** the system SHALL surface a structured error, not hang or retry indefinitely
+#### Scenario: Feature configuration
+- **WHEN** the `responseFormat` feature is configured
+- **THEN** no `MADZ_`-prefixed environment variables are read or required
