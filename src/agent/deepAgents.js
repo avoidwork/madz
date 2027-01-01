@@ -186,6 +186,7 @@ export async function createSubagentDefinitions(
 		const agentTemp = config.subAgentsTemperature?.[agentDef.name];
 		const agentReasoning = config.subAgentsReasoning?.[agentDef.name];
 		const agentInterruptOn = config.subAgentsInterruptOn?.[agentDef.name];
+		const agentDescription = config.subAgentsDescriptions?.[agentDef.name];
 		const overrides = buildSubAgentModelOverrides(agentTemp, agentReasoning);
 
 		// Create a per-agent model instance when a specific temperature or
@@ -207,10 +208,11 @@ export async function createSubagentDefinitions(
 		// which tools each subagent carries (deepagents renders this via
 		// describeSubagentForTool() as `- <name>: <description>`).
 		const toolList = filteredToolNames.length > 0 ? ` Tools: ${filteredToolNames.join(", ")}` : "";
+		const baseDescription = agentDescription || agentDef.description;
 
 		const definition = {
 			...agentDef,
-			description: `${agentDef.description}${toolList}`,
+			description: `${baseDescription}${toolList}`,
 			model: agentModel,
 			tools: filteredTools,
 			// deepagents does NOT propagate the orchestrator's custom middleware to
