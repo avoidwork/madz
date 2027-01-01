@@ -6,6 +6,14 @@ agent:
     baseUrl: ""           # empty = tool not registered
     model: tev1:4b
   recursionLimit: 100000
+  resilience:
+    modelRetry:
+      maxRetries: 0       # 0 = disabled; number of retries for transient model errors
+      backoffFactor: 2    # exponential backoff multiplier (>=1)
+      initialDelayMs: 1000 # initial delay between retries in ms
+    toolRetry:
+      maxRetries: 0       # 0 = disabled; number of retries for transient tool errors
+      tools: []           # tool names to retry (empty = disabled)
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
 api:

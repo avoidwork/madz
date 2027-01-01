@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResilienceSchema } from "./resilience.js";
 
 /**
  * Configuration for the structured-decision tool.
@@ -21,4 +22,5 @@ export const AgentSchema = z.object({
 	bundledSkills: z.boolean().default(true),
 	bundledSkillOverrides: z.array(z.string()).default([]),
 	autoContinueLimit: z.number().int().positive().default(1000),
+	resilience: ResilienceSchema.default({}),
 });
