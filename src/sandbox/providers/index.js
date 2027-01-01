@@ -32,9 +32,7 @@ function validateProvider(name, provider) {
 	}
 	for (const method of REQUIRED_METHODS) {
 		if (typeof provider[method] !== "function") {
-			throw new SandboxProviderError(
-				`Provider "${name}": missing required method "${method}"`,
-			);
+			throw new SandboxProviderError(`Provider "${name}": missing required method "${method}"`);
 		}
 	}
 }
@@ -91,9 +89,7 @@ export class SandboxProviderRegistry {
 	resolveDefault(name) {
 		const provider = this.#providers.get(name);
 		if (!provider) {
-			throw new SandboxProviderError(
-				`Default sandbox provider "${name}" is not registered`,
-			);
+			throw new SandboxProviderError(`Default sandbox provider "${name}" is not registered`);
 		}
 		return provider;
 	}
