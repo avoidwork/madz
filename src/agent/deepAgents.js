@@ -206,6 +206,15 @@ export async function createSubagentDefinitions(
 			definition.interruptOn = agentInterruptOn;
 		}
 
+		// Apply per-subagent responseFormat validation when configured.
+		// When present, the subagent's final output is validated against the
+		// Zod schema before reaching the orchestrator. Fail closed: validation
+		// failure produces a structured error, never raw text pass-through.
+		const agentResponseFormat = config.subAgentsResponseFormat?.[agentDef.name];
+		if (agentResponseFormat) {
+			definition.responseFormat = agentResponseFormat;
+		}
+
 		// Strip fork mode when the global toggle is off. When
 		// agent.subagentForkMode is false (default), any mode: "fork" on the
 		// definition is removed so the deepagents SDK never sees it and the

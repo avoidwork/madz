@@ -281,6 +281,22 @@ skillAgentMap:
   - pattern: "^audit-"
     agent: security-audit
 subAgentsInterruptOn: {}
+# Optional responseFormat schemas for subagents. When present, the subagent's
+# final output is validated against the Zod schema before reaching the
+# orchestrator. Validation failure produces a structured error (fail closed).
+# subAgentsResponseFormat:
+#   code-review:
+#     fields:
+#       severity:
+#         type: string
+#         required: true
+#       findings:
+#         type: array
+#         required: true
+#         items:
+#           type: object
+#         maxLength: 50
+#     strict: true
 subAgentsReasoning:
   "code-review": high
   coding: medium
