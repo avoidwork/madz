@@ -199,69 +199,39 @@ export function registerAgentProtocolRoutes(app, {
 	}
 
 	/**
-	 * Start reading the request body, enforcing a hard size cap during the read.
+	 * Read and parse the JSON request body, enforcing a hard size cap during
+	 * the read.
 	 *
 	 * woodland does not parse request bodies — `req.body` is always the empty
 	 * string — and its `bodyLimit` middleware drains the stream once the route
-	 * handler yields. The listener must therefore be attached synchronously, at
-	 * the top of the route, before any `await`. Call this first thing in a route
-	 * that needs a body, then `await` the returned promise whenever you need it.
+	 * handler yields. The listener is therefore attached synchronously, before
+	 * any `await`, and the body is consumed with `for await`.
 	 *
 	 * @param {import("node:http").IncomingMessage} req - The request.
 	 * @param {number} maxBodySize - Maximum accepted body size in bytes.
 	 * @returns {Promise<{ok: true, body: object}|{ok: false, status: number, error: string}>}
 	 */
-	function startBodyRead(req, maxBodySize) {
+	async function readBody(req, maxBodySize) {
 		const chunks = [];
 		let size = 0;
-		return new Promise((resolve) => {
-			/**
-			 * Parse the accumulated body and settle the promise.
-			 * @param {Buffer} raw - The concatenated request body.
-			 * @returns {void}
-			 */
-			function finish(raw) {
-				const text = raw.toString();
-				if (!text) {
-					resolve({ ok: true, body: {} });
-					return;
-				}
-				try {
-					resolve({ ok: true, body: JSON.parse(text) });
-				} catch (err) {
-					resolve({ ok: false, status: 400, error: `Invalid JSON body: ${err.message}` });
-				}
+		let overflow = false;
+		for await (const chunk of req) {
+			size += chunk.length;
+			if (size > maxBodySize) {
+				overflow = true;
+				req.destroy();
+				break;
 			}
-			req.on("data", (chunk) => {
-				size += chunk.length;
-				if (size > maxBodySize) {
-					resolve({ ok: false, status: 413, error: "Request body too large" });
-					req.destroy();
-					return;
-				}
-				chunks.push(chunk);
-			});
-			req.on("end", () => finish(Buffer.concat(chunks)));
-			req.on("error", () =>
-				resolve({ ok: false, status: 400, error: "Invalid request body" }),
-			);
-		});
-	}
-
-	/**
-	 * Await a body started by `startBodyRead`, replying with an error on failure.
-	 *
-	 * @param {Promise<{ok: true, body: object}|{ok: false, status: number, error: string}>} bodyPromise - The promise from `startBodyRead`.
-	 * @param {import("node:http").ServerResponse} res - The response.
-	 * @returns {Promise<object|null>} The parsed body, or null when already answered.
-	 */
-	async function awaitBody(bodyPromise, res) {
-		const parsed = await bodyPromise;
-		if (!parsed.ok) {
-			res.status(parsed.status).json({ detail: parsed.error });
-			return null;
+			chunks.push(chunk);
 		}
-		return parsed.body;
+		if (overflow) return { ok: false, status: 413, error: "Request body too large" };
+		const text = Buffer.concat(chunks).toString();
+		if (!text) return { ok: true, body: {} };
+		try {
+			return { ok: true, body: JSON.parse(text) };
+		} catch (err) {
+			return { ok: false, status: 400, error: `Invalid JSON body: ${err.message}` };
+		}
 	}
 
 	/**
@@ -344,7 +314,7 @@ export function registerAgentProtocolRoutes(app, {
 
 	// PATCH /threads/:threadId
 	app.patch("/threads/:threadId", async (req, res) => {
-		const bodyPromise = startBodyRead(req, maxBodySize);
+		const bodyPromise = readBody(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
 		if (!hasRole(authed.identity, "member")) {
@@ -353,9 +323,12 @@ export function registerAgentProtocolRoutes(app, {
 		}
 		const thread = requireThread(req.params.threadId, authed.identity, res);
 		if (!thread) return;
-		const body = await awaitBody(bodyPromise, res);
-		if (!body) return;
-		const parsed = ThreadPatchSchema.safeParse(body);
+		const parsedBody = await bodyPromise;
+		if (!parsedBody.ok) {
+			res.status(parsedBody.status).json({ detail: parsedBody.error });
+			return;
+		}
+		const parsed = ThreadPatchSchema.safeParse(parsedBody.body);
 		if (!parsed.success) {
 			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
@@ -400,14 +373,17 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /threads/:threadId/state
 	app.post("/threads/:threadId/state", async (req, res) => {
-		const bodyPromise = startBodyRead(req, maxBodySize);
+		const bodyPromise = readBody(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
 		const thread = requireThread(req.params.threadId, authed.identity, res);
 		if (!thread) return;
-		const body = await awaitBody(bodyPromise, res);
-		if (!body) return;
-		const parsed = ThreadStateUpdateSchema.safeParse(body);
+		const parsedBody = await bodyPromise;
+		if (!parsedBody.ok) {
+			res.status(parsedBody.status).json({ detail: parsedBody.error });
+			return;
+		}
+		const parsed = ThreadStateUpdateSchema.safeParse(parsedBody.body);
 		if (!parsed.success) {
 			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
@@ -428,16 +404,19 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /store/items
 	app.post("/store/items", async (req, res) => {
-		const bodyPromise = startBodyRead(req, maxBodySize);
+		const bodyPromise = readBody(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
 		if (!hasRole(authed.identity, "member")) {
 			res.status(403).json({ detail: "Forbidden" });
 			return;
 		}
-		const body = await awaitBody(bodyPromise, res);
-		if (!body) return;
-		const parsed = StoreItemSchema.safeParse(body);
+		const parsedBody = await bodyPromise;
+		if (!parsedBody.ok) {
+			res.status(parsedBody.status).json({ detail: parsedBody.error });
+			return;
+		}
+		const parsed = StoreItemSchema.safeParse(parsedBody.body);
 		if (!parsed.success) {
 			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
@@ -453,12 +432,15 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /store/items/search
 	app.post("/store/items/search", async (req, res) => {
-		const bodyPromise = startBodyRead(req, maxBodySize);
+		const bodyPromise = readBody(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
-		const body = await awaitBody(bodyPromise, res);
-		if (!body) return;
-		const parsed = StoreSearchSchema.safeParse(body);
+		const parsedBody = await bodyPromise;
+		if (!parsedBody.ok) {
+			res.status(parsedBody.status).json({ detail: parsedBody.error });
+			return;
+		}
+		const parsed = StoreSearchSchema.safeParse(parsedBody.body);
 		if (!parsed.success) {
 			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
@@ -473,13 +455,16 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /runs/wait — blocking run
 	app.post("/runs/wait", async (req, res) => {
-		const bodyPromise = startBodyRead(req, maxBodySize);
+		const bodyPromise = readBody(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
-		const body = await awaitBody(bodyPromise, res);
-		if (!body) return;
+		const parsedBody = await bodyPromise;
+		if (!parsedBody.ok) {
+			res.status(parsedBody.status).json({ detail: parsedBody.error });
+			return;
+		}
 
-		const parsed = RunCreateSchema.safeParse(body);
+		const parsed = RunCreateSchema.safeParse(parsedBody.body);
 		if (!parsed.success) {
 			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
@@ -509,13 +494,16 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /runs/stream — SSE run
 	app.post("/runs/stream", async (req, res) => {
-		const bodyPromise = startBodyRead(req, maxBodySize);
+		const bodyPromise = readBody(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
-		const body = await awaitBody(bodyPromise, res);
-		if (!body) return;
+		const parsedBody = await bodyPromise;
+		if (!parsedBody.ok) {
+			res.status(parsedBody.status).json({ detail: parsedBody.error });
+			return;
+		}
 
-		const parsed = RunCreateSchema.safeParse(body);
+		const parsed = RunCreateSchema.safeParse(parsedBody.body);
 		if (!parsed.success) {
 			res.status(400).json({ detail: zodMessage(parsed.error) });
 			return;
