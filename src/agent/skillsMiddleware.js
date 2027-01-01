@@ -3,8 +3,9 @@ import micromatch from "micromatch";
 import { resolve } from "node:path";
 import { createMiddleware } from "langchain";
 import { StateSchema, Command, Overwrite, ReducedValue } from "@langchain/langgraph";
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { skillsMetadataValue, filesValue, pinnedSkillsValue } from "deepagents";
+import { TOOL_PERMISSIONS } from "../tools/index.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -284,6 +285,28 @@ function decidePathAccess(rules, operation, path) {
 }
 
 /**
+ * Resolve the permissions a disclosed skill tool requires.
+ *
+ * Resolution order: the disclosing skill's declared `permissions` frontmatter
+ * first, then the built-in tool permission map for known tools. A requirement
+ * containing a name outside the known permission set is unresolvable (fail
+ * closed), as is a tool with no resolvable requirement at all.
+ * @param {object | null} skill - The disclosing skill's registry entry
+ * @param {string} toolName - The disclosed tool's name
+ * @returns {{ resolved: boolean, permissions: string[] }} The resolved requirement
+ */
+function resolveToolPermissions(skill, toolName) {
+	const declared = skill?.metadata?.permissions;
+	const candidate =
+		Array.isArray(declared) && declared.length > 0 ? declared : TOOL_PERMISSIONS[toolName];
+	if (!Array.isArray(candidate) || candidate.length === 0)
+		return { resolved: false, permissions: [] };
+	const known = new Set(Object.values(TOOL_PERMISSIONS).flat());
+	const valid = candidate.every((permission) => known.has(permission));
+	return { resolved: valid, permissions: valid ? [...candidate] : [] };
+}
+
+/**
  * Create the replacement `SkillsMiddleware`.
  *
  * Displaces deepagents' auto-created `SkillsMiddleware` via same-name merge in
@@ -302,10 +325,18 @@ function decidePathAccess(rules, operation, path) {
  * @param {string[]} options.sources - Skill source paths (for the locations section)
  * @param {Array<object> | Function} [options.tools] - Tools array or resolver for `include_tools` disclosure
  * @param {Array<{operations: string[], paths: string[], mode?: string}>} [options.permissions] - Filesystem permission rules applied when pinning a skill
+ * @param {string[]} [options.sandboxPermissions] - Enabled sandbox capability permissions (e.g. "network:outbound") enforced on disclosed skill tools. Empty allows all.
  * @returns {Object} The middleware
  */
 export function createSkillsMiddleware(options = {}) {
-	const { registry, sources = [], tools = [], permissions = [], cwd = process.cwd() } = options;
+	const {
+		registry,
+		sources = [],
+		tools = [],
+		permissions = [],
+		sandboxPermissions = [],
+		cwd = process.cwd(),
+	} = options;
 	const skillToolResolver = toSkillToolResolver(tools);
 
 	return createMiddleware({
@@ -397,6 +428,34 @@ export function createSkillsMiddleware(options = {}) {
 					`Skill tool '${name}' was disclosed via '${includeName}', but the resolver no longer returns it`,
 				);
 				return handler(request);
+			}
+			// Enforce the enabled sandbox capability permissions on every
+			// invocation (never cached at disclosure time), failing closed when
+			// the requirement cannot be resolved and the list is non-empty.
+			if (sandboxPermissions.length > 0) {
+				const enabled = new Set(sandboxPermissions);
+				const skill = registry?.get?.(includeName) ?? null;
+				const { resolved, permissions: required } = resolveToolPermissions(skill, name);
+				if (!resolved) {
+					logger.warn(
+						`Skill tool '${name}' has no resolvable permission requirement; refusing (fail closed)`,
+					);
+					return new ToolMessage({
+						content: `Permission denied: skill tool '${name}' has no resolvable permission requirement and was refused.`,
+						tool_call_id: request.toolCall.id ?? "",
+						name,
+						status: "error",
+					});
+				}
+				const missing = required.filter((permission) => !enabled.has(permission));
+				if (missing.length > 0) {
+					return new ToolMessage({
+						content: `Permission denied: skill tool '${name}' requires '${missing.join(", ")}', which is not enabled.`,
+						tool_call_id: request.toolCall.id ?? "",
+						name,
+						status: "error",
+					});
+				}
 			}
 			return handler({
 				...request,
