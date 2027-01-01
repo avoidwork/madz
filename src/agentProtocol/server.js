@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { logger } from "../shared/logger.js";
+import { applyCorsHeaders, resolveAllowedOrigins } from "../web/origins.js";
 import { createAuthMiddleware, ROLE_WEIGHT } from "./auth.js";
 import { createThreadRegistry, createStore } from "./threads.js";
 import {
@@ -99,6 +100,8 @@ function zodMessage(err) {
  *
  * @param {Object} options
  * @param {Object} [options.config] - The `webRelay.agentProtocol` config section.
+ * @param {Object} [options.webRelay] - The `webRelay` config section; its
+ *   `allowedOrigins` list is the single shared Origin allowlist.
  * @param {Function} options.dispatchProvider - The agent dispatch function
  *   (`(message, provider, streamingCallback, signal) => Promise<{content, interrupted}>`).
  * @param {Object} [options.threadStore] - Optional `{ registry, store, checkpointer }`
@@ -107,11 +110,12 @@ function zodMessage(err) {
  */
 export function createAgentProtocolHandler({
 	config = {},
+	webRelay = {},
 	dispatchProvider,
 	threadStore = {},
 	runManager = null,
 }) {
-	const allowedOrigins = config.allowedOrigins || ["http://localhost:3000"];
+	const allowedOrigins = resolveAllowedOrigins(webRelay);
 	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
 	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
 
@@ -133,13 +137,7 @@ export function createAgentProtocolHandler({
 
 	/** Apply CORS headers for allowlisted origins. */
 	function setCorsHeaders(res, req) {
-		const origin = req.headers.origin;
-		if (origin && allowedOrigins.includes(origin)) {
-			res.setHeader("Access-Control-Allow-Origin", origin);
-			res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
-			res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-			res.setHeader("Access-Control-Max-Age", "86400");
-		}
+		applyCorsHeaders(res, req, allowedOrigins, "GET, POST, PATCH, DELETE, OPTIONS");
 	}
 
 	/**

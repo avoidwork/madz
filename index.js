@@ -834,6 +834,7 @@ async function runWebServer() {
 	const aguiHandler = webConfig.agui?.enabled
 		? createAguiHandler({
 				config: webConfig.agui,
+				webRelay: webConfig,
 				dispatchProvider: (message, _provider, streamingCallback, signal) =>
 					callProvider(message, streamingCallback, signal),
 				resumeProvider: (answer, streamingCallback, signal) =>
@@ -854,6 +855,7 @@ async function runWebServer() {
 	const agentProtocolHandler = webConfig.agentProtocol?.enabled
 		? createAgentProtocolHandler({
 				config: webConfig.agentProtocol,
+				webRelay: webConfig,
 				dispatchProvider: (message, _provider, streamingCallback, signal) =>
 					callProvider(message, streamingCallback, signal),
 				threadStore: { checkpointer },

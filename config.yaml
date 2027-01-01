@@ -377,20 +377,16 @@ webRelay:
   idleTimeoutMs: 300000
   agui:
     enabled: false
-    allowedOrigins:
-      - http://localhost:3000
     maxConnections: 10
     streamEnabled: true
   agentProtocol:
     enabled: false
-    allowedOrigins:
-      - http://localhost:3000
     maxBodySize: 1048576
     maxConcurrentRuns: 10
     auth:
-      apiKey: "" # legacy single key (user "default", role "admin"); empty disables
-      apiKeys: "" # multi-user entries `userId:secret[:role];...`; empty disables
-      jwtSecret: "" # HS256 signing secret; empty disables JWT auth
+      apiKey: ""
+      apiKeys: ""
+      jwtSecret: ""
 vector:
   ftsTokenize: "porter unicode61"
   fulltext: true

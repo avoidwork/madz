@@ -8,8 +8,6 @@ import { z } from "zod";
 export const WebRelayAguiSchema = z.object({
 	/** Whether the AG-UI route family is mounted. Default: false. */
 	enabled: z.boolean().default(false),
-	/** Allowed CORS origins for the AG-UI routes. */
-	allowedOrigins: z.array(z.string()).default(["http://localhost:3000"]),
 	/** Maximum concurrent SSE connections. Default: 10. */
 	maxConnections: z.number().int().min(1).max(100).default(10),
 	/** Whether the LangGraph-protocol stream channel (`POST /agui/stream`)
@@ -39,8 +37,6 @@ export const WebRelayAgentProtocolAuthSchema = z.object({
 export const WebRelayAgentProtocolSchema = z.object({
 	/** Whether the Agent Protocol route family is mounted. Default: false. */
 	enabled: z.boolean().default(false),
-	/** Allowed CORS origins for the Agent Protocol routes. */
-	allowedOrigins: z.array(z.string()).default(["http://localhost:3000"]),
 	/** Maximum accepted request body size in bytes. Default: 1 MB. */
 	maxBodySize: z.number().int().positive().default(1048576),
 	/** Maximum concurrent active runs. Default: 10. */

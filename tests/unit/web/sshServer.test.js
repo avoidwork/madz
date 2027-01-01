@@ -1,10 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
-import {
-	createSshWebServer,
-	isOriginAllowed,
-	parseTerminalSize,
-} from "../../../src/web/sshServer.js";
+import { createSshWebServer, parseTerminalSize } from "../../../src/web/sshServer.js";
+import { isOriginAllowed } from "../../../src/web/origins.js";
 
 function makePtyMock() {
 	const shell = {

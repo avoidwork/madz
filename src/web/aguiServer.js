@@ -17,6 +17,7 @@
 import { createAguiMapper } from "./aguiMapper.js";
 import { createLangGraphStreamMapper } from "./langGraphStream.js";
 import { logger } from "../shared/logger.js";
+import { applyCorsHeaders, resolveAllowedOrigins } from "./origins.js";
 
 /**
  * Parse the request body as JSON.
@@ -39,22 +40,6 @@ function parseBody(req) {
 }
 
 /**
- * Set CORS headers on the response.
- * @param {import("node:http").ServerResponse} res - The response.
- * @param {string[]} allowedOrigins - The allowed origins.
- * @param {import("node:http").IncomingMessage} req - The request.
- */
-function setCorsHeaders(res, allowedOrigins, req) {
-	const origin = req.headers.origin;
-	if (origin && allowedOrigins.includes(origin)) {
-		res.setHeader("Access-Control-Allow-Origin", origin);
-		res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-		res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-		res.setHeader("Access-Control-Max-Age", "86400");
-	}
-}
-
-/**
  * Write an SSE event to the response.
  * @param {import("node:http").ServerResponse} res - The response.
  * @param {Object} event - The AG-UI event.
@@ -72,14 +57,22 @@ function writeSSE(res, event) {
  *
  * @param {Object} options
  * @param {Object} [options.config] - The AG-UI config section (`config.webRelay.agui`).
+ * @param {Object} [options.webRelay] - The `webRelay` config section; its
+ *   `allowedOrigins` list is the single shared Origin allowlist.
  * @param {Function} options.dispatchProvider - The agent dispatch function.
  * @param {Function} [options.resumeProvider] - The agent resume function.
  * @param {Function} [options.getState] - Function to get current agent state.
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>}
  */
-export function createAguiHandler({ config, dispatchProvider, resumeProvider, getState }) {
+export function createAguiHandler({
+	config,
+	webRelay,
+	dispatchProvider,
+	resumeProvider,
+	getState,
+}) {
 	const aguiConfig = config || {};
-	const allowedOrigins = aguiConfig.allowedOrigins || ["http://localhost:3000"];
+	const allowedOrigins = resolveAllowedOrigins(webRelay);
 	const maxConnections = aguiConfig.maxConnections || 10;
 	const streamEnabled = aguiConfig.streamEnabled !== false;
 	let activeConnections = 0;
@@ -89,7 +82,7 @@ export function createAguiHandler({ config, dispatchProvider, resumeProvider, ge
 
 		// CORS preflight for the AG-UI family
 		if (req.method === "OPTIONS" && url.pathname === "/agui") {
-			setCorsHeaders(res, allowedOrigins, req);
+			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
 			res.writeHead(204);
 			res.end();
 			return true;
@@ -97,7 +90,7 @@ export function createAguiHandler({ config, dispatchProvider, resumeProvider, ge
 
 		// Health check
 		if (req.method === "GET" && url.pathname === "/agui/health") {
-			setCorsHeaders(res, allowedOrigins, req);
+			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
 			res.writeHead(200, { "Content-Type": "application/json" });
 			res.end(JSON.stringify({ status: "ok", activeConnections }));
 			return true;
@@ -105,7 +98,7 @@ export function createAguiHandler({ config, dispatchProvider, resumeProvider, ge
 
 		// Main AG-UI endpoint
 		if (req.method === "POST" && url.pathname === "/agui") {
-			setCorsHeaders(res, allowedOrigins, req);
+			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
 
 			// Rate limit
 			if (activeConnections >= maxConnections) {
@@ -218,7 +211,7 @@ export function createAguiHandler({ config, dispatchProvider, resumeProvider, ge
 				res.end(JSON.stringify({ error: "Not found" }));
 				return true;
 			}
-			setCorsHeaders(res, allowedOrigins, req);
+			applyCorsHeaders(res, req, allowedOrigins, "POST, OPTIONS");
 
 			// Rate limit
 			if (activeConnections >= maxConnections) {

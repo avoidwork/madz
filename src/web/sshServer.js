@@ -6,21 +6,11 @@ import { woodland } from "woodland";
 import * as ptyModule from "node-pty";
 import { sandboxBus, FILE_EVENTS } from "./sandboxEvents.js";
 import { createSandboxApi } from "./sandboxApi.js";
+import { isOriginAllowed, resolveAllowedOrigins } from "./origins.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // The static frontend lives at the project root under `web/`.
 const WEB_DIR = join(__dirname, "..", "..", "web");
-
-/**
- * Check whether an Origin header value is in the allowed origins list.
- * This is the primary defense against cross-site WebSocket hijacking (CSWSH).
- * @param {string | undefined} origin - The request Origin header value.
- * @param {string[]} allowedOrigins - The configured allowed origins.
- * @returns {boolean} True when the origin is allowed.
- */
-export function isOriginAllowed(origin, allowedOrigins) {
-	return allowedOrigins.includes(origin);
-}
 
 // PTY dimension bounds. Ceilings are sized for a 4K render (3840px at
 // ~7.5px per cell ≈ 512 cols; 2160px at ~17px per cell ≈ 128 rows); floors
@@ -89,7 +79,7 @@ export function createSshWebServer({
 	acpHandler = null,
 }) {
 	const web = config?.webRelay ?? {};
-	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
+	const allowedOrigins = resolveAllowedOrigins(web);
 	const maxSessions = web.maxSessions ?? 5;
 	let sessionCount = 0;
 
