@@ -279,6 +279,7 @@ skillAgentMap:
     agent: coding
   - pattern: "^audit-"
     agent: security-audit
+subAgentsInterruptOn: {}
 subAgentsReasoning:
   "code-review": high
   coding: medium
