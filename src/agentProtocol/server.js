@@ -99,7 +99,12 @@ function zodMessage(err) {
  *   overrides (used by tests). Defaults to fresh in-memory instances.
  * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
  */
-export function createAgentProtocolServer({ config = {}, dispatchProvider, threadStore = {}, runManager = null }) {
+export function createAgentProtocolServer({
+	config = {},
+	dispatchProvider,
+	threadStore = {},
+	runManager = null,
+}) {
 	const allowedOrigins = config.allowedOrigins || ["http://localhost:3000"];
 	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
 	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
