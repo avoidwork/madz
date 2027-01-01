@@ -136,3 +136,40 @@ This project follows [OWASP Top 10](https://owasp.org/www-project-top-10/) guide
 - Check the [README](README.md) for setup and usage documentation
 - Review the [Architecture Overview](docs/OVERVIEW.md) for subsystem details
 - Open an issue for questions or feature requests
+
+---
+
+## LangGraph Platform Deployment
+
+madz agents can be deployed to [LangGraph Platform](https://langchain-ai.github.io/langgraph/), or any compatible self-hosted LangGraph server, using the standard `@langchain/langgraph-cli` tooling (`langgraphjs dev`, `langgraphjs up`, `langgraphjs deploy`).
+
+### Prerequisites
+
+- Node.js 20+ (the CLI supports Node 20, 22, and 24).
+- A model provider API key exported in your environment (e.g. `OPENAI_API_KEY`). The `langgraph.json` descriptor declares the required environment variable names but never stores secret values — supply them at runtime.
+- The `@langchain/langgraph-cli` dev dependency (already declared in `package.json`).
+
+### Configuration
+
+The deployment descriptor lives at the project root as `langgraph.json`:
+
+- `dependencies` — lists the packages the deployment needs (`"."` for the madz package itself).
+- `graphs` — maps a graph name to a module path and exported factory. madz exposes `agent` via `./src/agent/langgraphFactory.js:makeGraph`.
+- `env` — declares the environment variable names the graph requires. Values are never committed; the CLI reads them from the runtime environment.
+
+The `makeGraph` factory in `src/agent/langgraphFactory.js` builds the madz orchestrator agent via `createDeepAgentsOrchestrator()` and returns the compiled graph. It deliberately passes no checkpointer, because LangGraph Platform injects its own persistence at deploy time.
+
+### Workflow
+
+```bash
+# Run the LangGraph API server locally with hot reloading
+npx langgraphjs dev
+
+# Build a Docker image and run the server in Docker
+npx langgraphjs up
+
+# Generate a Dockerfile for custom deployments
+npx langgraphjs dockerfile ./Dockerfile.langgraph
+```
+
+Live integration testing against a running LangGraph server requires network access and provider credentials, so it is out of scope for the unit test suite. The unit tests in `tests/unit/agent/langgraphFactory.test.js` validate the descriptor schema, the secret guard (every `env` value is an empty string), and that the declared graph path resolves to a module exporting the factory.

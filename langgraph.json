@@ -1,0 +1,9 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "agent": "./src/agent/langgraphFactory.js:makeGraph"
+  },
+  "env": [
+    "OPENAI_API_KEY"
+  ]
+}

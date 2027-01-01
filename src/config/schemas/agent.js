@@ -83,6 +83,15 @@ export const AgentSchema = z.object({
 	 * @type {z.ZodBoolean}
 	 */
 	subagentForkMode: z.boolean().default(false),
+	/**
+	 * Opt-in enable flag for deepagents' auto-injected `general-purpose`
+	 * catch-all subagent (#2883). When false (default), no general-purpose
+	 * subagent exists and behavior is unchanged. When true, the library
+	 * injects it with the orchestrator's model, tools, backend, and
+	 * permissions — a delegation target for open-ended tasks.
+	 * @type {z.ZodBoolean}
+	 */
+	generalPurposeAgent: z.boolean().default(false),
 	bundledSkills: z.boolean().default(true),
 	bundledSkillOverrides: z.array(z.string()).default([]),
 	autoContinueLimit: z.number().int().positive().default(1000),
