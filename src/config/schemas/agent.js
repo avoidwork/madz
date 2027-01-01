@@ -82,4 +82,18 @@ export const AgentSchema = z.object({
 	 * @type {z.ZodObject}
 	 */
 	pii: PiiSchema.default(PiiSchema.parse({})),
+	/**
+	 * Allowlist of subagent types dispatchable from the QuickJS code
+	 * interpreter's `task()` global (issue #2870). Each entry must name a
+	 * configured subagent. Absent or empty means all configured subagents
+	 * are dispatchable (default-on, matching the library default).
+	 * @type {z.ZodArray}
+	 */
+	interpreterSubagents: z.array(z.string()).default([]),
+	/**
+	 * Maximum concurrent `task()` subagent dispatches per interpreter
+	 * evaluation (issue #2870). Positive integer; defaults to 8.
+	 * @type {z.ZodNumber}
+	 */
+	interpreterSubagentConcurrency: z.number().int().positive().default(8),
 });
