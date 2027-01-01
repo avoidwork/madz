@@ -24,4 +24,5 @@ export const AgentSchema = z.object({
 	autoContinueLimit: z.number().int().positive().default(1000),
 	resilience: ResilienceSchema.default({}),
 	subagentForkMode: z.boolean().default(false),
+	generalPurposeAgent: z.boolean().default(false),
 });
