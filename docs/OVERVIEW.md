@@ -381,7 +381,7 @@ The `reflection-daily` job (`30 23 * * *`) is seeded by `Cron._ensureReflectionJ
 
 ## Integration Servers
 
-madz can expose its agents through several opt-in protocol surfaces. The consolidated woodland-based web server (`src/web/sshServer.js`) serves the SSH terminal relay, the sandbox IDE, the AG-UI routes, and the Agent Protocol routes on ONE port inside the agent process (`--mode serve` / `--mode agui`); ACP is a separate server with two transports — stdio (the editor spawns madz locally) or http (woodland-based, for containerized deployments). They are wired in `index.js` as alternative CLI modes alongside the TUI.
+madz can expose its agents through several opt-in protocol surfaces. The consolidated woodland-based web server (`src/web/sshServer.js`) serves the SSH terminal relay, the sandbox IDE, the AG-UI routes, and the Agent Protocol routes on ONE port inside the agent process (`--mode serve` / `--mode agui`); ACP is a separate stdio server. They are wired in `index.js` as alternative CLI modes alongside the TUI.
 
 | Directory            | Purpose                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |

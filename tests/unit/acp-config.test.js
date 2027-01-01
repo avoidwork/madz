@@ -34,54 +34,6 @@ describe("ACP Config Schema", () => {
 		});
 	});
 
-	describe("AcpSchema transport settings", () => {
-		it("defaults to stdio transport with loopback host and port 3900", () => {
-			const config = AcpSchema.parse({});
-			assert.strictEqual(config.transport, "stdio");
-			assert.strictEqual(config.port, 3900);
-			assert.strictEqual(config.host, "127.0.0.1");
-			assert.deepStrictEqual(config.allowedOrigins, []);
-			assert.deepStrictEqual(config.auth, {});
-		});
-
-		it("accepts http transport with port and host", () => {
-			const config = AcpSchema.parse({ transport: "http", port: 4000, host: "0.0.0.0" });
-			assert.strictEqual(config.transport, "http");
-			assert.strictEqual(config.port, 4000);
-			assert.strictEqual(config.host, "0.0.0.0");
-		});
-
-		it("rejects invalid transport values", () => {
-			assert.throws(() => AcpSchema.parse({ transport: "tcp" }));
-			assert.throws(() => AcpSchema.parse({ transport: "HTTP" }));
-		});
-
-		it("rejects out-of-range ports", () => {
-			assert.throws(() => AcpSchema.parse({ port: 0 }));
-			assert.throws(() => AcpSchema.parse({ port: 65536 }));
-			assert.throws(() => AcpSchema.parse({ port: 1.5 }));
-		});
-
-		it("accepts port bounds 1 and 65535", () => {
-			assert.strictEqual(AcpSchema.parse({ port: 1 }).port, 1);
-			assert.strictEqual(AcpSchema.parse({ port: 65535 }).port, 65535);
-		});
-
-		it("accepts an origin allowlist", () => {
-			const config = AcpSchema.parse({ allowedOrigins: ["http://localhost:3000"] });
-			assert.deepStrictEqual(config.allowedOrigins, ["http://localhost:3000"]);
-		});
-
-		it("accepts auth credentials", () => {
-			const config = AcpSchema.parse({
-				auth: { apiKey: "secret", apiKeys: "u1:s3cret:admin", jwtSecret: "jwt" },
-			});
-			assert.strictEqual(config.auth.apiKey, "secret");
-			assert.strictEqual(config.auth.apiKeys, "u1:s3cret:admin");
-			assert.strictEqual(config.auth.jwtSecret, "jwt");
-		});
-	});
-
 	describe("AcpEditorSchema", () => {
 		it("provides correct defaults", () => {
 			const editor = AcpEditorSchema.parse({});
