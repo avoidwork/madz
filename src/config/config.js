@@ -42,6 +42,7 @@ import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
 import { AguiSchema } from "./schemas/agui.js";
 import { AcpSchema } from "./schemas/acp.js";
 import { DynamicPromptSchema } from "./schemas/dynamicPrompt.js";
+import { BackendsSchema } from "./schemas/backends.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -68,6 +69,7 @@ export {
 	LoopDetectionSchema,
 	PoppyConfigSchema,
 	DynamicPromptSchema,
+	BackendsSchema,
 };
 
 // --- Root config ---
@@ -123,6 +125,7 @@ export const ConfigSchema = z.object({
 	subAgentsInterruptOn: SubAgentsInterruptOnSchema,
 	agui: AguiSchema.default({}),
 	acp: AcpSchema.default({}),
+	backends: BackendsSchema,
 	dynamicPrompt: DynamicPromptSchema.default({
 		enabled: false,
 		maxSectionChars: 8000,

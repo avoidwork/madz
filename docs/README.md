@@ -21,6 +21,7 @@ The documentation for the madz AI harness. This directory is organized for reade
 | **Understand the terminal interface**                                    | [TUI.md](./TUI.md) and [TUI_FLOWS.md](./TUI_FLOWS.md) |
 | **Understand streaming and segment coalescing**                          | [STREAMING.md](./STREAMING.md)                        |
 | **Understand semantic code search**                                      | [VECTOR_SEARCH.md](./VECTOR_SEARCH.md)                |
+| **Plug in a custom filesystem backend**                                  | [BACKENDS.md](./BACKENDS.md)                          |
 | **Write code that follows the conventions**                              | [CODE_STYLE.md](./CODE_STYLE.md)                      |
 | **Understand the security posture**                                      | [THREAT_MODEL.md](./THREAT_MODEL.md)                  |
 | **Look up a term**                                                       | [GLOSSARY.md](./GLOSSARY.md)                          |
@@ -45,6 +46,7 @@ The documentation for the madz AI harness. This directory is organized for reade
 | [TUI_FLOWS.md](./TUI_FLOWS.md)             | Advanced                | OVERVIEW, TUI.md | TUI component interactions and call chains                                            |
 | [STREAMING.md](./STREAMING.md)             | Intermediate → Advanced | OVERVIEW         | Streaming event → segment mapping and coalescing                                      |
 | [VECTOR_SEARCH.md](./VECTOR_SEARCH.md)     | Intermediate → Advanced | OVERVIEW         | Semantic code search, indexing, configuration                                         |
+| [BACKENDS.md](./BACKENDS.md)               | Contributor             | Node.js          | BackendProtocolV2 interface, custom backend registration, security model              |
 | [CODE_STYLE.md](./CODE_STYLE.md)           | Contributor             | Node.js          | Coding conventions, testing, git workflow                                             |
 | [THREAT_MODEL.md](./THREAT_MODEL.md)       | Advanced                | OVERVIEW         | Assets, trust boundaries, attack vectors, mitigations                                 |
 | [GLOSSARY.md](./GLOSSARY.md)               | All                     | Nothing          | Shared vocabulary across all documents                                                |
