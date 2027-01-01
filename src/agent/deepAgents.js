@@ -54,6 +54,8 @@ import { createPolicyHookRunner, withPolicyHooks } from "./policyHooks.js";
 import { getAllAgents } from "./agentDefinitions.js";
 import { loadCompiledGraphs, createCompiledSubagentDefinitions } from "./compiledGraphs.js";
 import { buildHitlMiddleware } from "./hitlMiddleware.js";
+import { createWebhookNotifyMiddleware } from "./webhookNotifyMiddleware.js";
+import { validateWebhookEndpoints } from "../sandbox/webhookDelivery.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import {
@@ -821,6 +823,19 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		}
 	}
 
+	// Validate webhook endpoint URLs against the outbound URL allowlist at
+	// startup (issue #2918). Runs even when webhooks are disabled so operators
+	// see misconfiguration early; never throws — one bad endpoint disables only
+	// that endpoint (rejected names are logged with URLs redacted).
+	const webhookAllowlist = config.api?.allowlist ?? [];
+	const webhookValidation = validateWebhookEndpoints(config.webhooks, webhookAllowlist);
+	if (webhookValidation.rejected.length > 0) {
+		logger.warn(
+			{ rejected: webhookValidation.rejected },
+			`[webhook] ${webhookValidation.rejected.length} endpoint(s) rejected at startup`,
+		);
+	}
+
 	// Register harness profile for subagents using config-derived model identifier.
 	// The model name may contain colons (e.g. "qwen3.8:27b-mlx"), so we replace
 	// them with hyphens to keep the "provider:model" key format valid — the
@@ -1103,6 +1118,12 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// here — it is the `modelFallbackMiddleware` registered above (#2890).
 	const resilienceMiddleware = buildResilienceMiddlewares(config.agent.resilience);
 
+	// Webhook lifecycle hook (issue #2918): delivers async subagent task
+	// outcomes to configured webhook endpoints. Registered only when
+	// `webhooks.enabled` is true, so the default stack is unchanged.
+	const webhookNotifyMiddleware =
+		config.webhooks?.enabled === true ? createWebhookNotifyMiddleware({ config }) : null;
+
 	const agent = createDeepAgent({
 		model,
 		tools: orchestratorTools,
@@ -1154,6 +1175,9 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			// Tool-approval gating (issue #2872). Empty when `agent.interruptOn`
 			// is unconfigured (the default).
 			...(hitlMiddleware ? [hitlMiddleware] : []),
+			// Webhook delivery of async subagent task outcomes (issue #2918).
+			// Empty when `webhooks.enabled` is false (the default).
+			...(webhookNotifyMiddleware ? [webhookNotifyMiddleware] : []),
 			summarizationMiddleware,
 			...(modelFallbackMiddleware ? [modelFallbackMiddleware] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
