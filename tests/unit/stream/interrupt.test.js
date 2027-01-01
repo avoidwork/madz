@@ -50,4 +50,36 @@ describe("surfaceInterrupt", () => {
 		assert.strictEqual(surfaceInterrupt("values", { messages: [] }, cb), false);
 		assert.strictEqual(surfaceInterrupt("values", null, cb), false);
 	});
+
+	it("passes through allowedDecisions when present on the interrupt value", () => {
+		const events = [];
+		const payload = {
+			[INTERRUPT]: [
+				{
+					id: "i2",
+					value: {
+						question: "Approve?",
+						allowedDecisions: ["approve", "approve-with-modification", "deny"],
+					},
+				},
+			],
+		};
+		surfaceInterrupt("values", payload, (e) => events.push(e));
+		assert.strictEqual(events.length, 1);
+		assert.deepStrictEqual(events[0].allowedDecisions, [
+			"approve",
+			"approve-with-modification",
+			"deny",
+		]);
+	});
+
+	it("omits allowedDecisions when not present on the interrupt value", () => {
+		const events = [];
+		const payload = {
+			[INTERRUPT]: [{ id: "i3", value: { question: "OK?" } }],
+		};
+		surfaceInterrupt("values", payload, (e) => events.push(e));
+		assert.strictEqual(events.length, 1);
+		assert.strictEqual("allowedDecisions" in events[0], false);
+	});
 });
