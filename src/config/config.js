@@ -35,6 +35,7 @@ import { SlackSchema } from "./schemas/slack.js";
 import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
+import { WebhooksSchema } from "./schemas/webhooks.js";
 import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
 import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
 import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
@@ -83,6 +84,7 @@ export const ConfigSchema = z.object({
 	confluence: ConfluenceSchema.default({}),
 	slack: SlackSchema.default({}),
 	notify: NotifySchema.default({}),
+	webhooks: WebhooksSchema.default({}),
 	browser: BrowserSchema.default({}),
 	search: SearchConfigSchema.default({}),
 	memory: MemorySchema.default({}),

@@ -136,6 +136,16 @@ notify:
   # `chatId`. Webhook URLs and bot tokens are credentials: supply them via
   # environment variables (NOTIFY_CHANNELS_<NAME>_URL), never stored here.
   channels: {}
+webhooks:
+  enabled: false # false = webhook delivery not registered (WEBHOOKS_ENABLED)
+  timeout: 30000  # default per-attempt timeout in ms; set here, not via env
+  maxAttempts: 3  # delivery attempts (first try plus retries); WEBHOOKS_MAX_ATTEMPTS
+  # Endpoints are named webhook destinations that receive async subagent task
+  # notifications (completed, failed, waiting). Each entry needs a `url` (validated
+  # against the outbound URL allowlist) and an `events` array (or ["*"] for all).
+  # Signing secrets are credentials: supply them via environment variables
+  # (WEBHOOKS_ENDPOINTS_<NAME>_SECRET), never stored here.
+  endpoints: {}
 persistence:
   mode: sqlite
 poppy:
