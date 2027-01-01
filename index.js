@@ -540,9 +540,13 @@ function callProvider(message, streamingCallback, signal) {
 }
 
 /**
- * Resume a paused agent (e.g. after a `clarify` interrupt) with the user's
- * answer, continuing on the same thread.
- * @param {string} answer - The user's answer to the clarification question
+ * Resume a paused agent with the user's input, continuing on the same thread.
+ * Handles two interrupt kinds: a `clarify` answer (a plain string) and a
+ * tool-approval decision payload (`{ decisions: [...] }`, issue #2872). The
+ * value is passed through to `Command({ resume })` unchanged — callers
+ * validate decision payloads against the interrupt's allowed decisions before
+ * resuming (see `validateDecisions` in `src/stream/interrupt.js`).
+ * @param {string|Object} answer - The clarify answer or HITL decision payload
  * @param {Function} [streamingCallback] - Callback for streamed chunks
  * @param {AbortSignal} [signal] - Abort signal
  * @returns {Promise<Object>} The resumed response

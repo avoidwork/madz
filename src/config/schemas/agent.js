@@ -49,6 +49,22 @@ export const PiiSchema = z.object({
 });
 
 /**
+ * A single per-tool human-in-the-loop review policy (issue #2872).
+ * `allowedDecisions` restricts which reviewer decisions the tool accepts;
+ * `description` customizes the approval prompt; `rejectionMessage` is the
+ * fallback feedback text when the user rejects without supplying their own.
+ * @type {z.ZodObject}
+ */
+export const InterruptOnEntrySchema = z.object({
+	allowedDecisions: z
+		.array(z.enum(["approve", "edit", "reject", "respond"]))
+		.min(1)
+		.default(["approve", "edit", "reject", "respond"]),
+	description: z.string().optional(),
+	rejectionMessage: z.string().optional(),
+});
+
+/**
  * Agent runtime configuration section.
  * @type {z.ZodObject}
  */
@@ -96,4 +112,12 @@ export const AgentSchema = z.object({
 	 * @type {z.ZodNumber}
 	 */
 	interpreterSubagentConcurrency: z.number().int().positive().default(8),
+	/**
+	 * Per-tool human-in-the-loop review policies (issue #2872). Maps tool
+	 * names to `true` (pause, allow all decisions), `false` (auto-approve),
+	 * or an `InterruptOnEntrySchema` object. Empty by default — no tool is
+	 * gated and behavior is unchanged.
+	 * @type {z.ZodRecord}
+	 */
+	interruptOn: z.record(z.string(), z.union([z.boolean(), InterruptOnEntrySchema])).default({}),
 });
