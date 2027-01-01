@@ -14,6 +14,8 @@ import {
 	getDefaultMaxFileSize,
 } from "./src/vector/fileFilters.js";
 import { createEngine, withRootSpan } from "./src/engine/index.js";
+import { createEngineTransport } from "./src/engine/transport.js";
+import { createTransportAuthenticate } from "./src/engine/transportAuth.js";
 
 // ---------------------------------------------------------------------------
 // CLI arguments
@@ -81,6 +83,7 @@ let gcManager = null;
 let gcTrace = null;
 let scheduleManager = null;
 let slackListener = null;
+let engineTransport = null;
 let shutdownFn = null;
 
 /**
@@ -195,6 +198,10 @@ async function initApp() {
 	// Engine — owns the agent bootstrap and turn lifecycle.
 	engine = await createEngine({ config });
 
+	// Engine WebSocket transport — started only when the engine config
+	// section enables it (ENGINE_ENABLED).
+	engineTransport = await startEngineTransport({ config, engine });
+
 	registerShutdownHandler(runShutdown);
 
 	return engine;
@@ -213,6 +220,13 @@ async function runShutdown() {
 			await handleShutdown({
 				onShutdown: async () => {
 					if (gcManager) gcManager.stop();
+					if (engineTransport) {
+						try {
+							await engineTransport.stop();
+						} catch (err) {
+							logger.debug(`[engine-transport] stop error: ${err.message}`);
+						}
+					}
 					if (slackListener) {
 						try {
 							await slackListener.stop();
@@ -408,6 +422,35 @@ if (isMainModule()) {
 			process.exit(1);
 		}
 	});
+}
+
+/**
+ * Start the engine WebSocket transport when the `engine` config section
+ * enables it. Returns the transport handle, or null when the section is
+ * disabled or the server fails to bind (e.g., the port is already in use) —
+ * in the latter case a warning is logged and the application continues
+ * running without the transport.
+ * @param {Object} options - Startup options
+ * @param {Object} options.config - The resolved config object
+ * @param {Object} options.engine - The engine capability object
+ * @returns {Promise<Object|null>} The transport handle, or null
+ */
+export async function startEngineTransport({ config, engine }) {
+	if (!config.engine?.enabled) return null;
+	const { host, port } = config.engine;
+	const transport = createEngineTransport({
+		engineConfig: config.engine,
+		engine,
+		authenticate: createTransportAuthenticate(),
+	});
+	try {
+		await transport.start();
+		logger.info(`[engine-transport] listening on ${host}:${port}`);
+		return transport;
+	} catch (err) {
+		logger.warn(`[engine-transport] failed to start on ${host}:${port}: ${err.message}`);
+		return null;
+	}
 }
 
 // Export for testing and TUI integration.
