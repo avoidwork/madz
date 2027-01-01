@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { logger } from "../shared/logger.js";
+import { json as jsonBody } from "body-parser";
 import { createAuthMiddleware, ROLE_WEIGHT } from "./auth.js";
 import { createThreadRegistry, createStore } from "./threads.js";
 import {
@@ -198,57 +199,10 @@ export function registerAgentProtocolRoutes(app, {
 		return { ok: true, identity };
 	}
 
-	/**
-	 * Build a woodland body-parsing middleware for the Agent Protocol routes.
-	 *
-	 * woodland does not parse request bodies — `req.body` is always the empty
-	 * string — so this middleware buffers the stream, enforces the size cap,
-	 * parses the JSON, and assigns the result to `req.body` before calling
-	 * `next()`. Route handlers then read `req.body` synchronously; there is no
-	 * async body parsing in the handlers themselves.
-	 *
-	 * @param {number} maxBodySize - Maximum accepted body size in bytes.
-	 * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, next: () => void) => void}
-	 */
-	function jsonBodyMiddleware(maxBodySize) {
-		return (req, res, next) => {
-			// Reject non-JSON content types before buffering — a text/plain body
-			// is never valid JSON for these routes.
-			const contentType = req.headers["content-type"] || "";
-			if (!contentType.includes("application/json")) {
-				res.status(415).json({ detail: "Content-Type must be application/json" });
-				return;
-			}
-			const chunks = [];
-			let size = 0;
-			req.on("data", (chunk) => {
-				size += chunk.length;
-				if (size > maxBodySize) {
-					req.destroy();
-					res.status(413).json({ detail: "Request body too large" });
-					return;
-				}
-				chunks.push(chunk);
-			});
-			req.on("end", () => {
-				const text = Buffer.concat(chunks).toString();
-				if (!text) {
-					req.body = {};
-					next();
-					return;
-				}
-				try {
-					req.body = JSON.parse(text);
-					next();
-				} catch (err) {
-					res.status(400).json({ detail: `Invalid JSON body: ${err.message}` });
-				}
-			});
-			req.on("error", () =>
-				res.status(400).json({ detail: "Invalid request body" }),
-			);
-		};
-	}
+	// body-parser's json middleware: buffers the stream, enforces the size cap,
+	// rejects non-JSON content types with 415, parses, and assigns req.body
+	// before calling next(). Route handlers read req.body synchronously.
+	const parseJsonBody = jsonBody({ limit: maxBodySize, type: "application/json" });
 
 	/**
 	 * Look up an owned thread by id, replying 404 when absent or foreign.
@@ -331,7 +285,7 @@ export function registerAgentProtocolRoutes(app, {
 	// PATCH /threads/:threadId
 	app.patch(
 		"/threads/:threadId",
-		jsonBodyMiddleware(maxBodySize),
+		parseJsonBody,
 		async (req, res) => {
 			const authed = await authenticate(req, res);
 			if (!authed.ok) return;
@@ -388,7 +342,7 @@ export function registerAgentProtocolRoutes(app, {
 	// POST /threads/:threadId/state
 	app.post(
 		"/threads/:threadId/state",
-		jsonBodyMiddleware(maxBodySize),
+		parseJsonBody,
 		async (req, res) => {
 			const authed = await authenticate(req, res);
 			if (!authed.ok) return;
@@ -417,7 +371,7 @@ export function registerAgentProtocolRoutes(app, {
 	// POST /store/items
 	app.post(
 		"/store/items",
-		jsonBodyMiddleware(maxBodySize),
+		parseJsonBody,
 		async (req, res) => {
 			const authed = await authenticate(req, res);
 			if (!authed.ok) return;
@@ -443,7 +397,7 @@ export function registerAgentProtocolRoutes(app, {
 	// POST /store/items/search
 	app.post(
 		"/store/items/search",
-		jsonBodyMiddleware(maxBodySize),
+		parseJsonBody,
 		async (req, res) => {
 			const authed = await authenticate(req, res);
 			if (!authed.ok) return;
@@ -464,7 +418,7 @@ export function registerAgentProtocolRoutes(app, {
 	// POST /runs/wait — blocking run
 	app.post(
 		"/runs/wait",
-		jsonBodyMiddleware(maxBodySize),
+		parseJsonBody,
 		async (req, res) => {
 			const authed = await authenticate(req, res);
 			if (!authed.ok) return;
@@ -501,7 +455,7 @@ export function registerAgentProtocolRoutes(app, {
 	// POST /runs/stream — SSE run
 	app.post(
 		"/runs/stream",
-		jsonBodyMiddleware(maxBodySize),
+		parseJsonBody,
 		async (req, res) => {
 			const authed = await authenticate(req, res);
 			if (!authed.ok) return;
