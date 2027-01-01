@@ -360,7 +360,7 @@ Together, these layers create a system that remembers what matters while natural
 
 **Cross-session store:** When `agent.memory.enabled` is `true` (the default), the orchestrator uses a durable store backend (`src/agent/storeBackend.js`, a `PersistentStore` writing to `memory/store/store.json` by default) instead of the ephemeral in-memory store, and the `/memories/` path prefix routes through the composite backend. `agent.memory.namespace` selects the namespace mode (`thread`, `assistant`, or `static`), and `agent.memory.readOnlyNamespaces` rejects mutations targeting read-only namespaces.
 
-**Consolidation:** When `memory.consolidation.enabled` is `true`, a `memory-consolidation` cron job (`0 3 * * *` by default) prunes ephemeral memories older than `retentionDays` (90) and promotes recent ones (within `promotionWindowDays`, 7) to canonical memory. See [CONFIGURATION.md](./CONFIGURATION.md#memory-consolidation).
+**Consolidation:** When `memory.consolidation.enabled` is `true`, a `memory-consolidation` cron job (`0 3 * * *` by default) performs mechanical housekeeping on memory context files: it dedupes entries by normalized body, prunes ephemeral memories older than `retentionDays` (90), and promotes recent ones (within `promotionWindowDays`, 7) to canonical memory. It explicitly skips `profile.md` and `reflection.md`, and it does not synthesize, merge semantically, or reinterpret content — promotion is a recency window, not access-frequency analysis. See [CONFIGURATION.md](./CONFIGURATION.md#memory-consolidation).
 
 ### Sandbox RTE
 

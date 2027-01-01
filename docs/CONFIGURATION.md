@@ -584,7 +584,7 @@ subAgentsInterruptOn:      # per-subagent overrides; absent key inherits the orc
 
 ### Memory Consolidation
 
-The `memory.consolidation` section schedules a periodic job that prunes stale ephemeral memories and promotes recent ones to canonical memory. It is opt-in and registers a `memory-consolidation` cron job when enabled.
+The `memory.consolidation` section schedules a periodic housekeeping job over memory context files: it dedupes entries by normalized body, prunes stale ephemeral memories, and promotes recent ones to canonical memory. It is opt-in and registers a `memory-consolidation` cron job when enabled. The job is mechanical maintenance — it skips `profile.md` and `reflection.md`, does not synthesize or semantically merge content, and promotion is a recency window rather than access-frequency analysis.
 
 ```yaml
 memory:

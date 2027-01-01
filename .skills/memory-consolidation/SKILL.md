@@ -1,6 +1,6 @@
 ---
 name: "memory-consolidation"
-description: "Run the background memory consolidation pass (dreaming pattern): dedupe, prune stale, and promote fresh memory entries, then review the audit report."
+description: "Run the scheduled memory housekeeping pass: dedupe, prune stale, and promote recent memory entries, then review the audit report."
 license: BSD 3-Clause
 metadata:
   author: "madz"
@@ -10,7 +10,7 @@ metadata:
 
 # Memory Consolidation
 
-Run the deterministic consolidation pass over `memory/context/` and review the audit report. This is the "dreaming" pattern: a scheduled background pass that keeps memory dense and low-noise without user intervention.
+Run the deterministic housekeeping pass over `memory/context/` and review the audit report. This is mechanical maintenance — a scheduled background pass that keeps memory dense and low-noise without user intervention. It does not synthesize, semantically merge, or reinterpret memory content; it skips `profile.md` and `reflection.md`, and promotion is a recency window rather than access-frequency analysis.
 
 ## Steps
 

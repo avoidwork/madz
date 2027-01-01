@@ -908,14 +908,16 @@ describe("Cron._ensureConsolidationJob", () => {
 		}
 	});
 
-	it("creates memory-consolidation.json disabled by default", async () => {
+	it("creates memory-consolidation.json enabled per config.yaml", async () => {
 		await Cron._ensureConsolidationJob(testDir);
 		const files = readdirSync(testDir);
 		assert.ok(files.includes("memory-consolidation.json"));
 		const content = JSON.parse(readFileSync(join(testDir, "memory-consolidation.json"), "utf-8"));
 		assert.strictEqual(content.name, "memory-consolidation");
 		assert.strictEqual(content.cron, "0 3 * * *");
-		assert.strictEqual(content.enabled, false);
+		// config.yaml ships memory.consolidation.enabled: true — the job is
+		// created enabled so the nightly housekeeping pass runs out of the box.
+		assert.strictEqual(content.enabled, true);
 		assert.ok(content.command.includes("memory-consolidation"));
 		assert.ok(content.createdAt);
 		assert.ok(content.updatedAt);
@@ -1144,14 +1146,16 @@ describe("Cron.sync", () => {
 			JSON.stringify({ name: "new-job", cron: "* * * * *", command: "echo new", enabled: true }),
 		);
 		const result = await Cron.sync(testDir);
-		// _ensureReflectionJob creates reflection-daily + our new-job = 2 added
-		assert.strictEqual(result.added, 2);
+		// _ensureReflectionJob + _ensureConsolidationJob create reflection-daily
+		// and memory-consolidation, plus our new-job = 3 added
+		assert.strictEqual(result.added, 3);
 		assert.strictEqual(result.removed, 0);
 		assert.strictEqual(result.updated, 0);
 		assert.strictEqual(result.skipped, 0);
 		const crontab = helper.getCrontab();
 		assert.ok(crontab.includes("madz-schedule: new-job"));
 		assert.ok(crontab.includes("madz-schedule: reflection-daily"));
+		assert.ok(crontab.includes("madz-schedule: memory-consolidation"));
 	});
 
 	it("removes old jobs that no longer exist on disk", async () => {
@@ -1160,8 +1164,8 @@ describe("Cron.sync", () => {
 			"# --- BEGIN madz-schedules ---\n* * * * *  echo old  # madz-schedule: removed-job\n# --- END madz-schedules ---\n",
 		);
 		const result = await Cron.sync(testDir);
-		// reflection-daily added, removed-job removed
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added, removed-job removed
+		assert.strictEqual(result.added, 2);
 		assert.strictEqual(result.removed, 1);
 		const crontab = helper.getCrontab();
 		assert.ok(!crontab.includes("madz-schedule: removed-job"));
@@ -1183,8 +1187,8 @@ describe("Cron.sync", () => {
 			}),
 		);
 		const result = await Cron.sync(testDir);
-		// reflection-daily added, existing-job updated
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added, existing-job updated
+		assert.strictEqual(result.added, 2);
 		assert.strictEqual(result.updated, 1);
 		assert.strictEqual(result.skipped, 0);
 		const crontab = helper.getCrontab();
@@ -1208,8 +1212,8 @@ describe("Cron.sync", () => {
 			}),
 		);
 		const result = await Cron.sync(testDir);
-		// reflection-daily added, stable-job skipped
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added, stable-job skipped
+		assert.strictEqual(result.added, 2);
 		assert.strictEqual(result.skipped, 1);
 		assert.strictEqual(result.updated, 0);
 		assert.strictEqual(result.removed, 0);
@@ -1226,8 +1230,8 @@ describe("Cron.sync", () => {
 			}),
 		);
 		const result = await Cron.sync(testDir);
-		// Only reflection-daily added
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added (disabled-job excluded)
+		assert.strictEqual(result.added, 2);
 		const crontab = helper.getCrontab();
 		assert.ok(!crontab.includes("madz-schedule: disabled-job"));
 	});
@@ -1248,8 +1252,8 @@ describe("Cron.sync", () => {
 			}),
 		);
 		const result = await Cron.sync(testDir);
-		// reflection-daily added, now-disabled removed
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added, now-disabled removed
+		assert.strictEqual(result.added, 2);
 		assert.strictEqual(result.removed, 1);
 		const crontab = helper.getCrontab();
 		assert.ok(!crontab.includes("madz-schedule: now-disabled"));
@@ -1296,13 +1300,13 @@ describe("Cron.sync", () => {
 	it("handles unreadable job files gracefully (skips them)", async () => {
 		writeFileSync(join(testDir, "bad-job.json"), "not valid json");
 		const result = await Cron.sync(testDir);
-		// Only reflection-daily added
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added
+		assert.strictEqual(result.added, 2);
 	});
 
-	it("handles empty schedules directory — only reflection-daily added", async () => {
+	it("handles empty schedules directory — reflection-daily and memory-consolidation added", async () => {
 		const result = await Cron.sync(testDir);
-		assert.strictEqual(result.added, 1);
+		assert.strictEqual(result.added, 2);
 		assert.strictEqual(result.removed, 0);
 		assert.strictEqual(result.updated, 0);
 		assert.strictEqual(result.skipped, 0);
@@ -1314,8 +1318,8 @@ describe("Cron.sync", () => {
 			"# --- BEGIN madz-schedules ---\n* * * * *  echo gone  # madz-schedule: gone-job\n# --- END madz-schedules ---\n",
 		);
 		const result = await Cron.sync(testDir);
-		// reflection-daily added, gone-job removed
-		assert.strictEqual(result.added, 1);
+		// reflection-daily + memory-consolidation added, gone-job removed
+		assert.strictEqual(result.added, 2);
 		assert.strictEqual(result.removed, 1);
 	});
 
@@ -1325,10 +1329,10 @@ describe("Cron.sync", () => {
 			JSON.stringify({ name: "a-job", cron: "* * * * *", command: "echo a", enabled: true }),
 		);
 		const first = await Cron.sync(testDir);
-		assert.strictEqual(first.added, 2);
+		assert.strictEqual(first.added, 3);
 		const writesBefore = helper.getCalls().filter((c) => c.command === "crontab -").length;
 		const second = await Cron.sync(testDir);
-		assert.deepStrictEqual(second, { added: 0, removed: 0, updated: 0, skipped: 2 });
+		assert.deepStrictEqual(second, { added: 0, removed: 0, updated: 0, skipped: 3 });
 		const writesAfter = helper.getCalls().filter((c) => c.command === "crontab -").length;
 		assert.strictEqual(writesAfter, writesBefore);
 	});
@@ -1492,7 +1496,8 @@ describe("Cron mutation safety", () => {
 		mkdirSync(dir, { recursive: true });
 		try {
 			const result = await Cron.sync(dir);
-			assert.strictEqual(result.added, 1);
+			// reflection-daily + memory-consolidation added
+			assert.strictEqual(result.added, 2);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

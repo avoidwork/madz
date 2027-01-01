@@ -107,6 +107,11 @@ loopDetection:
 memory:
   checkpointsDir: memory/checkpoints/
   contextDir: memory/context/
+  consolidation:
+    enabled: true # scheduled memory housekeeping (dedupe, prune, promote)
+    cron: "0 3 * * *" # daily at 03:00
+    retentionDays: 90 # prune ephemeral memories older than this
+    promotionWindowDays: 7 # promotion candidates from the last N days
   directory: memory/
   ephemeralLimit: 5
   gc:

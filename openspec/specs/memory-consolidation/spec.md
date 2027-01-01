@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the background memory consolidation pass ("dreaming") over persistent memory files in the context directory: how duplicates are detected and merged, how same-title conflicts are conservatively resolved, how stale entries are pruned, how recently-refreshed entries are promoted, and how the run is contained, audited, and kept safe against memory poisoning.
+Defines the scheduled memory housekeeping pass over persistent memory files in the context directory: how duplicates are detected and merged, how same-title conflicts are conservatively resolved, how stale entries are pruned, how recently-refreshed entries are promoted, and how the run is contained, audited, and kept safe against memory poisoning. The pass is mechanical maintenance — it does not synthesize, semantically merge, or reinterpret content, and promotion is a recency window rather than access-frequency analysis.
 
 ## Requirements
 
