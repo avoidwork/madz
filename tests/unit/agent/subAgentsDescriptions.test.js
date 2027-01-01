@@ -18,15 +18,11 @@ describe("SubAgentsDescriptionsSchema", () => {
 	});
 
 	it("rejects an empty string override", () => {
-		assert.throws(() =>
-			SubAgentsDescriptionsSchema.parse({ research: "" }),
-		);
+		assert.throws(() => SubAgentsDescriptionsSchema.parse({ research: "" }));
 	});
 
 	it("rejects a non-string value", () => {
-		assert.throws(() =>
-			SubAgentsDescriptionsSchema.parse({ research: 42 }),
-		);
+		assert.throws(() => SubAgentsDescriptionsSchema.parse({ research: 42 }));
 	});
 
 	it("accepts an override with newlines", () => {
