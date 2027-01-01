@@ -31,6 +31,7 @@ import { createCopilotRetryMiddleware } from "../provider/copilotRetryMiddleware
 import { createModelFallbackMiddleware } from "../provider/modelFallbackMiddleware.js";
 import { createContextCalibrationMiddleware } from "../provider/contextCalibration.js";
 import { createEvictionAwareFilesystemMiddleware } from "./evictionCeiling.js";
+import { loadCustomBackends } from "./backendRegistry.js";
 import { createSkillsMiddleware } from "./skillsMiddleware.js";
 import { createDynamicSystemPromptMiddleware } from "./dynamicSystemPromptMiddleware.js";
 import {
@@ -822,6 +823,11 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// and no /memories/ route is registered.
 	const persistentStore = createPersistentStore(config);
 
+	// Custom backends from the `backends` config section (issue #2882).
+	// Invalid backends are logged and skipped by the registry; built-in routes
+	// take precedence when merging so custom routes can never shadow them.
+	const customBackendRoutes = await loadCustomBackends(config);
+
 	// Composite backend shared by the orchestrator, the summarization middleware
 	// (which offloads conversation history to it), and the subagent filesystem
 	// middleware built below — deepagents binds each subagent's filesystem tools
@@ -831,6 +837,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	const policyHookDefs = config.sandbox?.policyHooks || [];
 	const backend = withPolicyHooks(
 		new CompositeBackend(coreBackend, {
+			...customBackendRoutes,
 			[contextRoute]: contextBackend,
 			...(persistentStore && {
 				"/memories/": new StoreBackend({
