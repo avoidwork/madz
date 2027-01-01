@@ -43,3 +43,4 @@ export {
 } from "./dynamicPrompt.js";
 export { FallbackModelsSchema, FallbackModelSpecSchema } from "./fallbackModels.js";
 export { SubAgentsFallbackModelsSchema } from "./subAgentsFallbackModels.js";
+export { SubAgentsInterruptOnSchema, InterruptOnConfigSchema } from "./subAgentsInterruptOn.js";

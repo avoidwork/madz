@@ -145,7 +145,7 @@ const DEBUG_RESPONSE = toolStrategy(
 
 /**
  * Agent configuration entries.
- * @type {{ name: string, promptFile: string, description: string, responseFormat?: Object, mode?: string }[]}
+ * @type {{ name: string, promptFile: string, description: string, responseFormat?: Object, mode?: string, interruptOn?: Object }[]}
  */
 export const AGENT_CONFIGS = [
 	{
@@ -244,9 +244,21 @@ export const AGENT_CONFIGS = [
  *   fork-capable (#2848). Carried through to the built definition only when
  *   present; whether the SDK honors it is gated at definition-build time in
  *   createSubagentDefinitions() on agent.subagentForkMode.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }>}
+ * @param {Object} [interruptOn] - Per-subagent human-in-the-loop interrupt
+ *   policy (#2873) mapping tool names to `boolean | InterruptOnConfig`
+ *   entries. Carried through to the built definition only when present, so
+ *   the deepagents SDK's `agentParams.interruptOn ?? defaultInterruptOn`
+ *   resolution inherits the orchestrator's configuration when absent.
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string, interruptOn?: Object }>}
  */
-async function createAgentDefinition(name, promptFile, description, responseFormat, mode) {
+async function createAgentDefinition(
+	name,
+	promptFile,
+	description,
+	responseFormat,
+	mode,
+	interruptOn,
+) {
 	const agent = {
 		name,
 		description,
@@ -263,6 +275,15 @@ async function createAgentDefinition(name, promptFile, description, responseForm
 	// agents do not carry an undefined `mode` key (mirrors responseFormat).
 	if (mode !== undefined) {
 		agent.mode = mode;
+	}
+
+	// Carry the interrupt policy through only when present, so agents without
+	// an override do not carry an undefined `interruptOn` key (mirrors
+	// responseFormat/mode). The deepagents SDK checks `if (spec.interruptOn)`
+	// for truthiness, so an absent key cleanly inherits the orchestrator's
+	// configuration via its `?? defaultInterruptOn` resolution.
+	if (interruptOn !== undefined) {
+		agent.interruptOn = interruptOn;
 	}
 
 	try {
@@ -287,7 +308,7 @@ async function createAgentDefinition(name, promptFile, description, responseForm
 
 /**
  * Lazily-loaded agent definitions, populated on the first `getAllAgents()` call.
- * @type {{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }[] | null}
+ * @type {{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string, interruptOn?: Object }[] | null}
  */
 let agents = null;
 
@@ -295,7 +316,7 @@ let agents = null;
  * Build all agent definitions from the consolidated config.
  * Loads prompts asynchronously on first call and caches the resolved array so
  * subsequent calls return the cached result without re-reading the prompt files.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }[]>}
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string, interruptOn?: Object }[]>}
  */
 async function buildAllAgents() {
 	if (agents === null) {
@@ -307,6 +328,7 @@ async function buildAllAgents() {
 					cfg.description,
 					cfg.responseFormat,
 					cfg.mode,
+					cfg.interruptOn,
 				),
 			),
 		);
@@ -317,7 +339,7 @@ async function buildAllAgents() {
 
 /**
  * Get all agent definitions.
- * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string }[]>}
+ * @returns {Promise<{ name: string, description: string, systemPrompt: string, responseFormat?: Object, mode?: string, interruptOn?: Object }[]>}
  */
 export async function getAllAgents() {
 	return buildAllAgents();

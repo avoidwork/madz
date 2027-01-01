@@ -37,6 +37,7 @@ import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
 import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
 import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
+import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
 import { AguiSchema } from "./schemas/agui.js";
 import { AcpSchema } from "./schemas/acp.js";
 import { DynamicPromptSchema } from "./schemas/dynamicPrompt.js";
@@ -117,6 +118,7 @@ export const ConfigSchema = z.object({
 	poppy: PoppyConfigSchema.default({}),
 	fallbackModels: FallbackModelsSchema,
 	subAgentsFallbackModels: SubAgentsFallbackModelsSchema,
+	subAgentsInterruptOn: SubAgentsInterruptOnSchema,
 	agui: AguiSchema.default({}),
 	acp: AcpSchema.default({}),
 	dynamicPrompt: DynamicPromptSchema.default({
