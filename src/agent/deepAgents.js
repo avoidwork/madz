@@ -44,6 +44,7 @@ import { createEmailProvider, validateProviderConfig } from "../tools/email/inde
 import { createCoreBackend } from "./coreBackend.js";
 import { createContextBackend } from "./contextBackend.js";
 import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js";
+import { createPolicyHookRunner, withPolicyHooks } from "./policyHooks.js";
 import { getAllAgents } from "./agentDefinitions.js";
 import { loadCompiledGraphs, createCompiledSubagentDefinitions } from "./compiledGraphs.js";
 import { buildHitlMiddleware } from "./hitlMiddleware.js";
@@ -825,15 +826,27 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// (which offloads conversation history to it), and the subagent filesystem
 	// middleware built below — deepagents binds each subagent's filesystem tools
 	// and eviction writes to the same backend the agent uses.
-	const backend = new CompositeBackend(coreBackend, {
-		[contextRoute]: contextBackend,
-		...(persistentStore && {
-			"/memories/": new StoreBackend({
-				store: persistentStore,
-				namespace: createNamespaceFactory(config.agent.memory.namespace),
+	// Wrapped with policy hooks when configured (issue #2868): hooks intercept
+	// read/readRaw/write/edit/delete before operations reach any sub-backend.
+	const policyHookDefs = config.sandbox?.policyHooks || [];
+	const backend = withPolicyHooks(
+		new CompositeBackend(coreBackend, {
+			[contextRoute]: contextBackend,
+			...(persistentStore && {
+				"/memories/": new StoreBackend({
+					store: persistentStore,
+					namespace: createNamespaceFactory(config.agent.memory.namespace),
+				}),
 			}),
 		}),
-	});
+		createPolicyHookRunner(policyHookDefs),
+	);
+	if (policyHookDefs.length > 0) {
+		logger.info(
+			{ hooks: policyHookDefs.map((h) => h.hook) },
+			`[policyHooks] ${policyHookDefs.length} policy hook(s) active`,
+		);
+	}
 
 	// Resolve cloud sandbox backend (opt-in via sandbox.cloud.enabled)
 	let cloudSandbox = null;

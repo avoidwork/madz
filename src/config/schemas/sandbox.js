@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CloudSandboxSchema } from "./cloudSandbox.js";
+import { listPolicyHooks } from "../../agent/policyHooks.js";
 
 /** A positive integer byte count. */
 const bytes = (n) => z.number().int().positive().default(n);
@@ -41,4 +42,25 @@ export const SandboxScopeSchema = z.object({
 		.prefault({}),
 	// Cloud sandbox provider configuration (opt-in)
 	cloud: CloudSandboxSchema.prefault({}),
+	// --- Backend policy hooks (programmatic access control) ---
+	/**
+	 * Policy hook definitions evaluated before backend operations. Each entry
+	 * references a registered hook by name — config is data, not code.
+	 */
+	policyHooks: z
+		.array(
+			z.object({
+				/** Unique name for this hook definition. */
+				name: z.string().min(1),
+				/** Registered hook name (validated against the registry). */
+				hook: z.enum(["quota", "contentFilter", "auditLog"], {
+					error: `unknown policy hook; registered hooks: ${listPolicyHooks().join(", ")}`,
+				}),
+				/** Optional restriction to a subset of read|readRaw|write|edit|delete. */
+				operations: z.array(z.string()).optional(),
+				/** Hook-specific options (e.g. { maxBytes } for quota). */
+				options: z.record(z.unknown()).optional(),
+			}),
+		)
+		.default([]),
 });

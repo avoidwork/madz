@@ -235,6 +235,16 @@ sandbox:
     - "/dev"
   pdf:
     maxFileSize: 52428800
+  # Backend policy hooks: programmatic allow/deny validation on backend operations.
+  # Each entry references a registered hook by name (quota, contentFilter, auditLog).
+  # Example:
+  # policyHooks:
+  #   - name: write-quota
+  #     hook: quota
+  #     operations: ["write", "edit"]
+  #     options:
+  #       maxBytes: 1048576
+  policyHooks: []
   permissions:
     - filesystem:read
     - filesystem:write
