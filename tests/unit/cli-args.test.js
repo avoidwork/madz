@@ -29,4 +29,9 @@ describe("parseArgs", () => {
 		assert.strictEqual(args.session, "abc");
 		assert.strictEqual(args.indexCode, true);
 	});
+
+	it("parses the serve mode", () => {
+		const args = parseArgs(["--mode", "serve"]);
+		assert.strictEqual(args.mode, "serve");
+	});
 });

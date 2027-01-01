@@ -1,0 +1,487 @@
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import { logger } from "../shared/logger.js";
+import { createAuthMiddleware } from "./auth.js";
+import { createThreadRegistry, createStore } from "./threads.js";
+import {
+	RunCreateSchema,
+	ThreadPatchSchema,
+	ThreadStateUpdateSchema,
+	StoreItemSchema,
+	StoreSearchSchema,
+	buildMetadataEvent,
+	buildValuesEvent,
+	buildMessageEvent,
+	buildEndEvent,
+	buildErrorEvent,
+	formatSSE,
+} from "./protocol.js";
+
+// ---------------------------------------------------------------------------
+// Agent Protocol HTTP Server
+// ---------------------------------------------------------------------------
+// Self-hosted, LangGraph Platform-compatible server exposing the madz
+// orchestrator over /runs, /threads, /store, and /assistants. Built on
+// node:http with zero new runtime dependencies, mirroring the
+// src/web/aguiServer.js pattern: manual routing, SSE framing, CORS allowlist,
+// and connection caps.
+
+const DEFAULT_MAX_BODY_SIZE = 1024 * 1024; // 1 MB
+const DEFAULT_MAX_CONCURRENT_RUNS = 10;
+
+/**
+ * Parse a JSON request body with a hard size cap enforced during the read.
+ * @param {import("node:http").IncomingMessage} req - The request.
+ * @param {number} maxBodySize - Maximum accepted body size in bytes.
+ * @returns {Promise<{ok: true, body: any}|{ok: false, status: number, error: string}>}
+ */
+function parseBody(req, maxBodySize) {
+	return new Promise((resolve) => {
+		const chunks = [];
+		let size = 0;
+		req.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > maxBodySize) {
+				resolve({ ok: false, status: 413, error: "Request body too large" });
+				req.destroy();
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on("end", () => {
+			try {
+				resolve({ ok: true, body: JSON.parse(Buffer.concat(chunks).toString() || "{}") });
+			} catch (err) {
+				resolve({ ok: false, status: 400, error: `Invalid JSON body: ${err.message}` });
+			}
+		});
+		req.on("error", () => {
+			resolve({ ok: false, status: 400, error: "Invalid request body" });
+		});
+	});
+}
+
+/**
+ * Write a JSON response.
+ * @param {import("node:http").ServerResponse} res - The response.
+ * @param {number} status - The HTTP status.
+ * @param {object} payload - The JSON body.
+ */
+function writeJson(res, status, payload) {
+	const body = JSON.stringify(payload);
+	res.writeHead(status, {
+		"Content-Type": "application/json",
+		"Content-Length": Buffer.byteLength(body),
+	});
+	res.end(body);
+}
+
+/**
+ * Format a Zod validation error into a field-level message.
+ * @param {import("zod").ZodError} err - The validation error.
+ * @returns {string} The message.
+ */
+function zodMessage(err) {
+	const issue = err.issues?.[0];
+	if (!issue) return "Invalid request body";
+	const path = issue.path.length ? issue.path.join(".") : "body";
+	return `${path}: ${issue.message}`;
+}
+
+/**
+ * Create the Agent Protocol HTTP server.
+ *
+ * @param {Object} options
+ * @param {Object} [options.config] - The `agentProtocol` config section.
+ * @param {Function} options.dispatchProvider - The agent dispatch function
+ *   (`(message, provider, streamingCallback, signal) => Promise<{content, interrupted}>`).
+ * @param {Object} [options.threadStore] - Optional `{ registry, store, checkpointer }`
+ *   overrides (used by tests). Defaults to fresh in-memory instances.
+ * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
+ */
+export function createAgentProtocolServer({ config = {}, dispatchProvider, threadStore = {} }) {
+	const allowedOrigins = config.allowedOrigins || ["http://localhost:3000"];
+	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
+	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
+
+	const auth = createAuthMiddleware(config.auth || {});
+	if (!auth.configured) {
+		logger.warn(
+			"[agentProtocol] No authentication configured (MADZ_AGENT_PROTOCOL_API_KEY / " +
+				"MADZ_AGENT_PROTOCOL_JWT_SECRET). Server relies on the loopback bind for isolation.",
+		);
+	}
+
+	const registry = threadStore.registry || createThreadRegistry();
+	const store = threadStore.store || createStore();
+	const checkpointer = threadStore.checkpointer ?? null;
+
+	let activeRuns = 0;
+	/** @type {Set<string>} Thread ids with a run in flight. */
+	const runningThreads = new Set();
+
+	/** Apply CORS headers for allowlisted origins. */
+	function setCorsHeaders(res, req) {
+		const origin = req.headers.origin;
+		if (origin && allowedOrigins.includes(origin)) {
+			res.setHeader("Access-Control-Allow-Origin", origin);
+			res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+			res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+			res.setHeader("Access-Control-Max-Age", "86400");
+		}
+	}
+
+	/**
+	 * Resolve the thread for a run request, creating one when absent.
+	 * @param {string|undefined} threadId - Requested thread id.
+	 * @returns {object} The thread.
+	 */
+	function resolveThread(threadId) {
+		if (threadId) {
+			const thread = registry.get(threadId);
+			if (thread) return thread;
+		}
+		return registry.create();
+	}
+
+	/**
+	 * Extract the last user message content from a run input.
+	 * @param {object} input - The validated run input.
+	 * @returns {string} The message content.
+	 */
+	function lastUserMessage(input) {
+		const messages = input.messages || [];
+		for (let i = messages.length - 1; i >= 0; i--) {
+			if (messages[i].role === "user") return messages[i].content;
+		}
+		return messages[messages.length - 1]?.content || "";
+	}
+
+	/**
+	 * Read the latest checkpoint values for a thread via the checkpointer.
+	 * @param {object} thread - The thread.
+	 * @returns {Promise<object>} The state values.
+	 */
+	async function readState(thread) {
+		if (!checkpointer) {
+			const err = new Error("No checkpointer configured");
+			err.statusCode = 503;
+			throw err;
+		}
+		const config = { configurable: { thread_id: thread.thread_id } };
+		const tuple = await checkpointer.getTuple(config);
+		return tuple?.checkpoint?.channel_values ?? {};
+	}
+
+	/** Handle `POST /runs/wait`. */
+	async function handleRunWait(req, res, body) {
+		const parsed = RunCreateSchema.safeParse(body);
+		if (!parsed.success) {
+			writeJson(res, 400, { detail: zodMessage(parsed.error) });
+			return;
+		}
+		if (activeRuns >= maxConcurrentRuns) {
+			writeJson(res, 429, { detail: "Too many concurrent runs" });
+			return;
+		}
+
+		const thread = resolveThread(parsed.data.thread_id);
+		if (runningThreads.has(thread.thread_id)) {
+			writeJson(res, 409, { detail: "A run is already active on this thread" });
+			return;
+		}
+
+		const runId = randomUUID();
+		runningThreads.add(thread.thread_id);
+		activeRuns++;
+		try {
+			const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, null);
+			writeJson(res, 200, {
+				run_id: runId,
+				thread_id: thread.thread_id,
+				status: "success",
+				values: { messages: [{ role: "assistant", content: result?.content || "" }] },
+			});
+		} catch (err) {
+			logger.error(`[agentProtocol] Run error: ${err.message}`);
+			writeJson(res, 500, { detail: "Run failed" });
+		} finally {
+			activeRuns--;
+			runningThreads.delete(thread.thread_id);
+		}
+	}
+
+	/** Handle `POST /runs/stream` with an SSE response. */
+	async function handleRunStream(req, res, body) {
+		const parsed = RunCreateSchema.safeParse(body);
+		if (!parsed.success) {
+			writeJson(res, 400, { detail: zodMessage(parsed.error) });
+			return;
+		}
+		if (activeRuns >= maxConcurrentRuns) {
+			writeJson(res, 429, { detail: "Too many concurrent runs" });
+			return;
+		}
+
+		const thread = resolveThread(parsed.data.thread_id);
+		if (runningThreads.has(thread.thread_id)) {
+			writeJson(res, 409, { detail: "A run is already active on this thread" });
+			return;
+		}
+
+		const runId = randomUUID();
+		res.writeHead(200, {
+			"Content-Type": "text/event-stream",
+			"Cache-Control": "no-cache",
+			Connection: "keep-alive",
+		});
+
+		runningThreads.add(thread.thread_id);
+		activeRuns++;
+		let streamClosed = false;
+		// Client disconnects must not leak the counters.
+		res.on("close", () => {
+			streamClosed = true;
+		});
+
+		try {
+			res.write(formatSSE(buildMetadataEvent(runId, thread.thread_id)));
+			const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, (chunk) => {
+				if (!streamClosed && chunk.type === "message" && chunk.text) {
+					res.write(formatSSE(buildMessageEvent(chunk.text)));
+				}
+			});
+			if (!streamClosed) {
+				const values = { messages: [{ role: "assistant", content: result?.content || "" }] };
+				res.write(formatSSE(buildValuesEvent(values)));
+				res.write(formatSSE(buildEndEvent(values)));
+			}
+		} catch (err) {
+			logger.error(`[agentProtocol] Stream error: ${err.message}`);
+			if (!streamClosed) {
+				res.write(formatSSE(buildErrorEvent(err.message)));
+			}
+		} finally {
+			activeRuns--;
+			runningThreads.delete(thread.thread_id);
+			res.end();
+		}
+	}
+
+	/** Handle `/threads` and `/threads/{id}` routes. */
+	async function handleThreads(req, res, pathname, body) {
+		// POST /threads — create
+		if (req.method === "POST" && pathname === "/threads") {
+			writeJson(res, 200, registry.create());
+			return;
+		}
+
+		const match = pathname.match(/^\/threads\/([^/]+)(\/state)?$/);
+		if (!match) {
+			writeJson(res, 404, { detail: "Not found" });
+			return;
+		}
+		const threadId = decodeURIComponent(match[1]);
+		const isState = Boolean(match[2]);
+		const thread = registry.get(threadId);
+		if (!thread) {
+			writeJson(res, 404, { detail: "Thread not found" });
+			return;
+		}
+
+		if (isState) {
+			if (req.method === "GET") {
+				try {
+					const values = await readState(thread);
+					writeJson(res, 200, {
+						values,
+						checkpoint_id: null,
+						created_at: thread.updated_at,
+						metadata: {},
+					});
+				} catch (err) {
+					writeJson(res, err.statusCode || 500, {
+						detail: err.statusCode ? err.message : "State read failed",
+					});
+				}
+				return;
+			}
+			if (req.method === "POST") {
+				const parsed = ThreadStateUpdateSchema.safeParse(body);
+				if (!parsed.success) {
+					writeJson(res, 400, { detail: zodMessage(parsed.error) });
+					return;
+				}
+				if (!checkpointer) {
+					writeJson(res, 503, { detail: "No checkpointer configured" });
+					return;
+				}
+				// Apply the update as a checkpoint write on the thread.
+				await checkpointer.putWrites(
+					{ configurable: { thread_id: thread.thread_id } },
+					"",
+					"__agent_protocol__",
+					{ values: parsed.data.values },
+				);
+				writeJson(res, 200, { status: "success" });
+				return;
+			}
+		}
+
+		if (req.method === "GET") {
+			writeJson(res, 200, thread);
+			return;
+		}
+		if (req.method === "PATCH") {
+			const parsed = ThreadPatchSchema.safeParse(body);
+			if (!parsed.success) {
+				writeJson(res, 400, { detail: zodMessage(parsed.error) });
+				return;
+			}
+			writeJson(res, 200, registry.patch(threadId, parsed.data));
+			return;
+		}
+		if (req.method === "DELETE") {
+			registry.remove(threadId);
+			writeJson(res, 200, { status: "deleted" });
+			return;
+		}
+		writeJson(res, 405, { detail: "Method not allowed" });
+	}
+
+	/** Handle `/store/items` and `/store/items/search`. */
+	async function handleStore(req, res, pathname, body) {
+		if (req.method === "POST" && pathname === "/store/items") {
+			const parsed = StoreItemSchema.safeParse(body);
+			if (!parsed.success) {
+				writeJson(res, 400, { detail: zodMessage(parsed.error) });
+				return;
+			}
+			writeJson(res, 200, store.put(parsed.data.namespace, parsed.data.key, parsed.data.value));
+			return;
+		}
+		if (req.method === "POST" && pathname === "/store/items/search") {
+			const parsed = StoreSearchSchema.safeParse(body);
+			if (!parsed.success) {
+				writeJson(res, 400, { detail: zodMessage(parsed.error) });
+				return;
+			}
+			writeJson(
+				res,
+				200,
+				store.search(parsed.data.namespace, {
+					limit: parsed.data.limit,
+					offset: parsed.data.offset,
+				}),
+			);
+			return;
+		}
+		writeJson(res, 404, { detail: "Not found" });
+	}
+
+	const server = createServer(async (req, res) => {
+		const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+		const pathname = url.pathname;
+
+		setCorsHeaders(res, req);
+
+		// CORS preflight
+		if (req.method === "OPTIONS") {
+			res.writeHead(204);
+			res.end();
+			return;
+		}
+
+		// Liveness — unauthenticated
+		if (req.method === "GET" && pathname === "/ok") {
+			writeJson(res, 200, { status: "ok", activeRuns });
+			return;
+		}
+
+		// Authentication on everything else
+		const authResult = await auth.authenticate(req.headers.authorization);
+		if (!authResult.ok) {
+			writeJson(res, 401, { detail: "Unauthorized" });
+			return;
+		}
+
+		// JSON content-type enforcement for all state-changing methods
+		if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) {
+			const contentType = req.headers["content-type"] || "";
+			if (!contentType.includes("application/json")) {
+				writeJson(res, 415, { detail: "Content-Type must be application/json" });
+				return;
+			}
+		}
+
+		try {
+			if (pathname === "/runs/wait" && req.method === "POST") {
+				const parsed = await parseBody(req, maxBodySize);
+				if (!parsed.ok) {
+					writeJson(res, parsed.status, { detail: parsed.error });
+					return;
+				}
+				await handleRunWait(req, res, parsed.body);
+				return;
+			}
+			if (pathname === "/runs/stream" && req.method === "POST") {
+				const parsed = await parseBody(req, maxBodySize);
+				if (!parsed.ok) {
+					writeJson(res, parsed.status, { detail: parsed.error });
+					return;
+				}
+				await handleRunStream(req, res, parsed.body);
+				return;
+			}
+			if (pathname === "/assistants" && req.method === "GET") {
+				writeJson(res, 200, [
+					{
+						assistant_id: "agent",
+						assistant_name: "madz",
+						metadata: {},
+						graph_id: "agent",
+						config: {},
+					},
+				]);
+				return;
+			}
+			if (pathname === "/threads" || pathname.startsWith("/threads/")) {
+				let body = {};
+				if (["POST", "PATCH"].includes(req.method)) {
+					const parsed = await parseBody(req, maxBodySize);
+					if (!parsed.ok) {
+						writeJson(res, parsed.status, { detail: parsed.error });
+						return;
+					}
+					body = parsed.body;
+				}
+				await handleThreads(req, res, pathname, body);
+				return;
+			}
+			if (pathname === "/store/items" || pathname === "/store/items/search") {
+				const parsed = await parseBody(req, maxBodySize);
+				if (!parsed.ok) {
+					writeJson(res, parsed.status, { detail: parsed.error });
+					return;
+				}
+				await handleStore(req, res, pathname, parsed.body);
+				return;
+			}
+			writeJson(res, 404, { detail: "Not found" });
+		} catch (err) {
+			logger.error(`[agentProtocol] Unhandled error: ${err.message}`);
+			writeJson(res, 500, { detail: "Internal server error" });
+		}
+	});
+
+	/**
+	 * Close the server.
+	 * @returns {Promise<void>}
+	 */
+	const close = () =>
+		new Promise((resolve) => {
+			server.close(() => resolve());
+		});
+
+	return { server, close };
+}

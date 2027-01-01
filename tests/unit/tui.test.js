@@ -304,6 +304,7 @@ describe("TUI - panel navigation", () => {
 			"sessions",
 			"projects",
 			"subagents",
+			"todos",
 			"system",
 		]);
 	});
@@ -315,7 +316,8 @@ describe("TUI - panel navigation", () => {
 		assert.strictEqual(nextPanel("settings"), "sessions");
 		assert.strictEqual(nextPanel("sessions"), "projects");
 		assert.strictEqual(nextPanel("projects"), "subagents");
-		assert.strictEqual(nextPanel("subagents"), "system");
+		assert.strictEqual(nextPanel("subagents"), "todos");
+		assert.strictEqual(nextPanel("todos"), "system");
 		assert.strictEqual(nextPanel("system"), "conversation");
 	});
 
@@ -327,7 +329,8 @@ describe("TUI - panel navigation", () => {
 		assert.strictEqual(prevPanel("sessions"), "settings");
 		assert.strictEqual(prevPanel("projects"), "sessions");
 		assert.strictEqual(prevPanel("subagents"), "projects");
-		assert.strictEqual(prevPanel("system"), "subagents");
+		assert.strictEqual(prevPanel("todos"), "subagents");
+		assert.strictEqual(prevPanel("system"), "todos");
 	});
 
 	it("constants are frozen objects", () => {

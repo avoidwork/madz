@@ -46,8 +46,14 @@ import { createContextBackend } from "./contextBackend.js";
 import { createPersistentStore, createNamespaceFactory } from "./storeBackend.js";
 import { createPolicyHookRunner, withPolicyHooks } from "./policyHooks.js";
 import { getAllAgents } from "./agentDefinitions.js";
+import { loadCompiledGraphs, createCompiledSubagentDefinitions } from "./compiledGraphs.js";
+import { buildHitlMiddleware } from "./hitlMiddleware.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
+import {
+	buildInterpreterSubagentOptions,
+	createInterpreterAllowlistMiddleware,
+} from "./interpreterSubagents.js";
 import { resolveSandboxBackend } from "../sandbox/providers/index.js";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
@@ -261,6 +267,21 @@ export async function createSubagentDefinitions(
 			],
 		};
 
+		// Per-subagent interrupt policy (#2873). Resolution order: the
+		// `subAgentsInterruptOn` config override wins over the definition's
+		// own `interruptOn` field; when neither exists the key is omitted so
+		// the deepagents SDK's `agentParams.interruptOn ?? defaultInterruptOn`
+		// resolution inherits the orchestrator's configuration. An explicit
+		// empty object disables interrupts for this subagent. Tool names are
+		// validated against the subagent's filtered tool set at build time so
+		// dead config fails fast instead of silently never interrupting.
+		const interruptOverride = config.subAgentsInterruptOn?.[agentDef.name];
+		const resolvedInterruptOn = interruptOverride ?? agentDef.interruptOn;
+		if (resolvedInterruptOn !== undefined) {
+			validateInterruptToolNames(agentDef.name, resolvedInterruptOn, filteredToolNames);
+			definition.interruptOn = resolvedInterruptOn;
+		}
+
 		// Attach skills array only if this agent has coding-specific skills
 		if (agentSkills.length > 0) {
 			definition.skills = agentSkills;
@@ -287,6 +308,33 @@ export async function createSubagentDefinitions(
 
 		return definition;
 	});
+}
+
+/**
+ * Validate a subagent's resolved interrupt policy against its tool set.
+ *
+ * Every tool name in the policy must be among the subagent's filtered tools.
+ * An unknown name throws a descriptive error identifying the subagent and the
+ * offending tool, so dead interrupt config fails fast at definition-build time
+ * rather than silently never interrupting. Validation is skipped when the
+ * subagent carries no tools (there is nothing to gate, and definitions built
+ * with an empty tool set — as in the fallback tests — are unaffected).
+ *
+ * @param {string} agentName - The subagent name (for error messages)
+ * @param {Object} interruptOn - The resolved interrupt policy (tool name → config)
+ * @param {string[]} toolNames - The subagent's filtered tool names
+ * @throws {Error} When a policy tool name is not in the subagent's tool set
+ */
+export function validateInterruptToolNames(agentName, interruptOn, toolNames) {
+	if (toolNames.length === 0) return;
+	const available = new Set(toolNames);
+	for (const toolName of Object.keys(interruptOn)) {
+		if (!available.has(toolName)) {
+			throw new Error(
+				`Invalid interruptOn config for subagent "${agentName}": tool "${toolName}" is not available to this subagent`,
+			);
+		}
+	}
 }
 
 /**
@@ -833,7 +881,42 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// `createAsyncSubAgentMiddleware`, so async definitions are passed through
 	// unchanged. Empty when `subAgentsAsync` is unconfigured (off by default).
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(config);
-	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
+
+	// Compiled-graph subagent definitions (#2869): pre-compiled LangGraph
+	// graphs from the `compiledGraphs` config, wrapped as deepagents
+	// `CompiledSubAgent` entries. Fail-soft — invalid entries are logged and
+	// skipped inside `loadCompiledGraphs`. Empty when `compiledGraphs` is
+	// unconfigured (off by default).
+	const loadedGraphs = await loadCompiledGraphs(config);
+	const compiledSubagentDefinitions = createCompiledSubagentDefinitions(loadedGraphs, allTools);
+	// Warn on name collisions with declarative agents — deepagents resolves
+	// duplicates last-wins, so a collision silently shadows the declarative
+	// definition and deserves a log line.
+	const declarativeNames = new Set(subagentDefinitions.map((def) => def.name));
+	for (const def of compiledSubagentDefinitions) {
+		if (declarativeNames.has(def.name)) {
+			logger.warn(
+				{ compiledGraph: def.name },
+				`[compiledGraphs] Compiled graph "${def.name}" collides with a declarative subagent name — the compiled definition takes precedence`,
+			);
+		}
+	}
+
+	const allSubagentDefinitions = [
+		...subagentDefinitions,
+		...asyncSubagentDefinitions,
+		...compiledSubagentDefinitions,
+	];
+
+	// Subagent names dispatchable from the interpreter's task() global (#2870).
+	// Validated against the agent.interpreterSubagents allowlist at build time.
+	// The library-injected `general-purpose` subagent (#2883) joins the list
+	// only when its opt-in flag is on, so allowlist validation tracks actual
+	// availability.
+	const subagentNames = [
+		...allSubagentDefinitions.map((def) => def.name),
+		...(config.agent.generalPurposeAgent ? ["general-purpose"] : []),
+	];
 
 	// All discovered skills are available to the orchestrator
 
@@ -944,11 +1027,21 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// behavior; deepAgentStateSchema merges this over its default delta fields.
 	const stateSchema = new StateSchema({ messages: MessagesValue });
 
+	// Per-tool human-in-the-loop approval (issue #2872). Null when
+	// `agent.interruptOn` is unconfigured or every entry was invalid (off by
+	// default — no middleware registered, behavior unchanged). Registered
+	// before the summarization/token-budget middlewares so tool-call gating
+	// happens before tool execution while those stay innermost.
+	const hitlMiddleware = buildHitlMiddleware(
+		config,
+		orchestratorTools.map((t) => t.name),
+	);
+
 	const agent = createDeepAgent({
 		model,
 		tools: orchestratorTools,
 		systemPrompt,
-		generalPurposeAgent: false,
+		generalPurposeAgent: config.agent.generalPurposeAgent,
 		store: persistentStore ?? new InMemoryStore(),
 		backend,
 		stateSchema,
@@ -959,7 +1052,19 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		...(checkpointer && { checkpointer }),
 		middleware: [
 			filesystemMiddleware,
-			createCodeInterpreterMiddleware(),
+			// Interpreter-dispatched subagents (issue #2870): the QuickJS REPL
+			// exposes a `task()` global that dispatches configured subagents
+			// programmatically. Orchestration patterns available to the model:
+			//   1. Fan-out/synthesize — Promise.all over task() calls, merge in JS
+			//   2. Classify-and-act — one classification dispatch, branch in JS
+			//   3. Adversarial verification — worker dispatch, then a critic
+			//   4. Tournament — pairwise elimination rounds via concurrent task()
+			//   5. Loop-until-done — JS while loop until a typed result passes
+			// Concurrency is bounded by agent.interpreterSubagentConcurrency;
+			// dispatchable types are gated by the agent.interpreterSubagents
+			// allowlist (empty = all configured subagents).
+			createInterpreterAllowlistMiddleware(config),
+			createCodeInterpreterMiddleware(buildInterpreterSubagentOptions(config, subagentNames)),
 			...(skillPaths.length > 0
 				? [
 						createSkillsMiddleware({
@@ -980,6 +1085,9 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 				fragments: config.dynamicPrompt?.enabled ? config.dynamicPrompt.fragments : [],
 				maxSectionChars: config.dynamicPrompt?.maxSectionChars,
 			}),
+			// Tool-approval gating (issue #2872). Empty when `agent.interruptOn`
+			// is unconfigured (the default).
+			...(hitlMiddleware ? [hitlMiddleware] : []),
 			summarizationMiddleware,
 			...(modelFallbackMiddleware ? [modelFallbackMiddleware] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
