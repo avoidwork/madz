@@ -107,9 +107,9 @@ export function StateProjectionPanel({ stateValues = {}, activeView, onViewChang
 		),
 	);
 
-	const detailLines = renderedLines.slice(0, detailHeight - 4).map((line, i) =>
-		React.createElement(Text, { key: i }, line),
-	);
+	const detailLines = renderedLines
+		.slice(0, detailHeight - 4)
+		.map((line, i) => React.createElement(Text, { key: i }, line));
 
 	const selectedLabel = projections.find((p) => p.key === selectedKey)?.label || selectedKey;
 
@@ -150,7 +150,11 @@ export function StateProjectionPanel({ stateValues = {}, activeView, onViewChang
 						height: wide ? "100%" : "70%",
 						paddingX: 1,
 					},
-					React.createElement(Text, { bold: true, color: "green" }, sanitizeForTerminal(selectedLabel)),
+					React.createElement(
+						Text,
+						{ bold: true, color: "green" },
+						sanitizeForTerminal(selectedLabel),
+					),
 					React.createElement(
 						Box,
 						{ flexDirection: "column", marginTop: 1, flexWrap: "wrap" },
