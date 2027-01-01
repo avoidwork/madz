@@ -7,13 +7,13 @@ import { createSshWebServer } from "./sshServer.js";
  * woodland-based web server, without the agent engine.
  *
  * The full server (SSH terminal relay, sandbox IDE, AG-UI routes, Agent
- * Protocol routes) runs inside the agent process — start it with
- * `madz --mode serve` or `madz --mode agui`. This launcher exists for
- * terminal-only deployments: it serves the static frontend, the `/ws`
- * terminal relay, and the sandbox IDE, but does NOT bootstrap the agent
- * engine (no LLM provider, orchestrator, skills, memory, scheduler, or
- * checkpointer), so the AG-UI and Agent Protocol route families are not
- * available here even when their toggles are enabled.
+ * Protocol routes) runs inside the agent process — it starts whenever
+ * `webRelay.enabled` is true. This launcher exists for terminal-only
+ * deployments: it serves the static frontend, the `/ws` terminal relay, and the
+ * sandbox IDE, but does NOT bootstrap the agent engine (no LLM provider,
+ * orchestrator, skills, memory, scheduler, or checkpointer), so the AG-UI and
+ * Agent Protocol route families are not available here even when their toggles
+ * are enabled.
  *
  * Run with: node src/web/relay.js
  */

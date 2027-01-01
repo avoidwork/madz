@@ -848,11 +848,11 @@ agent.resilience.modelRetry (separate, per-call retry):
 
 ## Integration Servers
 
-**Entry:** `index.js` → `--mode agui` / `--mode serve` / `--mode acp` CLI modes
+**Entry:** `index.js` → ``webRelay.enabled` in either CLI mode
 
 ```
 index.js (integration server modes)
-├── Consolidated web server (--mode agui or --mode serve; config.webRelay.enabled):
+├── Consolidated web server (config.webRelay.enabled, in either CLI mode):
 │   └── createSshWebServer({ config, aguiHandler, agentProtocolHandler })
 │       → ONE server on config.webRelay.port (default 3000)
 │       ├── SSH terminal relay (/ws) + sandbox IDE — always mounted

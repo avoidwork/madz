@@ -452,7 +452,7 @@ slack:
 
 ### Consolidated Web Server
 
-The `webRelay` section controls the consolidated woodland-based web server (`src/web/sshServer.js`): the browser-based SSH terminal relay, the sandbox IDE UI, and — when their route-family toggles are enabled — the AG-UI routes and the Agent Protocol routes, all on one port with one lifecycle. Inside the agent process the server starts with `madz --mode serve` or `madz --mode agui`; the standalone launcher (`src/web/relay.js`) serves the terminal and sandbox routes only, without the agent engine. For the complete list of routes each toggle exposes, see the [Web Server Routes](./WEB_STREAMING.md#web-server-routes) reference.
+The `webRelay` section controls the consolidated woodland-based web server (`src/web/sshServer.js`): the browser-based SSH terminal relay, the sandbox IDE UI, and — when their route-family toggles are enabled — the AG-UI routes and the Agent Protocol routes, all on one port with one lifecycle. Inside the agent process the server starts whenever `webRelay.enabled` is true, in either CLI mode; the standalone launcher (`src/web/relay.js`) serves the terminal and sandbox routes only, without the agent engine. For the complete list of routes each toggle exposes, see the [Web Server Routes](./WEB_STREAMING.md#web-server-routes) reference.
 
 ```yaml
 webRelay:

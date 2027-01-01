@@ -20,7 +20,7 @@ the madz CI; the testable contract lives in the madz core package at
    ```
 
 2. Run a madz server that exposes the agent stream. The consolidated web
-   server (`madz --mode serve` or `madz --mode agui` with `webRelay.agui`
+   server (`webRelay.enabled: true` with `webRelay.agui`
    enabled) serves the stream endpoints on one port. The stream events are
    the same LangGraph events the core `src/stream/consume.js` processes.
 

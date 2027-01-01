@@ -2,7 +2,7 @@
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ file                                 | line % | branch % | funcs % | uncovered lines
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ index.js                             |  32.06 |    68.75 |   19.23 | 86-87 96 107-114 201-203 206-208 220-224 233-243 245-432 445-524 532-540 555-556 560-561 576-595 606-638 647-672 679-689 696-727 734-753 755-808 820-945 947-993 996-1005
+ℹ index.js                             |  32.60 |    68.75 |   19.23 | 86-87 96 107-114 201-203 206-208 220-224 233-243 245-432 445-524 532-540 555-556 560-561 576-595 606-638 647-672 679-689 696-727 734-753 755-808 820-926 928-976 979-988
 ℹ src                                  |        |          |         | 
 ℹ  acp                                 |        |          |         | 
 ℹ   index.js                           |  71.67 |    86.79 |   76.19 | 153-159 163-165 195 197 266 282-285 309-408
@@ -213,7 +213,7 @@
 ℹ   confluence                         |        |          |         | 
 ℹ    index.js                          |  98.12 |    87.63 |   85.71 | 70-75 172
 ℹ   cron                               |        |          |         | 
-ℹ    index.js                          |  93.59 |    84.53 |   82.50 | 47-48 87-92 199-200 255-256 278-280 294-295 367-368 517-519 548-549 559-562 569-570 585-589 600-602 614-616 627-628
+ℹ    index.js                          |  93.59 |    85.08 |   82.50 | 47-48 87-92 199-200 255-256 278-280 294-295 367-368 517-519 548-549 559-562 569-570 585-589 600-602 614-616 627-628
 ℹ   data                               |        |          |         | 
 ℹ    index.js                          |  98.87 |    96.36 |  100.00 | 151 233-234
 ℹ   date                               |        |          |         | 
@@ -399,14 +399,14 @@
 ℹ  backend                             |        |          |         | 
 ℹ   myBackend.js                       |  63.81 |    71.43 |   36.36 | 50-63 75-76 87-92 114-127 138-154 164-173 181-186 195-201
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ all files                            |  91.87 |    85.20 |   86.89 | 
+ℹ all files                            |  91.89 |    85.21 |   86.89 | 
 ℹ -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ end of coverage report
 
 ✖ failing tests:
 
 test at tests/integration/tools/poppy/discovery.test.js:43:2
-✖ fetches and validates a poppy.json from a local HTTPS server (14.993166ms)
+✖ fetches and validates a poppy.json from a local HTTPS server (14.225583ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -423,7 +423,7 @@ test at tests/integration/tools/poppy/discovery.test.js:43:2
   }
 
 test at tests/integration/tools/poppy/discovery.test.js:51:2
-✖ returns a cached result on a second call (2.527208ms)
+✖ returns a cached result on a second call (3.018584ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -441,7 +441,7 @@ test at tests/integration/tools/poppy/discovery.test.js:51:2
   }
 
 test at tests/unit/tools/codeSearch.test.js:215:2
-✖ handles store open failure gracefully (1.497792ms)
+✖ handles store open failure gracefully (1.597541ms)
   AssertionError [ERR_ASSERTION]: Got: No matching code found. Try running the indexCode tool first to index your source code.
       at TestContext.<anonymous> (file:///app/projects/madz/tests/unit/tools/codeSearch.test.js:225:10)
       at async Test.run (node:internal/test_runner/test:1453:7)
@@ -455,7 +455,7 @@ test at tests/unit/tools/codeSearch.test.js:215:2
   }
 
 test at tests/unit/tools/pdf.test.js:93:3
-✖ generates a valid PDF from HTML (103.506458ms)
+✖ generates a valid PDF from HTML (98.803792ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -473,7 +473,7 @@ test at tests/unit/tools/pdf.test.js:93:3
   }
 
 test at tests/unit/tools/pdf.test.js:110:3
-✖ generates PDF with custom page options (13.202625ms)
+✖ generates PDF with custom page options (11.830417ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -491,7 +491,7 @@ test at tests/unit/tools/pdf.test.js:110:3
   }
 
 test at tests/unit/tools/pdf.test.js:145:3
-✖ generates a valid PDF from markdown (30.747708ms)
+✖ generates a valid PDF from markdown (27.916ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true
@@ -509,7 +509,7 @@ test at tests/unit/tools/pdf.test.js:145:3
   }
 
 test at tests/unit/tools/pdf.test.js:161:3
-✖ generates PDF with custom CSS (14.242125ms)
+✖ generates PDF with custom CSS (14.65525ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   
   false !== true

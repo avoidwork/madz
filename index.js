@@ -47,7 +47,7 @@ function parseArgs(argv) {
 		.option("mode", {
 			alias: "m",
 			type: "string",
-			description: "CLI mode: 'chat', 'interactive', 'acp', 'agui', or 'serve'",
+			description: "CLI mode: 'headless' (one message, print, exit) or 'interactive' (the TUI)",
 		})
 		.option("session", {
 			type: "string",
@@ -821,13 +821,6 @@ async function runWebServer() {
 	const { createSshWebServer } = await import("./src/web/sshServer.js");
 	const webConfig = config.webRelay || {};
 
-	if (!webConfig.enabled) {
-		logger.error(
-			"Web server is not enabled. Set webRelay.enabled: true in config.yaml (or WEB_RELAY_ENABLED=true).",
-		);
-		process.exit(1);
-	}
-
 	// sshServer.js builds the woodland app and owns the web surface: the sandbox
 	// API routes and the /ws terminal relay. It returns the app so route families
 	// that need agent-engine dependencies can be registered on it here, at the
@@ -930,18 +923,6 @@ async function runWebServer() {
 			`[web] Consolidated web server listening on http://${webConfig.host}:${webConfig.port} (${families.join(", ")})`,
 		);
 	});
-
-	// Keep the process alive until shutdown
-	process.on("SIGINT", async () => {
-		await runShutdown();
-		await flushLogger();
-		process.exit(0);
-	});
-	process.on("SIGTERM", async () => {
-		await runShutdown();
-		await flushLogger();
-		process.exit(0);
-	});
 }
 
 async function main() {
@@ -966,16 +947,20 @@ async function main() {
 
 	await bootstrap();
 
-	const mode =
-		args.mode === "interactive" || args.mode === "agui" || args.mode === "serve"
-			? args.mode
-			: "chat";
+	// The web server is not a mode. It starts inside the agent process whenever
+	// `webRelay.enabled` is true, in either mode.
+	if (config.webRelay?.enabled) {
+		await runWebServer();
+	}
+
+	// Two modes only: headless (one message, print, exit) and interactive (TUI).
+	const mode = args.mode === "interactive" ? "interactive" : "headless";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
 
-	if (mode === "agui" || mode === "serve") {
-		await runWebServer();
-	} else if (mode === "chat") {
+	if (mode === "interactive") {
+		await runInteractive();
+	} else {
 		let exitCode = 0;
 		try {
 			await handleConversation(message, chatSessionId);
@@ -987,8 +972,6 @@ async function main() {
 		await runShutdown();
 		await flushLogger();
 		process.exit(exitCode);
-	} else {
-		await runInteractive();
 	}
 }
 
