@@ -24,7 +24,7 @@ The system SHALL provide an experimental, gated `subAgentsAsync` configuration s
 
 ### Requirement: Async subagent definitions
 
-The system SHALL build async subagent definitions from the `subAgentsAsync` config. Each definition SHALL carry the agent name, description, `graphId`, and any configured `url`, `headers`, `notifyParent`, or `mode`. Async definitions SHALL be passed to the orchestrator alongside sync definitions, and the orchestrator SHALL separate them by the presence of `graphId`.
+The system SHALL build async subagent definitions from the `subAgentsAsync` config. Each definition SHALL carry the agent name, description, `graphId`, and any configured `url`, `headers`, `notifyParent`, or `mode`. Async definitions SHALL be passed to the orchestrator alongside sync definitions, and the orchestrator SHALL separate them by the presence of `graphId`. Definitions SHALL be built only from entries that pass startup validation — invalid entries are excluded before definition construction.
 
 #### Scenario: Async definitions are produced from config
 
@@ -36,6 +36,11 @@ The system SHALL build async subagent definitions from the `subAgentsAsync` conf
 - **WHEN** `subAgentsAsync` config is empty
 - **THEN** no async subagent definitions SHALL be produced
 - **THEN** the orchestrator SHALL behave as before with only sync definitions
+
+#### Scenario: Definitions built from validated entries only
+
+- **WHEN** `subAgentsAsync` contains entries that pass and fail startup validation
+- **THEN** async subagent definitions SHALL be created only for the entries that passed validation
 
 ### Requirement: Async subagent completion notification
 
