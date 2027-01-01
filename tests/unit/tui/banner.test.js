@@ -24,11 +24,11 @@ describe("Banner", () => {
 		assert.ok(typeof result === "string");
 	});
 
-	it("lists Tab as the fourth Toggles entry for select mode", () => {
+	it("lists Tab as the last Toggles entry for select mode", () => {
 		const toggles = COMMAND_GROUPS.find((g) => g.group === "Toggles:");
 		assert.ok(toggles, "Toggles group exists");
-		assert.strictEqual(toggles.items.length, 4);
-		assert.strictEqual(toggles.items[3], "Tab - toggle select mode");
+		assert.strictEqual(toggles.items.length, 5);
+		assert.strictEqual(toggles.items[4], "Tab - toggle select mode");
 	});
 
 	it("renders the Tab toggle entry and no separate Tab hint line", () => {

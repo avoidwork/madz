@@ -237,6 +237,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 		onStreamingChange,
 		onInterruptInput,
 		onSubagentUpdate,
+		onTodoUpdate,
 		onQuit,
 		onNewSession,
 		onViewChange,
@@ -1149,6 +1150,9 @@ const ConversationArea = forwardRef(function ConversationArea(
 					}
 
 					if (event.type === "on_tool_start") {
+						// Todo tool events also feed the TODO panel store. The event
+						// still renders in the conversation as a normal tool call.
+						if (event.name === "todo") onTodoUpdate?.(event);
 						messageListRef.current?.updateMessage(streamingMsgIdRef.current, {
 							activeToolCall: {
 								name: event.name,
@@ -1159,6 +1163,8 @@ const ConversationArea = forwardRef(function ConversationArea(
 					}
 
 					if (event.type === "on_tool_end") {
+						// Todo tool events also feed the TODO panel store.
+						if (event.name === "todo") onTodoUpdate?.(event);
 						completedToolCalls[event.name] = (completedToolCalls[event.name] || 0) + 1;
 						messageListRef.current?.updateMessage(streamingMsgIdRef.current, {
 							activeToolCall: null,
