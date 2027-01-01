@@ -28,6 +28,7 @@ import { getModelContextLength } from "../provider/modelInfo.js";
 import { getActiveProviderConfig, getActiveProviderName } from "../provider/index.js";
 import { createTokenBudgetMiddleware } from "../provider/tokenBudgetMiddleware.js";
 import { createCopilotRetryMiddleware } from "../provider/copilotRetryMiddleware.js";
+import { createModelFallbackMiddleware } from "../provider/modelFallbackMiddleware.js";
 import { createContextCalibrationMiddleware } from "../provider/contextCalibration.js";
 import { createEvictionAwareFilesystemMiddleware } from "./evictionCeiling.js";
 import { createSkillsMiddleware } from "./skillsMiddleware.js";
@@ -809,6 +810,28 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			? createCopilotRetryMiddleware({ maxRetries: 3 })
 			: null;
 
+	// Model fallback middleware. Positioned after the retry middleware so it
+	// only activates after retries are exhausted. Accepts an ordered list of
+	// `provider:model` strings from `config.fallbackModels`. When the primary
+	// model fails with a provider-side error (500/502/503/504/429/408 or
+	// network error), transparently switches to the next model in the chain.
+	const fallbackModels = config.fallbackModels;
+	const modelFallbackMiddleware =
+		Array.isArray(fallbackModels) && fallbackModels.length > 0
+			? createModelFallbackMiddleware({
+					fallbackModels,
+					config,
+					createModel: createInstrumentedChatModel,
+					modelOptions: { memoryDir },
+					onFallback: (info) => {
+						logger.warn(
+							{ event: "model.fallback", ...info },
+							`[telemetry] Model fallback activated: ${info.from} -> ${info.to}`,
+						);
+					},
+				})
+			: null;
+
 	// Replacement for deepagents' FilesystemMiddleware with an eviction ceiling
 	// fixed to fit image payloads. The library evicts any ToolMessage whose
 	// stringified content exceeds `toolTokenLimitBeforeEvict * 4` characters
@@ -879,6 +902,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			// when `agent.pii` is unconfigured or disabled (the default).
 			...buildPiiMiddlewares(config.agent.pii),
 			summarizationMiddleware,
+			...(modelFallbackMiddleware ? [modelFallbackMiddleware] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
 			// Runaway protection: per-run/per-thread model and tool call caps.
