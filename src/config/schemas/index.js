@@ -19,6 +19,7 @@ export { PersistenceSchema } from "./persistence.js";
 export { SubAgentsTemperatureSchema } from "./subAgentsTemperature.js";
 export { SubAgentsReasoningSchema } from "./subAgentsReasoning.js";
 export { SubAgentsAsyncSchema } from "./subAgentsAsync.js";
+export { SubAgentsInterruptOnSchema } from "./subAgentsInterruptOn.js";
 export { SummarizationSchema } from "./summarization.js";
 export { LoopDetectionSchema } from "./loopDetection.js";
 export { VectorConfigSchema } from "./vector.js";

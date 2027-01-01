@@ -29,6 +29,7 @@ import {
 	MCP_TOOL_CLASSIFICATIONS,
 	ORCHESTRATOR_TOOLS,
 	TOOLS,
+	TOOL_PERMISSIONS,
 } from "../tools/index.js";
 import { createEmailProvider, validateProviderConfig } from "../tools/email/index.js";
 import { createCoreBackend } from "./coreBackend.js";
@@ -134,9 +135,10 @@ export async function createSubagentDefinitions(
 		// Get skills specific to this agent (metadata.agent === agentName)
 		const agentSkills = skillRegistry.getSkillPathsForAgent(agentDef.name);
 
-		// Determine per-agent temperature and reasoning effort from config
+		// Determine per-agent temperature, reasoning effort, and interruptOn from config
 		const agentTemp = config.subAgentsTemperature?.[agentDef.name];
 		const agentReasoning = config.subAgentsReasoning?.[agentDef.name];
+		const agentInterruptOn = config.subAgentsInterruptOn?.[agentDef.name];
 		const overrides = buildSubAgentModelOverrides(agentTemp, agentReasoning);
 
 		// Create a per-agent model instance when a specific temperature or
@@ -195,6 +197,13 @@ export async function createSubagentDefinitions(
 		// Attach skills array only if this agent has coding-specific skills
 		if (agentSkills.length > 0) {
 			definition.skills = agentSkills;
+		}
+
+		// Apply per-subagent interruptOn override when configured. An empty array
+		// means the subagent never interrupts; an absent field means it inherits
+		// the orchestrator's interrupt list.
+		if (agentInterruptOn !== undefined) {
+			definition.interruptOn = agentInterruptOn;
 		}
 
 		// Strip fork mode when the global toggle is off. When
@@ -586,6 +595,27 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	const validatedConfig = validateSubAgentsAsync(config);
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(validatedConfig);
 	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
+
+	// Security validation: refuse an empty interruptOn on a subagent that has
+	// write-capable tools. The orchestrator's interrupt list is a floor — a
+	// subagent may add tools but must not remove interrupts for dangerous ones.
+	const WRITE_PERMISSIONS = new Set(["filesystem:write", "process:spawn"]);
+	for (const def of subagentDefinitions) {
+		if (Array.isArray(def.interruptOn) && def.interruptOn.length === 0) {
+			const writeTools = (def.tools || [])
+				.filter((t) => {
+					const perms = TOOL_PERMISSIONS[t.name] || [];
+					return perms.some((p) => WRITE_PERMISSIONS.has(p));
+				})
+				.map((t) => t.name);
+			if (writeTools.length > 0) {
+				throw new Error(
+					`Subagent "${def.name}" has interruptOn: [] but carries write-capable tools: ${writeTools.join(", ")}. ` +
+						`An empty interruptOn is only allowed on subagents without write-capable tools.`,
+				);
+			}
+		}
+	}
 
 	// All discovered skills are available to the orchestrator
 
