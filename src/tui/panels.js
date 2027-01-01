@@ -9,6 +9,7 @@ export const PANELS = Object.freeze({
 	SESSIONS: "sessions",
 	PROJECTS: "projects",
 	SUBAGENTS: "subagents",
+	PROJECTIONS: "projections",
 	SYSTEM: "system",
 });
 
@@ -25,6 +26,7 @@ export function getPanelOrder() {
 		PANELS.SESSIONS,
 		PANELS.PROJECTS,
 		PANELS.SUBAGENTS,
+		PANELS.PROJECTIONS,
 		PANELS.SYSTEM,
 	];
 }

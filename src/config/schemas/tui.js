@@ -24,4 +24,13 @@ export const TuiSchema = z.object({
 			project: z.boolean().default(true),
 		})
 		.default({}),
+	projections: z
+		.array(
+			z.object({
+				key: z.string().min(1),
+				label: z.string().optional(),
+			}),
+		)
+		.default([]),
+	projectionDenyList: z.array(z.string()).default([]),
 });
