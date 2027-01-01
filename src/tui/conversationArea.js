@@ -20,6 +20,12 @@ import { isAvailable, getGcCalls } from "../memory/gc.js";
 import { logger } from "../shared/logger.js";
 import { formatClarifyPrompt } from "../shared/clarifyPrompt.js";
 import {
+	formatToolApprovalPrompt,
+	parseDecision,
+	applyRejectionMessage,
+} from "../shared/toolApprovalPrompt.js";
+import { validateDecisions } from "../stream/interrupt.js";
+import {
 	calibratedContextSize,
 	getContextInputTokens,
 	getContextOverhead,
@@ -283,6 +289,11 @@ const ConversationArea = forwardRef(function ConversationArea(
 	// When set, the next user input is treated as the answer and routed to
 	// `resumeProvider` instead of dispatching a new message.
 	const pendingClarifyRef = useRef(null);
+	// Tracks a pending tool-approval interrupt surfaced by the HITL middleware
+	// (issue #2872). When set, the next user input is parsed as a decision
+	// (approve/reject/respond/edit), validated against the interrupt's allowed
+	// decisions, and routed to `resumeProvider` as a structured payload.
+	const pendingApprovalRef = useRef(null);
 	// Subagent store is lifted to App state. The streaming handler reports each
 	// subagent_* event via onSubagentUpdate, which updates App's state and
 	// re-renders the SUBAGENTS panel live. This component no longer owns the
@@ -357,6 +368,8 @@ const ConversationArea = forwardRef(function ConversationArea(
 		// Abandon any pending clarification: the paused question no longer
 		// applies, so the next message must not be routed to it as an answer.
 		pendingClarifyRef.current = null;
+		// Abandon any pending tool approval for the same reason (issue #2872).
+		pendingApprovalRef.current = null;
 
 		// Abort any active stream
 		if (abortControllerRef.current) {
@@ -584,6 +597,38 @@ const ConversationArea = forwardRef(function ConversationArea(
 			return;
 		}
 
+		// If a tool approval is pending, the input is the user's decision.
+		// Parse it, validate against the interrupt's allowed decisions, and
+		// resume with a structured payload (issue #2872).
+		if (pendingApprovalRef.current) {
+			const pending = pendingApprovalRef.current;
+			pendingApprovalRef.current = null;
+			const first = pending.actionRequests?.[0];
+			const { decision, error } = parseDecision(text, first?.name);
+			if (error) {
+				addMessage({ role: "system", content: `Decision error: ${error}` });
+				// Re-arm: the agent is still paused, so the user can retry.
+				pendingApprovalRef.current = pending;
+				return;
+			}
+			// Configured rejection-message fallback when the user rejected
+			// without their own text.
+			const config = (pending.reviewConfigs || []).find((c) => c.actionName === first?.name);
+			applyRejectionMessage(decision, config?.rejectionMessage);
+			const validation = validateDecisions({ decisions: [decision] }, [config || {}]);
+			if (!validation.valid) {
+				addMessage({ role: "system", content: `Decision refused: ${validation.error}` });
+				pendingApprovalRef.current = pending;
+				return;
+			}
+			addMessage({ role: "user", content: text });
+			if (sessionState) {
+				sessionState.addExchange({ role: "user", content: text });
+			}
+			await resumeClarify({ decisions: [decision] });
+			return;
+		}
+
 		// silentUser: dispatch the message without rendering it as a user message
 		// in the TUI (e.g., synthesized skill prompts). The assistant's streaming
 		// response still renders normally.
@@ -797,6 +842,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 	 */
 	const handleNewSession = async () => {
 		pendingClarifyRef.current = null;
+		pendingApprovalRef.current = null;
 		if (onSaveSession) {
 			await onSaveSession();
 		}
@@ -1014,6 +1060,21 @@ const ConversationArea = forwardRef(function ConversationArea(
 						const choices = event.choices || [];
 						addMessage({ role: "assistant", content: formatClarifyPrompt(question, choices) });
 						pendingClarifyRef.current = { question, choices };
+						return;
+					}
+
+					// A tool-approval interrupt fired (issue #2872). Surface the
+					// pending action(s) and allowed decisions, and arm the
+					// pending-approval state so the next input is parsed as a
+					// decision and routed to `resumeProvider`.
+					if (event.type === "toolApproval") {
+						const actionRequests = event.actionRequests || [];
+						const reviewConfigs = event.reviewConfigs || [];
+						addMessage({
+							role: "assistant",
+							content: formatToolApprovalPrompt(actionRequests, reviewConfigs),
+						});
+						pendingApprovalRef.current = { actionRequests, reviewConfigs };
 						return;
 					}
 

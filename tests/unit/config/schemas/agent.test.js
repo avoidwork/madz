@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { AgentSchema } from "../../../../src/config/schemas/agent.js";
+import { AgentSchema, InterruptOnEntrySchema } from "../../../../src/config/schemas/agent.js";
 
 describe("AgentSchema", () => {
 	it("defaults bundledSkills to true", () => {
@@ -86,5 +86,52 @@ describe("AgentSchema", () => {
 
 	it("rejects a non-boolean memory.enabled", () => {
 		assert.throws(() => AgentSchema.parse({ memory: { enabled: "yes" } }));
+	});
+});
+
+describe("AgentSchema interruptOn (issue #2872)", () => {
+	it("defaults to an empty record", () => {
+		const result = AgentSchema.parse({});
+		assert.deepStrictEqual(result.interruptOn, {});
+	});
+
+	it("accepts boolean policies", () => {
+		const result = AgentSchema.parse({ interruptOn: { file: true, read: false } });
+		assert.strictEqual(result.interruptOn.file, true);
+		assert.strictEqual(result.interruptOn.read, false);
+	});
+
+	it("accepts object policies with allowedDecisions and rejectionMessage", () => {
+		const result = AgentSchema.parse({
+			interruptOn: {
+				execute: {
+					allowedDecisions: ["approve", "reject"],
+					description: "Review command",
+					rejectionMessage: "not allowed",
+				},
+			},
+		});
+		assert.deepStrictEqual(result.interruptOn.execute.allowedDecisions, ["approve", "reject"]);
+		assert.strictEqual(result.interruptOn.execute.description, "Review command");
+		assert.strictEqual(result.interruptOn.execute.rejectionMessage, "not allowed");
+	});
+
+	it("defaults allowedDecisions to all four when omitted", () => {
+		const result = InterruptOnEntrySchema.parse({});
+		assert.deepStrictEqual(result.allowedDecisions, ["approve", "edit", "reject", "respond"]);
+	});
+
+	it("rejects an invalid decision type", () => {
+		assert.throws(() =>
+			AgentSchema.parse({ interruptOn: { file: { allowedDecisions: ["approve", "nope"] } } }),
+		);
+	});
+
+	it("rejects an empty allowedDecisions array", () => {
+		assert.throws(() => AgentSchema.parse({ interruptOn: { file: { allowedDecisions: [] } } }));
+	});
+
+	it("rejects a non-boolean, non-object policy", () => {
+		assert.throws(() => AgentSchema.parse({ interruptOn: { file: "yes" } }));
 	});
 });
