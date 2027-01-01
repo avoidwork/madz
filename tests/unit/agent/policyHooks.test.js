@@ -405,19 +405,19 @@ describe("policy hooks integration with CompositeBackend", () => {
 				]),
 			);
 
-			const first = await wrapped.write("/big.txt", "0123456789");
+			const first = await wrapped.write(join(dir, "big.txt"), "0123456789");
 			assert.strictEqual(first.error, undefined, "first write within quota");
 
-			const second = await wrapped.write("/big.txt", "0123456789abcde");
+			const second = await wrapped.write(join(dir, "big.txt"), "0123456789abcde");
 			assert.match(second.error, /policy denied \(write\): quota exceeded/);
 
 			// The oversized write never reached the backend.
-			const raw = await inner.readRaw("/big.txt");
+			const raw = await inner.readRaw(join(dir, "big.txt"));
 			const storedText = raw?.data?.content ?? "";
 			assert.strictEqual(storedText, "0123456789", "oversized content must not be stored");
 
 			// Reads are unaffected by a write-scoped quota hook.
-			const read = await wrapped.read("/big.txt");
+			const read = await wrapped.read(join(dir, "big.txt"));
 			assert.strictEqual(read.error, undefined, "reads pass through");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -429,9 +429,9 @@ describe("policy hooks integration with CompositeBackend", () => {
 		try {
 			const inner = new FilesystemBackend({ rootDir: dir, virtualMode: false });
 			const wrapped = withPolicyHooks(new CompositeBackend(inner, {}), createPolicyHookRunner([]));
-			const result = await wrapped.write("/plain.txt", "hello");
+			const result = await wrapped.write(join(dir, "plain.txt"), "hello");
 			assert.strictEqual(result.error, undefined);
-			const raw = await inner.readRaw("/plain.txt");
+			const raw = await inner.readRaw(join(dir, "plain.txt"));
 			assert.strictEqual(raw?.data?.content, "hello");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
