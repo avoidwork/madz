@@ -76,6 +76,9 @@ export function parseTerminalSize(searchParams) {
  * @param {Function} [opts.agentProtocolHandler] - Agent Protocol route handler
  *   from `createAgentProtocolHandler` (mounted when
  *   `webRelay.agentProtocol.enabled`).
+ * @param {Function} [opts.acpHandler] - ACP route handler from
+ *   `createAcpHttpHandler` (mounted when `acp.enabled` and
+ *   `acp.transport === "http"`).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
 export function createSshWebServer({
@@ -83,6 +86,7 @@ export function createSshWebServer({
 	pty = ptyModule,
 	aguiHandler = null,
 	agentProtocolHandler = null,
+	acpHandler = null,
 }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = web.allowedOrigins ?? ["http://localhost:3000"];
@@ -95,6 +99,9 @@ export function createSshWebServer({
 	if (web.agui?.enabled && aguiHandler) routeHandlers.push(aguiHandler);
 	if (web.agentProtocol?.enabled && agentProtocolHandler) {
 		routeHandlers.push(agentProtocolHandler);
+	}
+	if (config?.acp?.enabled && config.acp.transport === "http" && acpHandler) {
+		routeHandlers.push(acpHandler);
 	}
 
 	// Sandbox API setup

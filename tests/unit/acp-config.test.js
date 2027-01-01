@@ -34,6 +34,33 @@ describe("ACP Config Schema", () => {
 		});
 	});
 
+	describe("AcpSchema transport settings", () => {
+		it("defaults to stdio transport", () => {
+			const config = AcpSchema.parse({});
+			assert.strictEqual(config.transport, "stdio");
+			assert.deepStrictEqual(config.auth, {});
+		});
+
+		it("accepts http transport (mounts on the consolidated webRelay server)", () => {
+			const config = AcpSchema.parse({ transport: "http" });
+			assert.strictEqual(config.transport, "http");
+		});
+
+		it("rejects invalid transport values", () => {
+			assert.throws(() => AcpSchema.parse({ transport: "tcp" }));
+			assert.throws(() => AcpSchema.parse({ transport: "HTTP" }));
+		});
+
+		it("accepts auth credentials", () => {
+			const config = AcpSchema.parse({
+				auth: { apiKey: "secret", apiKeys: "u1:s3cret:admin", jwtSecret: "jwt" },
+			});
+			assert.strictEqual(config.auth.apiKey, "secret");
+			assert.strictEqual(config.auth.apiKeys, "u1:s3cret:admin");
+			assert.strictEqual(config.auth.jwtSecret, "jwt");
+		});
+	});
+
 	describe("AcpEditorSchema", () => {
 		it("provides correct defaults", () => {
 			const editor = AcpEditorSchema.parse({});

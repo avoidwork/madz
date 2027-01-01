@@ -679,22 +679,29 @@ webhooks:
 
 ### ACP Server
 
-The `acp` section controls the stdio-based Agent Client Protocol server (`src/acp/`) that exposes madz agents to IDEs and editors over ACP.
+The `acp` section controls the Agent Client Protocol server (`src/acp/`) that exposes madz agents to IDEs and editors. It supports two transports: **stdio** (the default — the editor spawns madz as a child process and talks JSON-RPC over stdin/stdout) and **http** (mounts `POST /acp` as a route family on the consolidated woodland web server — one server, one port, no separate process).
 
 ```yaml
 acp:
   enabled: false
+  transport: stdio        # stdio | http
   maxConcurrentRequests: 5
   requestTimeoutMs: 120000
   exposeSkills: true
   loadMemory: true
   exposeSlashCommands: true
+  auth:                   # http transport only — REQUIRED for non-loopback exposure
+    apiKey: ""            # legacy single key
+    apiKeys: ""           # multi-user `userId:secret[:role];...`
+    jwtSecret: ""         # HS256 signing secret
   editor:
     type: ""              # e.g. zed, jetbrains, vscode, neovim
     workspaceRoot: ""     # defaults to cwd
     autoApprove: false    # auto-approve tool calls without user confirmation
 ```
 
+- **`transport`** — `stdio` (default) when the editor spawns madz locally; `http` when madz runs in a container or remote host. The http transport mounts `POST /acp` on the consolidated web server (`webRelay.enabled` must also be true), with SSE streaming for `acp/session/message`.
+- **`auth`** — the http transport exposes madz to the network, so configure `auth`. Without auth, requests pass through unauthenticated and the server logs a warning; the webRelay bind address limits exposure. For non-loopback exposure, terminate TLS at a reverse proxy.
 - **`autoApprove`** bypasses tool-call confirmation — leave it `false` unless the editor enforces its own review flow.
 - The remaining booleans gate what the client sees: skills, memory context, and slash commands.
 
