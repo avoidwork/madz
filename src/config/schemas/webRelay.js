@@ -20,11 +20,22 @@ export const WebRelayAguiSchema = z.object({
 /**
  * Agent Protocol route configuration, nested under `webRelay`. The Agent
  * Protocol routes are a route family on the consolidated woodland-based web
- * server — they have no host or port of their own. Authentication
- * credentials are NEVER configured here: they come only from environment
- * variables (MADZ_AGENT_PROTOCOL_API_KEY, MADZ_AGENT_PROTOCOL_API_KEYS,
- * MADZ_AGENT_PROTOCOL_JWT_SECRET) so they never land in config.yaml.
+ * server — they have no host or port of their own. Authentication is fully
+ * modeled here: `auth.apiKey` (legacy single key), `auth.apiKeys`
+ * (`userId:secret[:role];...` multi-user entries), and `auth.jwtSecret`
+ * (HS256). Secret values may reference environment variables via the
+ * loader's env-interpolation (e.g. `${AGENT_PROTOCOL_JWT_SECRET}`) so raw
+ * secrets never need to be committed to config.yaml.
  */
+export const WebRelayAgentProtocolAuthSchema = z.object({
+	/** Legacy single API key (user "default", role "admin"). Empty disables. */
+	apiKey: z.string().default(""),
+	/** Multi-user API keys: `userId:secret[:role];...` entries. Empty disables. */
+	apiKeys: z.string().default(""),
+	/** HS256 JWT signing secret. Empty disables JWT auth. */
+	jwtSecret: z.string().default(""),
+});
+
 export const WebRelayAgentProtocolSchema = z.object({
 	/** Whether the Agent Protocol route family is mounted. Default: false. */
 	enabled: z.boolean().default(false),
@@ -34,6 +45,8 @@ export const WebRelayAgentProtocolSchema = z.object({
 	maxBodySize: z.number().int().positive().default(1048576),
 	/** Maximum concurrent active runs. Default: 10. */
 	maxConcurrentRuns: z.number().int().positive().default(10),
+	/** Authentication credentials (modeled in config, env-interpolated). */
+	auth: WebRelayAgentProtocolAuthSchema.prefault({}),
 });
 
 /**

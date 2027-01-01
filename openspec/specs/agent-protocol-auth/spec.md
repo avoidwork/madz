@@ -8,7 +8,7 @@ Provides Bearer-token authentication for the Agent Protocol server: a static API
 
 ### Requirement: Bearer token authentication
 
-The system SHALL require a valid `Authorization: Bearer <token>` credential on all Agent Protocol endpoints except the liveness endpoint when authentication is configured, accepting either a multi-user API key from `MADZ_AGENT_PROTOCOL_API_KEYS` or an HS256 JWT verified with `MADZ_AGENT_PROTOCOL_JWT_SECRET`. On success the system SHALL resolve a user identity consisting of a user id and a role, and SHALL reject tokens that authenticate but yield no resolvable identity.
+The system SHALL require a valid `Authorization: Bearer <token>` credential on all Agent Protocol endpoints except the liveness endpoint when authentication is configured, accepting either a multi-user API key from `webRelay.agentProtocol.auth.apiKeys` or an HS256 JWT verified with `webRelay.agentProtocol.auth.jwtSecret`. On success the system SHALL resolve a user identity consisting of a user id and a role, and SHALL reject tokens that authenticate but yield no resolvable identity.
 
 #### Scenario: Valid API key
 
@@ -37,7 +37,7 @@ The system SHALL require a valid `Authorization: Bearer <token>` credential on a
 
 #### Scenario: API key comparison is timing-safe
 
-- **WHEN** a client sends bearer tokens that match configured API-key entries at different positions in `MADZ_AGENT_PROTOCOL_API_KEYS`
+- **WHEN** a client sends bearer tokens that match configured API-key entries at different positions in `webRelay.agentProtocol.auth.apiKeys`
 - **THEN** every entry is compared before the result is decided, so response timing does not reveal the matching entry's position
 
 ### Requirement: Credential-safe failures

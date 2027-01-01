@@ -50,7 +50,7 @@ The AG-UI and Agent Protocol route families SHALL each be gated by their own ena
 
 ### Requirement: Security preserved across the fold
 
-The consolidation SHALL preserve all existing security controls: Agent Protocol API keys and JWT secret remain environment-variable driven (`MADZ_AGENT_PROTOCOL_*`) with timing-safe key comparison; per-user thread ownership and namespace scoping are enforced; woodland's built-in security applies to all routes; the sandbox UI origin checks and path validation are unchanged; and CORS allowlists are enforced for both folded route families.
+The consolidation SHALL preserve all existing security controls: Agent Protocol API keys and JWT secret are modeled in config under `webRelay.agentProtocol.auth` (with `${VAR}` env interpolation for secrets) and use timing-safe key comparison; per-user thread ownership and namespace scoping are enforced; woodland's built-in security applies to all routes; the sandbox UI origin checks and path validation are unchanged; and CORS allowlists are enforced for both folded route families.
 
 #### Scenario: Agent Protocol auth still enforced
 

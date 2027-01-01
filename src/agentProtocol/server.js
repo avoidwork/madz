@@ -118,8 +118,8 @@ export function createAgentProtocolHandler({
 	const auth = createAuthMiddleware(config.auth || {});
 	if (!auth.configured) {
 		logger.warn(
-			"[agentProtocol] No authentication configured (MADZ_AGENT_PROTOCOL_API_KEY / " +
-				"MADZ_AGENT_PROTOCOL_JWT_SECRET). The server relies on its bind address for isolation.",
+			"[agentProtocol] No authentication configured (webRelay.agentProtocol.auth). " +
+				"The server relies on its bind address for isolation.",
 		);
 	}
 

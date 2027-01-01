@@ -4,15 +4,17 @@ import { jwtVerify } from "jose";
 // ---------------------------------------------------------------------------
 // Agent Protocol — Bearer token authentication with user identity resolution
 // ---------------------------------------------------------------------------
-// Supports multi-user API keys (MADZ_AGENT_PROTOCOL_API_KEYS, `userId:secret`
-// or `userId:secret:role` entries separated by `;`, timing-safe compare), the
-// legacy single key (MADZ_AGENT_PROTOCOL_API_KEY → user "default", role
-// "admin"), or an HS256 JWT verified with MADZ_AGENT_PROTOCOL_JWT_SECRET whose
-// identity comes from the `sub`/`user_id` claim and role from the `role` claim
-// (default "member"). Credentials come only from environment variables so they
-// never land in config.yaml. When neither is configured, requests pass through
-// as the unconfigured single-user identity (null user, admin role) and the
-// server logs a warning at startup (the default loopback bind limits exposure).
+// Supports multi-user API keys (`webRelay.agentProtocol.auth.apiKeys`,
+// `userId:secret` or `userId:secret:role` entries separated by `;`, timing-safe
+// compare), the legacy single key (`auth.apiKey` → user "default", role
+// "admin"), or an HS256 JWT verified with `auth.jwtSecret` whose identity comes
+// from the `sub`/`user_id` claim and role from the `role` claim (default
+// "member"). Credentials are modeled in config.yaml under
+// `webRelay.agentProtocol.auth`; secret values may reference environment
+// variables via `${VAR}` interpolation so raw secrets never need to be
+// committed. When no auth is configured, requests pass through as the
+// unconfigured single-user identity (null user, admin role) and the server
+// logs a warning at startup (the default loopback bind limits exposure).
 
 const JWT_ALG = "HS256";
 
@@ -40,12 +42,12 @@ function safeEqual(a, b) {
 }
 
 /**
- * Parse the multi-user API key environment variable into entries.
+ * Parse the multi-user API key config value into entries.
  *
  * Each entry is `userId:secret` or `userId:secret:role`. Malformed entries and
  * entries with an unknown role are skipped.
  *
- * @param {string} raw - The raw `MADZ_AGENT_PROTOCOL_API_KEYS` value.
+ * @param {string} raw - The raw `webRelay.agentProtocol.auth.apiKeys` value.
  * @returns {{userId: string, secret: string, role: string}[]} Parsed entries.
  */
 export function parseApiKeys(raw) {
@@ -106,15 +108,15 @@ function identityFromJwt(payload) {
  * material in its result.
  *
  * @param {Object} [options]
- * @param {string} [options.apiKey] - Legacy single API key (defaults to env MADZ_AGENT_PROTOCOL_API_KEY).
- * @param {string} [options.apiKeys] - Multi-user keys `userId:secret[:role];...` (defaults to env MADZ_AGENT_PROTOCOL_API_KEYS).
- * @param {string} [options.jwtSecret] - HS256 signing secret (defaults to env MADZ_AGENT_PROTOCOL_JWT_SECRET).
+ * @param {string} [options.apiKey] - Legacy single API key from config (`webRelay.agentProtocol.auth.apiKey`).
+ * @param {string} [options.apiKeys] - Multi-user keys `userId:secret[:role];...` from config (`webRelay.agentProtocol.auth.apiKeys`).
+ * @param {string} [options.jwtSecret] - HS256 signing secret from config (`webRelay.agentProtocol.auth.jwtSecret`).
  * @returns {{ configured: boolean, authenticate: (headerValue: string|undefined) => Promise<{ok: boolean, userId: string|null, role: string|null}> }}
  */
 export function createAuthMiddleware(options = {}) {
-	const apiKey = options.apiKey ?? process.env.MADZ_AGENT_PROTOCOL_API_KEY ?? "";
-	const apiKeys = parseApiKeys(options.apiKeys ?? process.env.MADZ_AGENT_PROTOCOL_API_KEYS ?? "");
-	const jwtSecret = options.jwtSecret ?? process.env.MADZ_AGENT_PROTOCOL_JWT_SECRET ?? "";
+	const apiKey = options.apiKey ?? "";
+	const apiKeys = parseApiKeys(options.apiKeys ?? "");
+	const jwtSecret = options.jwtSecret ?? "";
 	const configured = Boolean(apiKey || apiKeys.length > 0 || jwtSecret);
 
 	/**

@@ -862,8 +862,8 @@ index.js (integration server modes)
 │       └── Agent Protocol routes (config.webRelay.agentProtocol.enabled):
 │           └── createAgentProtocolHandler → /runs, /threads, /store,
 │               /assistants, /ok; auth.js: API keys
-│               (MADZ_AGENT_PROTOCOL_API_KEYS, "userId:secret[:role]";
-│               timing-safe compare) or JWT HS256 (MADZ_AGENT_PROTOCOL_JWT_SECRET);
+│               (webRelay.agentProtocol.auth.apiKeys, "userId:secret[:role]";
+│               timing-safe compare) or JWT HS256 (auth.jwtSecret);
 │               roles viewer | member | admin
 └── ACP (config.acp.enabled):
     └── stdio Agent Client Protocol server (src/acp/)

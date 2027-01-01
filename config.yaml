@@ -399,19 +399,24 @@ webRelay:
     maxConnections: 10
     streamEnabled: true
   # Agent Protocol route family on the consolidated web server (/runs,
-  # /threads, /store, /assistants, /ok). Auth credentials come only from
-  # environment variables: MADZ_AGENT_PROTOCOL_API_KEY (legacy single key),
-  # MADZ_AGENT_PROTOCOL_API_KEYS (multi-user, `userId:secret[:role]` entries
-  # separated by `;`, roles: viewer|member|admin, default member), and
-  # MADZ_AGENT_PROTOCOL_JWT_SECRET (HS256; identity from the `sub`/`user_id`
-  # claim, role from the `role` claim). Threads, store namespaces, and RBAC
-  # are scoped per user when auth is configured.
+  # /threads, /store, /assistants, /ok). Auth credentials are modeled here
+  # under `auth`: apiKey (legacy single key), apiKeys (multi-user,
+  # `userId:secret[:role]` entries separated by `;`, roles: viewer|member|admin,
+  # default member), and jwtSecret (HS256; identity from the `sub`/`user_id`
+  # claim, role from the `role` claim). Secret values may reference environment
+  # variables via `${VAR}` interpolation so raw secrets never need to be
+  # committed. Threads, store namespaces, and RBAC are scoped per user when
+  # auth is configured.
   agentProtocol:
     enabled: false
     allowedOrigins:
       - http://localhost:3000
     maxBodySize: 1048576
     maxConcurrentRuns: 10
+    auth:
+      apiKey: "" # legacy single key (user "default", role "admin"); empty disables
+      apiKeys: "" # multi-user entries `userId:secret[:role];...`; empty disables
+      jwtSecret: "" # HS256 signing secret; empty disables JWT auth
 vector:
   ftsTokenize: "porter unicode61"
   fulltext: true

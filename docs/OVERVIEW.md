@@ -388,7 +388,7 @@ madz can expose its agents through several opt-in protocol surfaces. The consoli
 | `src/agentProtocol/` | Agent Protocol route family — `server.js`, `threads.js`, `auth.js` (API key / JWT HS256, `viewer`/`member`/`admin` roles), `permissions.js`, `protocol.js` |
 | `src/run/`           | Run continuation — `manager.js` (active run tracking), `buffer.js` (event buffering), `observer.js` (client fan-out), `reconnect.js` (single-use reconnect tokens, hashed, 30s TTL) |
 
-The consolidated web server is configured via the `webRelay` config section, with per-route-family toggles (`webRelay.agui.enabled`, `webRelay.agentProtocol.enabled`); ACP via `acp`. Agent Protocol authentication is configured via environment variables (`MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`). See [FEATURES.md](./FEATURES.md#integration-servers) and [WEB_STREAMING.md](./WEB_STREAMING.md).
+The consolidated web server is configured via the `webRelay` config section, with per-route-family toggles (`webRelay.agui.enabled`, `webRelay.agentProtocol.enabled`); ACP via `acp`. Agent Protocol authentication is modeled in config under `webRelay.agentProtocol.auth` (`apiKey`, `apiKeys`, `jwtSecret`); secret values may reference environment variables via `${VAR}` interpolation. See [FEATURES.md](./FEATURES.md#integration-servers) and [WEB_STREAMING.md](./WEB_STREAMING.md).
 
 ---
 

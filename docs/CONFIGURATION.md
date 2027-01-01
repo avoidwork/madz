@@ -486,8 +486,11 @@ webRelay:
 - **`agentProtocol.allowedOrigins`** — gates CORS for Agent Protocol browser clients.
 - **`agentProtocol.maxBodySize`** — max accepted request body size in bytes (413 beyond).
 - **`agentProtocol.maxConcurrentRuns`** — max concurrent active runs (429 beyond).
+- **`agentProtocol.auth.apiKey`** — legacy single API key (user "default", role "admin"); empty disables.
+- **`agentProtocol.auth.apiKeys`** — multi-user API keys: `userId:secret[:role];...` entries (roles: viewer|member|admin, default member); empty disables.
+- **`agentProtocol.auth.jwtSecret`** — HS256 JWT signing secret (identity from the `sub`/`user_id` claim, role from the `role` claim); empty disables JWT auth.
 
-Agent Protocol authentication credentials are NEVER configured here — they come only from environment variables: `MADZ_AGENT_PROTOCOL_API_KEY` (legacy single key), `MADZ_AGENT_PROTOCOL_API_KEYS` (multi-user, `userId:secret[:role]` entries separated by `;`, roles: viewer|member|admin, default member), and `MADZ_AGENT_PROTOCOL_JWT_SECRET` (HS256; identity from the `sub`/`user_id` claim, role from the `role` claim). Threads, store namespaces, and RBAC are scoped per user when auth is configured.
+Agent Protocol authentication credentials are modeled in config under `webRelay.agentProtocol.auth`. Secret values may reference environment variables via `${VAR}` interpolation (e.g. `jwtSecret: "${AGENT_PROTOCOL_JWT_SECRET}"`) so raw secrets never need to be committed. Threads, store namespaces, and RBAC are scoped per user when auth is configured.
 
 The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves the static assets, and the xterm.js assets are bundled locally under `web/vendor/` with no CDN dependency. The WebSocket relay is attached to the underlying http server's `upgrade` event, restricted to the `/ws` route only.
 

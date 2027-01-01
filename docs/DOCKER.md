@@ -303,13 +303,13 @@ The AG-UI and Agent Protocol routes mount on the consolidated web server (`webRe
 
 ### Agent Protocol
 
-The Agent Protocol routes (`src/agentProtocol/`) mount on the consolidated web server (see above). Authentication is env-var driven — credentials never live in config:
+The Agent Protocol routes (`src/agentProtocol/`) mount on the consolidated web server (see above). Authentication is modeled in config under `webRelay.agentProtocol.auth`; secret values may reference environment variables via `${VAR}` interpolation:
 
-| Variable                            | Default  | Description                                                        |
+| Config key                          | Default  | Description                                                        |
 | ----------------------------------- | -------- | ------------------------------------------------------------------ |
-| `MADZ_AGENT_PROTOCOL_API_KEYS`      | _(empty)_ | API keys as `userId:secret[:role]`, `;`-separated                  |
-| `MADZ_AGENT_PROTOCOL_API_KEY`       | _(empty)_ | Single API key (simpler alternative to the list above)             |
-| `MADZ_AGENT_PROTOCOL_JWT_SECRET`    | _(empty)_ | HS256 JWT signing secret                                           |
+| `webRelay.agentProtocol.auth.apiKeys` | _(empty)_ | API keys as `userId:secret[:role]`, `;`-separated                  |
+| `webRelay.agentProtocol.auth.apiKey`  | _(empty)_ | Single API key (simpler alternative to the list above)             |
+| `webRelay.agentProtocol.auth.jwtSecret`| _(empty)_ | HS256 JWT signing secret                                           |
 
 Roles are `viewer`, `member`, or `admin`. See [THREAT_MODEL.md](./THREAT_MODEL.md) §7 for the auth model.
 
