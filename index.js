@@ -804,6 +804,60 @@ async function runInteractive() {
 }
 
 /**
+ * Start the AG-UI protocol HTTP server.
+ *
+ * Exposes the LangGraph agent as an AG-UI-compatible event stream over SSE.
+ * Runs until the process is terminated.
+ * @returns {Promise<void>}
+ */
+async function runAguiServer() {
+	const { createAguiServer } = await import("./src/web/aguiServer.js");
+	const aguiConfig = config.agui || {};
+
+	if (!aguiConfig.enabled) {
+		logger.error("AG-UI endpoint is not enabled. Set agui.enabled: true in config.yaml.");
+		process.exit(1);
+	}
+
+	const { server } = createAguiServer({
+		config: aguiConfig,
+		dispatchProvider: (message, _provider, streamingCallback, signal) =>
+			callProvider(message, streamingCallback, signal),
+		resumeProvider: (answer, streamingCallback, signal) =>
+			resumeProvider(answer, streamingCallback, signal),
+		getState: async () => {
+			try {
+				const state = await agent.getState(currentSessionConfig());
+				return state?.values
+					? { todos: state.values.todos, messages: state.values.messages?.length }
+					: null;
+			} catch {
+				return null;
+			}
+		},
+	});
+
+	const port = aguiConfig.port || 3001;
+	const host = aguiConfig.host || "127.0.0.1";
+
+	server.listen(port, host, () => {
+		logger.info(`[agui] AG-UI server listening on http://${host}:${port}/agui`);
+	});
+
+	// Keep the process alive until shutdown
+	process.on("SIGINT", async () => {
+		await runShutdown();
+		await flushLogger();
+		process.exit(0);
+	});
+	process.on("SIGTERM", async () => {
+		await runShutdown();
+		await flushLogger();
+		process.exit(0);
+	});
+}
+
+/**
  * Start the ACP server over stdio, wiring the orchestrator into the
  * Agent Client Protocol request handler.
  * @returns {Promise<void>}
@@ -895,11 +949,14 @@ async function main() {
 
 	await bootstrap();
 
-	const mode = args.mode === "interactive" || args.mode === "acp" ? args.mode : "chat";
+	const mode =
+		args.mode === "interactive" || args.mode === "agui" || args.mode === "acp" ? args.mode : "chat";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
 
-	if (mode === "acp") {
+	if (mode === "agui") {
+		await runAguiServer();
+	} else if (mode === "acp") {
 		await runAcp();
 	} else if (mode === "chat") {
 		let exitCode = 0;
