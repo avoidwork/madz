@@ -211,7 +211,7 @@ describe("session - interrupt baseline capture", () => {
 		// runAgent must capture through captureTurnBaseline, passing the
 		// incoming messages.
 		const { readFile } = await import("node:fs/promises");
-		const source = await readFile(new URL("../../index.js", import.meta.url), "utf-8");
+		const source = await readFile(new URL("../../src/engine/index.js", import.meta.url), "utf-8");
 		assert.ok(
 			source.includes("turnBaselineMessages = captureTurnBaseline(state, incoming);"),
 			"runAgent must capture the baseline through captureTurnBaseline with incoming messages",

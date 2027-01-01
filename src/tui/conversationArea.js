@@ -215,15 +215,12 @@ export function decideLoopAction({
  */
 const ConversationArea = forwardRef(function ConversationArea(
 	{
+		engine,
 		config,
 		registry,
 		sessionState,
-		dispatchProvider,
-		switchProvider,
 		onProviderSwitched,
-		resumeProvider,
 		scheduleManager,
-		onSaveSession,
 		gcManager,
 		gcTrigger,
 		onContextChange,
@@ -235,11 +232,6 @@ const ConversationArea = forwardRef(function ConversationArea(
 		onNewSession,
 		onViewChange,
 		messageCountRef,
-		compactContext,
-		getContextMessages,
-		resetThreadState,
-		model,
-		systemPrompt,
 		activeProject,
 		setActiveProject,
 		selection,
@@ -382,8 +374,8 @@ const ConversationArea = forwardRef(function ConversationArea(
 		// HumanMessage to be appended after. This preserves the prior conversation
 		// history — only the aborted turn's messages are dropped. Best effort: a
 		// failure is logged and the interrupt still proceeds.
-		if (resetThreadState) {
-			await resetThreadState();
+		if (engine?.resetThreadState) {
+			await engine.resetThreadState();
 		}
 
 		// Reset abort controller and streaming flags
@@ -423,13 +415,13 @@ const ConversationArea = forwardRef(function ConversationArea(
 	 * @returns {Promise<boolean>} True when the context was compacted
 	 */
 	const handleCompact = async () => {
-		if (!compactContext) {
+		if (!engine?.compactContext) {
 			addMessage({ role: "system", content: "Compaction is not available." });
 			return false;
 		}
 		const compactMsgId = addMessage({ role: "system", content: "Compacting context window..." });
 		try {
-			const result = await compactContext();
+			const result = await engine.compactContext();
 			if (result?.ok) {
 				const parts = [];
 				if (result.removedVision > 0) {
@@ -533,7 +525,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 			}
 			if (result.action === "provider" && result.subAction === "set") {
 				try {
-					const switched = await switchProvider(result.value);
+					const switched = await engine.switchProvider(result.value);
 					sessionState.setProvider(switched.provider);
 					// Refresh the status bar (model, token budget, context window)
 					// so it reflects the new provider instead of the startup values.
@@ -595,9 +587,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 			sessionState.addExchange({ role: "user", content: text });
 		}
 
-		await runTurn((handler, signal) =>
-			dispatchProvider(text, sessionState ? sessionState.getProvider() : null, handler, signal),
-		);
+		await runTurn((handler, signal) => engine.dispatch(text, handler, signal));
 	};
 
 	/**
@@ -747,8 +737,8 @@ const ConversationArea = forwardRef(function ConversationArea(
 					content: responseContent,
 				});
 			}
-			if (onSaveSession) {
-				onSaveSession();
+			if (engine?.saveCurrentSession) {
+				engine.saveCurrentSession();
 			}
 			gcManager?.();
 		} catch (err) {
@@ -765,11 +755,11 @@ const ConversationArea = forwardRef(function ConversationArea(
 				// the turn baseline so the next dispatch starts fresh rather than
 				// resuming the failed turn's context, while preserving prior history.
 				// Best effort: a failure is logged and the error still surfaces.
-				if (resetThreadState) {
-					await resetThreadState();
+				if (engine?.resetThreadState) {
+					await engine.resetThreadState();
 				}
-				if (onSaveSession) {
-					onSaveSession();
+				if (engine?.saveCurrentSession) {
+					engine.saveCurrentSession();
 				}
 				addMessage({
 					role: "system",
@@ -879,8 +869,8 @@ const ConversationArea = forwardRef(function ConversationArea(
 			let counted = messages;
 			if (!counted) {
 				counted = sessionState.getConversation();
-				if (typeof getContextMessages === "function") {
-					const contextMessages = await getContextMessages();
+				if (typeof engine?.getContextMessages === "function") {
+					const contextMessages = await engine.getContextMessages();
 					if (contextMessages && contextMessages.length > 0) {
 						counted = contextMessages;
 					}
@@ -902,14 +892,14 @@ const ConversationArea = forwardRef(function ConversationArea(
 				// prompt, deepagents prompt sections, tool schemas) is known exactly from
 				// the provider's reported usage and is added below. Until then, fall back
 				// to the base system prompt, which is not part of graph state.
-				if (getContextOverhead() === null && systemPrompt) {
-					counted = [new SystemMessage(systemPrompt), ...counted];
+				if (getContextOverhead() === null && engine?.systemPrompt) {
+					counted = [new SystemMessage(engine.systemPrompt), ...counted];
 				}
 				// The output budget (maxTokens) is intentionally not added to the
 				// count. The status-bar context meter must reflect actual context
 				// usage against the context window, not the reserved output budget.
-				if (model && typeof model.getNumTokensFromMessages === "function") {
-					const { totalCount } = await model.getNumTokensFromMessages(counted);
+				if (engine?.model && typeof engine.model.getNumTokensFromMessages === "function") {
+					const { totalCount } = await engine.model.getNumTokensFromMessages(counted);
 					totalTokens = calibratedContextSize(totalCount);
 				}
 			}
@@ -917,7 +907,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 			onContextChange?.(totalTokens);
 			return totalTokens;
 		},
-		[model, getContextMessages, systemPrompt],
+		[engine],
 	);
 
 	const addMessage = (msg) => {
@@ -1152,7 +1142,7 @@ const ConversationArea = forwardRef(function ConversationArea(
 	 * @returns {Promise<void>}
 	 */
 	const resumeClarify = (answer) =>
-		runTurn((handler, signal) => resumeProvider(answer, handler, signal));
+		runTurn((handler, signal) => engine.resume(answer, handler, signal));
 
 	/**
 	 * Finalize streaming message.
