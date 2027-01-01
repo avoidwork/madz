@@ -20,6 +20,7 @@ import { getEffectiveMessages } from "./src/agent/effectiveMessages.js";
 import { resumeSession } from "./src/session/resume.js";
 import { logger, flush as flushLogger } from "./src/shared/logger.js";
 import { consumeStream } from "./src/stream/consume.js";
+import { validateResume } from "./src/stream/decisions.js";
 import { captureTurnBaseline, restoreTurnBaseline } from "./src/stream/turnBaseline.js";
 import {
 	createSegmentLoopDetector,
@@ -527,9 +528,25 @@ function callProvider(message, streamingCallback, signal) {
  * @param {string} answer - The user's answer to the clarification question
  * @param {Function} [streamingCallback] - Callback for streamed chunks
  * @param {AbortSignal} [signal] - Abort signal
+ * @param {string} [interruptId] - The id of the interrupt being resumed
+ * @param {boolean} [expectedDecisions=false] - Whether the interrupt declared
+ *   an `allowedDecisions` set; when true the answer is validated against the
+ *   set recorded at interrupt time and anything outside it is refused
  * @returns {Promise<Object>} The resumed response
+ * @throws {DecisionError} When the answer is outside the declared set, or a
+ *   declared set was expected but none is pending
  */
-export function resumeProvider(answer, streamingCallback, signal) {
+export function resumeProvider(
+	answer,
+	streamingCallback,
+	signal,
+	interruptId,
+	expectedDecisions = false,
+) {
+	// Fail closed: when the paused interrupt declared a decision set, the answer
+	// must be one of the declared decisions. The set was recorded from the tool
+	// definition at interrupt time, never taken from the client's request.
+	validateResume(answer, interruptId, expectedDecisions);
 	return runAgent(new Command({ resume: answer }), {}, streamingCallback, signal);
 }
 
