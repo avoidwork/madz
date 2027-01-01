@@ -37,9 +37,11 @@ import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
+import { validateAsyncSubagents } from "./validateAsyncSubagents.js";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
 import { createTurnTransformer } from "../stream/transformers/index.js";
+import { validateSubAgentsAsync } from "./validateSubAgentsAsync.js";
 
 /**
  * Cached number of recent messages kept verbatim after compaction. Read once
@@ -213,7 +215,8 @@ export async function createSubagentDefinitions(
  */
 export function createAsyncSubagentDefinitions(config) {
 	const entries = config?.subAgentsAsync ?? {};
-	return Object.entries(entries).map(([name, entry]) => {
+	const { valid } = validateAsyncSubagents(entries);
+	return valid.map(([name, entry]) => {
 		const definition = {
 			name,
 			description: `Async subagent ${name}`,
@@ -569,7 +572,10 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// auto-detects async entries by the presence of `graphId` and auto-wires
 	// `createAsyncSubAgentMiddleware`, so async definitions are passed through
 	// unchanged. Empty when `subAgentsAsync` is unconfigured (off by default).
-	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(config);
+	// Validate subAgentsAsync entries at startup — invalid entries are logged
+	// and skipped rather than causing a dispatch-time failure.
+	const validatedConfig = validateSubAgentsAsync(config);
+	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(validatedConfig);
 	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
 
 	// All discovered skills are available to the orchestrator

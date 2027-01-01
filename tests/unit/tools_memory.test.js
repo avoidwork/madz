@@ -302,4 +302,65 @@ describe("memoryImpl", () => {
 		assert.strictEqual(result.total, 3);
 		assert.strictEqual(result.entries.length, 2);
 	});
+
+	// --- read-only namespaces ---
+
+	it("create is refused under a read-only namespace", async () => {
+		const opts = {
+			...defaultOpts,
+			namespaces: [{ path: TEST_ENTRIES_DIR, readOnly: true }],
+		};
+		const result = await memoryImpl({ action: "create", key: "ro_entry", value: "x" }, opts);
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /read-only/);
+	});
+
+	it("update is refused under a read-only namespace", async () => {
+		await writeEntry("ro_upd", "original");
+		const opts = {
+			...defaultOpts,
+			namespaces: [{ path: TEST_ENTRIES_DIR, readOnly: true }],
+		};
+		const result = await memoryImpl({ action: "update", key: "ro_upd", value: "changed" }, opts);
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /read-only/);
+		// The original entry is untouched.
+		const content = await readFile(join(DIR, "ro_upd.md"), "utf-8");
+		assert.ok(content.includes("original"));
+	});
+
+	it("delete is refused under a read-only namespace", async () => {
+		await writeEntry("ro_del", "keep me");
+		const opts = {
+			...defaultOpts,
+			namespaces: [{ path: TEST_ENTRIES_DIR, readOnly: true }],
+		};
+		const result = await memoryImpl({ action: "delete", key: "ro_del" }, opts);
+		assert.strictEqual(result.ok, false);
+		assert.match(result.error, /read-only/);
+		const content = await readFile(join(DIR, "ro_del.md"), "utf-8");
+		assert.ok(content.includes("keep me"));
+	});
+
+	it("read and list succeed under a read-only namespace", async () => {
+		await writeEntry("ro_read", "visible");
+		const opts = {
+			...defaultOpts,
+			namespaces: [{ path: TEST_ENTRIES_DIR, readOnly: true }],
+		};
+		const read = await memoryImpl({ action: "read", key: "ro_read" }, opts);
+		assert.strictEqual(read.ok, true);
+		assert.strictEqual(read.value, "visible");
+		const list = await memoryImpl({ action: "list" }, opts);
+		assert.strictEqual(list.ok, true);
+	});
+
+	it("writes succeed when the namespace is not read-only", async () => {
+		const opts = {
+			...defaultOpts,
+			namespaces: [{ path: TEST_ENTRIES_DIR, readOnly: false }],
+		};
+		const result = await memoryImpl({ action: "create", key: "rw_entry_unique", value: "x" }, opts);
+		assert.strictEqual(result.ok, true);
+	});
 });
