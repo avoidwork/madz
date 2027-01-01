@@ -62,14 +62,14 @@ export function parseTerminalSize(searchParams) {
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
- * @param {Object} [opts.app] - A pre-built woodland app. When supplied, the
- *   caller has already registered its route families on it and this function
- *   only owns the HTTP/WS lifecycle. When omitted, a fresh app is built and
- *   the sandbox routes are registered on it.
+ * @param {Object} [opts.app] - A woodland app the caller has already built and
+ *   registered its route families on. This function then owns only the
+ *   HTTP/WS lifecycle. When omitted, a fresh app is built with the sandbox
+ *   routes registered — the terminal-only path used by `src/web/relay.js`.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
-export function createSshWebServer({ config, app: providedApp = null, pty = ptyModule }) {
+export function createSshWebServer({ config, app, pty = ptyModule }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = resolveAllowedOrigins(web);
 	const maxSessions = web.maxSessions ?? 5;
@@ -83,29 +83,30 @@ export function createSshWebServer({ config, app: providedApp = null, pty = ptyM
 	// Access-Control-* headers, CORS preflight, 404/405 for unregistered paths,
 	// and the static frontend from `web/`.
 	//
-	// Route families are registered by the CALLER (index.js), not here — this
-	// function owns only the HTTP/WS lifecycle and the sandbox routes. When a
-	// pre-built `app` is passed in, the caller's registrations are already on
-	// it and nothing else is added.
+	// Route families are registered by the CALLER (index.js), not here. When the
+	// caller passes an `app`, its registrations are already on it and this
+	// function adds nothing but the static frontend. Without an `app` — the
+	// terminal-only relay — a fresh app is built and the sandbox routes are
+	// registered on it.
 	//
 	// `corsExpose` lists the request headers a cross-origin client may send;
 	// woodland echoes it as Access-Control-Allow-Headers on preflight. Without
 	// it the Agent Protocol's Authorization header would be rejected.
-	const app =
-		providedApp ??
+	const woodlandApp =
+		app ??
 		woodland({
 			autoIndex: true,
 			origins: allowedOrigins,
 			corsExpose: "Content-Type, Authorization",
 		});
 
-	if (!providedApp) {
-		registerSandboxRoutes(app, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
+	if (!app) {
+		registerSandboxRoutes(woodlandApp, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
 	}
 
-	app.files("/", WEB_DIR);
+	woodlandApp.files("/", WEB_DIR);
 
-	const server = createServer(app.route);
+	const server = createServer(woodlandApp.route);
 	const wss = new WebSocketServer({ noServer: true });
 	const sandboxWss = new WebSocketServer({ noServer: true });
 
