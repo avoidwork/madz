@@ -98,6 +98,7 @@ export class CommandParser {
 			["skills", "skills"],
 			["settings", "settings"],
 			["subagents", "subagents"],
+			["todos", "todos"],
 			["system", "system"],
 		]) {
 			this.#register(cmd, (_args, _ctx) => {

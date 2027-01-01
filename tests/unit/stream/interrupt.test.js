@@ -55,6 +55,19 @@ describe("surfaceInterrupt", () => {
 		assert.strictEqual(surfaceInterrupt("values", null, cb), false);
 	});
 
+	it("detects an interrupt regardless of the originating subagent namespace (#2873)", () => {
+		// Subagent-originated interrupts arrive on the parent stream with the
+		// same __interrupt__ shape; detection must be namespace-agnostic.
+		const events = [];
+		const payload = {
+			[INTERRUPT]: [{ id: "i-sub", value: { question: "Approve write?" } }],
+		};
+		const paused = surfaceInterrupt("values", payload, (e) => events.push(e));
+		assert.strictEqual(paused, true);
+		assert.strictEqual(events.length, 1);
+		assert.strictEqual(events[0].interruptId, "i-sub");
+	});
+
 	it("emits a toolApproval event for a HITL interrupt payload", () => {
 		const events = [];
 		const payload = {
