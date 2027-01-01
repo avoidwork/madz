@@ -70,52 +70,6 @@ export function registerAgentProtocolRoutes(app, {
 	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
 	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
 
-	// woodland's `bodyLimit` middleware attaches a `data` listener and calls
-	// `next()` without consuming the stream, so the body is still readable — but
-	// the route handler runs before the stream ends. Node delivers the same
-	// chunks to every listener, so attaching here captures the body for every
-	// route; the promise is what routes await, not a field that may not be set
-	// yet.
-	app.always((req, res, next) => {
-		if (req.method === "GET" || req.method === "HEAD") return next();
-		const chunks = [];
-		let size = 0;
-		const body = new Promise((resolve) => {
-			/**
-			 * Parse the accumulated body and settle the promise.
-			 * @param {Buffer} raw - The concatenated request body.
-			 * @returns {void}
-			 */
-			function finish(raw) {
-				const text = raw.toString();
-				if (!text) {
-					resolve({ ok: true, body: {} });
-					return;
-				}
-				try {
-					resolve({ ok: true, body: JSON.parse(text) });
-				} catch (err) {
-					resolve({ ok: false, status: 400, error: `Invalid JSON body: ${err.message}` });
-				}
-			}
-			req.on("data", (chunk) => {
-				size += chunk.length;
-				if (size > maxBodySize) {
-					resolve({ ok: false, status: 413, error: "Request body too large" });
-					req.destroy();
-					return;
-				}
-				chunks.push(chunk);
-			});
-			req.on("end", () => finish(Buffer.concat(chunks)));
-			req.on("error", () =>
-				resolve({ ok: false, status: 400, error: "Invalid request body" }),
-			);
-		});
-		req.madzBody = body;
-		next();
-	});
-
 	const auth = createAuthMiddleware(config.auth || {});
 	if (!auth.configured) {
 		logger.warn(
@@ -244,22 +198,65 @@ export function registerAgentProtocolRoutes(app, {
 		return { ok: true, identity };
 	}
 
-		/**
-	 * Read the request body captured by the body-capture middleware, replying
-	 * with an error on failure.
+	/**
+	 * Start reading the request body, enforcing a hard size cap during the read.
 	 *
-	 * The middleware attaches its `data` listener before any handler awaits, so
-	 * `req.madzBody` is always settled by the time a route runs. It is awaited
-	 * here anyway: the stream may still be in flight when the handler is reached.
+	 * woodland does not parse request bodies — `req.body` is always the empty
+	 * string — and its `bodyLimit` middleware drains the stream once the route
+	 * handler yields. The listener must therefore be attached synchronously, at
+	 * the top of the route, before any `await`. Call this first thing in a route
+	 * that needs a body, then `await` the returned promise whenever you need it.
 	 *
 	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {number} maxBodySize - Maximum accepted body size in bytes.
+	 * @returns {Promise<{ok: true, body: object}|{ok: false, status: number, error: string}>}
+	 */
+	function startBodyRead(req, maxBodySize) {
+		const chunks = [];
+		let size = 0;
+		return new Promise((resolve) => {
+			/**
+			 * Parse the accumulated body and settle the promise.
+			 * @param {Buffer} raw - The concatenated request body.
+			 * @returns {void}
+			 */
+			function finish(raw) {
+				const text = raw.toString();
+				if (!text) {
+					resolve({ ok: true, body: {} });
+					return;
+				}
+				try {
+					resolve({ ok: true, body: JSON.parse(text) });
+				} catch (err) {
+					resolve({ ok: false, status: 400, error: `Invalid JSON body: ${err.message}` });
+				}
+			}
+			req.on("data", (chunk) => {
+				size += chunk.length;
+				if (size > maxBodySize) {
+					resolve({ ok: false, status: 413, error: "Request body too large" });
+					req.destroy();
+					return;
+				}
+				chunks.push(chunk);
+			});
+			req.on("end", () => finish(Buffer.concat(chunks)));
+			req.on("error", () =>
+				resolve({ ok: false, status: 400, error: "Invalid request body" }),
+			);
+		});
+	}
+
+	/**
+	 * Await a body started by `startBodyRead`, replying with an error on failure.
+	 *
+	 * @param {Promise<{ok: true, body: object}|{ok: false, status: number, error: string}>} bodyPromise - The promise from `startBodyRead`.
 	 * @param {import("node:http").ServerResponse} res - The response.
 	 * @returns {Promise<object|null>} The parsed body, or null when already answered.
 	 */
-	async function readBody(req, res) {
-		const parsed = await (
-			req.madzBody ?? Promise.resolve({ ok: false, status: 400, error: "Invalid request body" })
-		);
+	async function awaitBody(bodyPromise, res) {
+		const parsed = await bodyPromise;
 		if (!parsed.ok) {
 			res.status(parsed.status).json({ detail: parsed.error });
 			return null;
@@ -347,6 +344,7 @@ export function registerAgentProtocolRoutes(app, {
 
 	// PATCH /threads/:threadId
 	app.patch("/threads/:threadId", async (req, res) => {
+		const bodyPromise = startBodyRead(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
 		if (!hasRole(authed.identity, "member")) {
@@ -355,7 +353,7 @@ export function registerAgentProtocolRoutes(app, {
 		}
 		const thread = requireThread(req.params.threadId, authed.identity, res);
 		if (!thread) return;
-		const body = await readBody(req, res);
+		const body = await awaitBody(bodyPromise, res);
 		if (!body) return;
 		const parsed = ThreadPatchSchema.safeParse(body);
 		if (!parsed.success) {
@@ -402,11 +400,12 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /threads/:threadId/state
 	app.post("/threads/:threadId/state", async (req, res) => {
+		const bodyPromise = startBodyRead(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
 		const thread = requireThread(req.params.threadId, authed.identity, res);
 		if (!thread) return;
-		const body = await readBody(req, res);
+		const body = await awaitBody(bodyPromise, res);
 		if (!body) return;
 		const parsed = ThreadStateUpdateSchema.safeParse(body);
 		if (!parsed.success) {
@@ -429,13 +428,14 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /store/items
 	app.post("/store/items", async (req, res) => {
+		const bodyPromise = startBodyRead(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
 		if (!hasRole(authed.identity, "member")) {
 			res.status(403).json({ detail: "Forbidden" });
 			return;
 		}
-		const body = await readBody(req, res);
+		const body = await awaitBody(bodyPromise, res);
 		if (!body) return;
 		const parsed = StoreItemSchema.safeParse(body);
 		if (!parsed.success) {
@@ -453,9 +453,10 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /store/items/search
 	app.post("/store/items/search", async (req, res) => {
+		const bodyPromise = startBodyRead(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
-		const body = await readBody(req, res);
+		const body = await awaitBody(bodyPromise, res);
 		if (!body) return;
 		const parsed = StoreSearchSchema.safeParse(body);
 		if (!parsed.success) {
@@ -472,9 +473,10 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /runs/wait — blocking run
 	app.post("/runs/wait", async (req, res) => {
+		const bodyPromise = startBodyRead(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
-		const body = await readBody(req, res);
+		const body = await awaitBody(bodyPromise, res);
 		if (!body) return;
 
 		const parsed = RunCreateSchema.safeParse(body);
@@ -507,9 +509,10 @@ export function registerAgentProtocolRoutes(app, {
 
 	// POST /runs/stream — SSE run
 	app.post("/runs/stream", async (req, res) => {
+		const bodyPromise = startBodyRead(req, maxBodySize);
 		const authed = await authenticate(req, res);
 		if (!authed.ok) return;
-		const body = await readBody(req, res);
+		const body = await awaitBody(bodyPromise, res);
 		if (!body) return;
 
 		const parsed = RunCreateSchema.safeParse(body);
