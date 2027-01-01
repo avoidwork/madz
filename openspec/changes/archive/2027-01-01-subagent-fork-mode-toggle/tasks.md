@@ -21,4 +21,4 @@
 
 - [x] 4.1 Run lint (`npm run lint`) — must pass
 - [x] 4.2 Run scoped tests (`node --test tests/unit/deepAgents.test.js`) — must pass
-- [ ] 4.3 Verify app starts (`npm start` with timeout) — must not crash
+- [x] 4.3 Verify app starts (`npm start` with timeout) — must not crash
