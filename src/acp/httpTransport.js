@@ -120,9 +120,7 @@ export function registerAcpRoutes(app, options) {
 		}
 
 		if (!parsed.ok) {
-			res
-				.status(400)
-				.json(buildErrorResponse(null, ErrorCodes.PARSE_ERROR, parsed.error));
+			res.status(400).json(buildErrorResponse(null, ErrorCodes.PARSE_ERROR, parsed.error));
 			return;
 		}
 

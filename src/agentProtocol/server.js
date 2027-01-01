@@ -62,12 +62,10 @@ function zodMessage(err) {
  *   `GET /runs/:runId/status`.
  * @returns {void}
  */
-export function registerAgentProtocolRoutes(app, {
-	config = {},
-	dispatchProvider,
-	threadStore = {},
-	runManager = null,
-}) {
+export function registerAgentProtocolRoutes(
+	app,
+	{ config = {}, dispatchProvider, threadStore = {}, runManager = null },
+) {
 	const maxBodySize = config.maxBodySize || DEFAULT_MAX_BODY_SIZE;
 	const maxConcurrentRuns = config.maxConcurrentRuns || DEFAULT_MAX_CONCURRENT_RUNS;
 
@@ -283,26 +281,22 @@ export function registerAgentProtocolRoutes(app, {
 	});
 
 	// PATCH /threads/:threadId
-	app.patch(
-		"/threads/:threadId",
-		parseJsonBody,
-		async (req, res) => {
-			const authed = await authenticate(req, res);
-			if (!authed.ok) return;
-			if (!hasRole(authed.identity, "member")) {
-				res.status(403).json({ detail: "Forbidden" });
-				return;
-			}
-			const thread = requireThread(req.params.threadId, authed.identity, res);
-			if (!thread) return;
-			const parsed = ThreadPatchSchema.safeParse(req.body);
-			if (!parsed.success) {
-				res.status(400).json({ detail: zodMessage(parsed.error) });
-				return;
-			}
-			res.status(200).json(registry.patch(thread.thread_id, parsed.data));
-		},
-	);
+	app.patch("/threads/:threadId", parseJsonBody, async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		if (!hasRole(authed.identity, "member")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return;
+		}
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		const parsed = ThreadPatchSchema.safeParse(req.body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		res.status(200).json(registry.patch(thread.thread_id, parsed.data));
+	});
 
 	// DELETE /threads/:threadId
 	app.delete("/threads/:threadId", async (req, res) => {
@@ -340,173 +334,155 @@ export function registerAgentProtocolRoutes(app, {
 	});
 
 	// POST /threads/:threadId/state
-	app.post(
-		"/threads/:threadId/state",
-		parseJsonBody,
-		async (req, res) => {
-			const authed = await authenticate(req, res);
-			if (!authed.ok) return;
-			const thread = requireThread(req.params.threadId, authed.identity, res);
-			if (!thread) return;
-			const parsed = ThreadStateUpdateSchema.safeParse(req.body);
-			if (!parsed.success) {
-				res.status(400).json({ detail: zodMessage(parsed.error) });
-				return;
-			}
-			if (!checkpointer) {
-				res.status(503).json({ detail: "No checkpointer configured" });
-				return;
-			}
-			// Apply the update as a checkpoint write on the thread.
-			await checkpointer.putWrites(
-				{ configurable: { thread_id: thread.thread_id } },
-				"",
-				"__agent_protocol__",
-				{ values: parsed.data.values },
-			);
-			res.status(200).json({ status: "success" });
-		},
-	);
+	app.post("/threads/:threadId/state", parseJsonBody, async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const thread = requireThread(req.params.threadId, authed.identity, res);
+		if (!thread) return;
+		const parsed = ThreadStateUpdateSchema.safeParse(req.body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		if (!checkpointer) {
+			res.status(503).json({ detail: "No checkpointer configured" });
+			return;
+		}
+		// Apply the update as a checkpoint write on the thread.
+		await checkpointer.putWrites(
+			{ configurable: { thread_id: thread.thread_id } },
+			"",
+			"__agent_protocol__",
+			{ values: parsed.data.values },
+		);
+		res.status(200).json({ status: "success" });
+	});
 
 	// POST /store/items
-	app.post(
-		"/store/items",
-		parseJsonBody,
-		async (req, res) => {
-			const authed = await authenticate(req, res);
-			if (!authed.ok) return;
-			if (!hasRole(authed.identity, "member")) {
-				res.status(403).json({ detail: "Forbidden" });
-				return;
-			}
-			const parsed = StoreItemSchema.safeParse(req.body);
-			if (!parsed.success) {
-				res.status(400).json({ detail: zodMessage(parsed.error) });
-				return;
-			}
-			res.status(200).json(
+	app.post("/store/items", parseJsonBody, async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		if (!hasRole(authed.identity, "member")) {
+			res.status(403).json({ detail: "Forbidden" });
+			return;
+		}
+		const parsed = StoreItemSchema.safeParse(req.body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		res
+			.status(200)
+			.json(
 				store.put(
 					scopeNamespace(parsed.data.namespace, authed.identity.userId),
 					parsed.data.key,
 					parsed.data.value,
 				),
 			);
-		},
-	);
+	});
 
 	// POST /store/items/search
-	app.post(
-		"/store/items/search",
-		parseJsonBody,
-		async (req, res) => {
-			const authed = await authenticate(req, res);
-			if (!authed.ok) return;
-			const parsed = StoreSearchSchema.safeParse(req.body);
-			if (!parsed.success) {
-				res.status(400).json({ detail: zodMessage(parsed.error) });
-				return;
-			}
-			res.status(200).json(
-				store.search(scopeNamespace(parsed.data.namespace, authed.identity.userId), {
-					limit: parsed.data.limit,
-					offset: parsed.data.offset,
-				}),
-			);
-		},
-	);
+	app.post("/store/items/search", parseJsonBody, async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
+		const parsed = StoreSearchSchema.safeParse(req.body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		res.status(200).json(
+			store.search(scopeNamespace(parsed.data.namespace, authed.identity.userId), {
+				limit: parsed.data.limit,
+				offset: parsed.data.offset,
+			}),
+		);
+	});
 
 	// POST /runs/wait — blocking run
-	app.post(
-		"/runs/wait",
-		parseJsonBody,
-		async (req, res) => {
-			const authed = await authenticate(req, res);
-			if (!authed.ok) return;
+	app.post("/runs/wait", parseJsonBody, async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
 
-			const parsed = RunCreateSchema.safeParse(req.body);
-			if (!parsed.success) {
-				res.status(400).json({ detail: zodMessage(parsed.error) });
-				return;
-			}
-			const thread = resolveThread(parsed.data.thread_id, authed.identity.userId);
-			if (!claimThread(thread, res)) return;
+		const parsed = RunCreateSchema.safeParse(req.body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		const thread = resolveThread(parsed.data.thread_id, authed.identity.userId);
+		if (!claimThread(thread, res)) return;
 
-			const runId = randomUUID();
-			runningThreads.add(thread.thread_id);
-			activeRuns++;
-			try {
-				const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, null);
-				res.status(200).json({
-					run_id: runId,
-					thread_id: thread.thread_id,
-					status: "success",
-					values: { messages: [{ role: "assistant", content: result?.content || "" }] },
-				});
-			} catch (err) {
-				logger.error(`[agentProtocol] Run error: ${err.message}`);
-				res.status(500).json({ detail: "Run failed" });
-			} finally {
-				activeRuns--;
-				runningThreads.delete(thread.thread_id);
-			}
-		},
-	);
+		const runId = randomUUID();
+		runningThreads.add(thread.thread_id);
+		activeRuns++;
+		try {
+			const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, null);
+			res.status(200).json({
+				run_id: runId,
+				thread_id: thread.thread_id,
+				status: "success",
+				values: { messages: [{ role: "assistant", content: result?.content || "" }] },
+			});
+		} catch (err) {
+			logger.error(`[agentProtocol] Run error: ${err.message}`);
+			res.status(500).json({ detail: "Run failed" });
+		} finally {
+			activeRuns--;
+			runningThreads.delete(thread.thread_id);
+		}
+	});
 
 	// POST /runs/stream — SSE run
-	app.post(
-		"/runs/stream",
-		parseJsonBody,
-		async (req, res) => {
-			const authed = await authenticate(req, res);
-			if (!authed.ok) return;
+	app.post("/runs/stream", parseJsonBody, async (req, res) => {
+		const authed = await authenticate(req, res);
+		if (!authed.ok) return;
 
-			const parsed = RunCreateSchema.safeParse(req.body);
-			if (!parsed.success) {
-				res.status(400).json({ detail: zodMessage(parsed.error) });
-				return;
-			}
-			const thread = resolveThread(parsed.data.thread_id, authed.identity.userId);
-			if (!claimThread(thread, res)) return;
+		const parsed = RunCreateSchema.safeParse(req.body);
+		if (!parsed.success) {
+			res.status(400).json({ detail: zodMessage(parsed.error) });
+			return;
+		}
+		const thread = resolveThread(parsed.data.thread_id, authed.identity.userId);
+		if (!claimThread(thread, res)) return;
 
-			const runId = randomUUID();
-			res.writeHead(200, {
-				"Content-Type": "text/event-stream",
-				"Cache-Control": "no-cache",
-				Connection: "keep-alive",
-			});
+		const runId = randomUUID();
+		res.writeHead(200, {
+			"Content-Type": "text/event-stream",
+			"Cache-Control": "no-cache",
+			Connection: "keep-alive",
+		});
 
-			runningThreads.add(thread.thread_id);
-			activeRuns++;
-			let streamClosed = false;
-			// Client disconnects must not leak the counters.
-			res.on("close", () => {
-				streamClosed = true;
-			});
+		runningThreads.add(thread.thread_id);
+		activeRuns++;
+		let streamClosed = false;
+		// Client disconnects must not leak the counters.
+		res.on("close", () => {
+			streamClosed = true;
+		});
 
-			try {
-				res.write(formatSSE(buildMetadataEvent(runId, thread.thread_id)));
-				const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, (chunk) => {
-					if (!streamClosed && chunk.type === "message" && chunk.text) {
-						res.write(formatSSE(buildMessageEvent(chunk.text)));
-					}
-				});
-				if (!streamClosed) {
-					const values = { messages: [{ role: "assistant", content: result?.content || "" }] };
-					res.write(formatSSE(buildValuesEvent(values)));
-					res.write(formatSSE(buildEndEvent(values)));
+		try {
+			res.write(formatSSE(buildMetadataEvent(runId, thread.thread_id)));
+			const result = await dispatchProvider(lastUserMessage(parsed.data.input), null, (chunk) => {
+				if (!streamClosed && chunk.type === "message" && chunk.text) {
+					res.write(formatSSE(buildMessageEvent(chunk.text)));
 				}
-			} catch (err) {
-				logger.error(`[agentProtocol] Stream error: ${err.message}`);
-				if (!streamClosed) {
-					res.write(formatSSE(buildErrorEvent(err.message)));
-				}
-			} finally {
-				activeRuns--;
-				runningThreads.delete(thread.thread_id);
-				res.end();
+			});
+			if (!streamClosed) {
+				const values = { messages: [{ role: "assistant", content: result?.content || "" }] };
+				res.write(formatSSE(buildValuesEvent(values)));
+				res.write(formatSSE(buildEndEvent(values)));
 			}
-		},
-	);
+		} catch (err) {
+			logger.error(`[agentProtocol] Stream error: ${err.message}`);
+			if (!streamClosed) {
+				res.write(formatSSE(buildErrorEvent(err.message)));
+			}
+		} finally {
+			activeRuns--;
+			runningThreads.delete(thread.thread_id);
+			res.end();
+		}
+	});
 
 	// GET /runs/:runId/status — poll run state without streaming
 	app.get("/runs/:runId/status", async (req, res) => {
