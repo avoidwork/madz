@@ -53,6 +53,17 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 | `sandbox`       | `paths`                             | `["memory/", "skills/", "tmp/"]` | Allowed filesystem paths                                                                                                                                    |
 |                 | `permissions`                       | `["filesystem:read", ...]`       | Permission grants                                                                                                                                           |
 |                 | `skillScanPaths`                    | `["skills/", ".skills/"]`        | Skill discovery paths (comma-separated)                                                                                                                     |
+|                 | `fileTransfer.maxFileSize`          | `10485760`                        | Max file size in bytes for sandbox upload/download operations (10 MB)                                                                                       |
+|                 | `fileTransfer.uploadMappings`       | `{}`                              | Default upload path mappings (host path → sandbox path)                                                                                                     |
+|                 | `fileTransfer.downloadMappings`     | `{}`                              | Default download path mappings (sandbox path → host path)                                                                                                   |
+|                 | `cloud.enabled`                     | `false`                           | Enable cloud sandbox providers (opt-in)                                                                                                                     |
+|                 | `cloud.provider`                    | _(none)_                          | Provider: `e2b`, `daytona`, `modal`, `runloop`, `deno`, or `agentcore`; required when enabled                                                               |
+|                 | `cloud.ttl`                         | `3600`                            | Sandbox TTL in seconds                                                                                                                                      |
+|                 | `cloud.scope`                       | `thread`                          | Lifecycle scope: `thread`, `assistant`, or `static`                                                                                                         |
+|                 | `cloud.timeout`                     | `120000`                          | Default execution timeout in ms                                                                                                                             |
+|                 | `cloud.env`                         | `{}`                              | Default environment variables injected into the sandbox                                                                                                     |
+|                 | `cloud.template`                    | _(none)_                          | Provider-specific template/image identifier                                                                                                                |
+|                 | `policyHooks`                       | `[]`                              | Backend policy hook definitions: `{ name, hook: quota\|contentFilter\|auditLog, operations?, options? }`; evaluated before backend operations, fail-closed |
 | `api`           | `allowlist`                         | `[]`                             | Hosts the `api` tool may reach (exact host, `*.wildcard`, `host:port`, or origin URL; a bare host matches only the default port 80/443). Empty allows any host; internal addresses are not blocked by default |
 |                 | `rateLimit`                         | `10`                             | Max `api` requests per second, per host; `0` disables                                                                                                       |
 |                 | `maxRedirects`                      | `5`                              | Max redirects followed; each hop is re-validated; `0` returns 3xx responses as-is                                                                           |
@@ -68,6 +79,10 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `gc.enabled`                        | `true`                           | Enable V8 garbage collection                                                                                                                                |
 |                 | `gc.idleTimeoutMs`                  | `300000`                         | Idle timeout before GC triggers (ms)                                                                                                                        |
 |                 | `gc.maxGcPerHour`                   | `4`                              | Max GC calls per hour                                                                                                                                       |
+|                 | `consolidation.enabled`             | `false`                          | Enable scheduled memory consolidation (opt-in)                                                                                                              |
+|                 | `consolidation.cron`                | `0 3 * * *`                      | Cron schedule for the consolidation job                                                                                                                     |
+|                 | `consolidation.retentionDays`       | `90`                             | Ephemeral memories older than this are pruned during consolidation                                                                                          |
+|                 | `consolidation.promotionWindowDays` | `7`                              | Ephemeral memories from the last N days are candidates for promotion to canonical memory                                                                    |
 | `telemetry`     | `enabled`                           | `false`                          | Enable OpenTelemetry export                                                                                                                                 |
 |                 | `exporter.protocol`                 | `console`                        | Exporter protocol (`console`, `http`, `grpc`)                                                                                                               |
 |                 | `exporter.endpoint`                 | `http://localhost:4318`          | OTLP endpoint URL                                                                                                                                           |
@@ -94,6 +109,58 @@ Graceful shutdown flushes all buffered log entries to disk before process exit.
 |                 | `bundledSkills`                     | `true`                           | Load bundled `.skills/` skills; `false` loads only `reflection` from `.skills/`                                                                             |
 |                 | `bundledSkillOverrides`             | `[]`                             | Bundled skill names to keep when `bundledSkills` is `false`; purely additive, ignored when `bundledSkills` is `true`                                        |
 |                 | `generalPurposeAgent`               | `false`                          | Enable deepagents' auto-injected `general-purpose` catch-all subagent. Enable for open-ended tasks and prototyping that don't fit a specialized agent; keep `false` for strict tool governance. When enabled, the subagent inherits the orchestrator's model, tools, and permissions |
+|                 | `subagentForkMode`                  | `false`                          | Global kill switch for subagent fork mode; when `false`, any `mode: "fork"` on an agent definition is stripped and all subagents run isolated |
+|                 | `memory.enabled`                    | `true`                           | Use the durable agent store backend (with the `/memories/` composite-backend route); `false` falls back to the ephemeral in-memory store |
+|                 | `memory.namespace`                  | `thread`                         | Store namespace mode: `thread`, `assistant`, or `static` |
+|                 | `memory.storePath`                  | _(unset)_                        | Path for the persistent store file; defaults to `memory/store/store.json` when unset |
+|                 | `memory.readOnlyNamespaces`         | `{}`                             | Per-namespace read-only access control; mutations targeting a `readOnly: true` namespace are rejected |
+|                 | `pii.enabled`                       | `false`                          | Enable PII redaction at the model-call boundary (opt-in) |
+|                 | `pii.detectors`                     | email/redact, credit_card/mask   | Detector rules: `{ type, strategy: redact\|mask\|hash\|block, pattern? }`; built-in types are email, credit_card, ip, mac_address, url |
+|                 | `interruptOn`                       | `{}`                             | Per-tool human-in-the-loop review policies; `true` pauses for review, `false` auto-approves, or an object with `allowedDecisions` (approve/edit/reject/respond), `description`, `rejectionMessage` |
+|                 | `resilience.modelRetry.maxRetries`  | `0`                              | Retries on transient model errors (429, 5xx, network); `0` disables |
+|                 | `resilience.modelRetry.backoffFactor` | `2`                            | Exponential backoff multiplier between model retries |
+|                 | `resilience.modelRetry.initialDelayMs` | `1000`                         | Initial retry delay in ms |
+|                 | `resilience.toolRetry.maxRetries`   | `0`                              | Retries for allowlisted tools on transient errors; `0` disables |
+|                 | `resilience.toolRetry.tools`        | `[]`                             | Tool names eligible for retry; empty disables tool retry |
+|                 | `permissions`                       | `[]`                             | Declarative filesystem permission rules for the orchestrator (deepagents SDK rule objects); empty = no restrictions |
+|                 | `interpreterSubagents`              | `[]`                             | Allowlist of subagents dispatchable from the QuickJS interpreter's `task()` global; empty = all configured subagents |
+|                 | `interpreterSubagentConcurrency`    | `8`                              | Max concurrent `task()` subagent dispatches per interpreter evaluation |
+| `callLimits`    | `modelRunLimit`                     | _(unset)_                        | Max model calls per run (required when the section is present) |
+|                 | `modelThreadLimit`                  | _(unset)_                        | Max model calls per thread; only applied when a checkpointer is present |
+|                 | `toolRunLimit`                      | _(unset)_                        | Max tool calls per run (required when the section is present) |
+|                 | `toolThreadLimit`                   | _(unset)_                        | Max tool calls per thread; only applied when a checkpointer is present |
+| `fallbackModels` | `[]`                               | `[]`                             | Ordered `provider:model` fallback chain; first entry tried first; empty disables fallback |
+| `subAgentsFallbackModels` | `<agent>`                | `{}`                             | Per-subagent fallback chain overrides; an explicit empty list disables fallback for that subagent, an absent key inherits the global chain |
+| `subAgentsInterruptOn`    | `<agent>.<tool>`          | `{}`                             | Per-subagent interrupt-policy overrides; an explicit empty object disables interrupts for that subagent, an absent key inherits the orchestrator's config |
+| `compiledGraphs` | `<name>.path`                      | _(none)_                         | Project-local module file path exporting a pre-compiled LangGraph graph (validated against the project root; executes at import time) |
+|                 | `<name>.name`                       | _(none)_                         | Exported graph variable name |
+|                 | `<name>.description`                | _(none)_                         | Optional description for the delegation target |
+|                 | `<name>.tools`                      | _(none)_                         | Optional tool allowlist for the compiled graph |
+|                 | `<name>.mode`                       | _(none)_                         | `isolated` or `fork` execution mode |
+| `webhooks`      | `enabled`                           | `false`                          | Enable webhook delivery of async subagent notifications (opt-in) |
+|                 | `timeout`                           | `30000`                          | Per-attempt delivery timeout in ms |
+|                 | `maxAttempts`                       | `3`                              | Max delivery attempts (first try plus retries) |
+|                 | `endpoints.<name>.url`              | _(none)_                         | Endpoint URL to POST to; validated against the outbound URL policy at load and delivery time |
+|                 | `endpoints.<name>.events`           | `["*"]`                          | Subscribed events: `completed`, `failed`, `waiting`, or `*` |
+|                 | `endpoints.<name>.secret`           | _(none)_                         | HMAC-SHA256 signing secret, resolved from the environment; never committed |
+| `agui`          | `enabled`                           | `false`                          | Enable the AG-UI protocol HTTP server (opt-in) |
+|                 | `port`                              | `3001`                           | AG-UI server port |
+|                 | `host`                              | `127.0.0.1`                      | AG-UI server bind address |
+|                 | `allowedOrigins`                    | `["http://localhost:3000"]`      | Allowed CORS origins |
+|                 | `maxConnections`                    | `10`                             | Max concurrent SSE connections |
+|                 | `streamEnabled`                     | `true`                           | Enable the LangGraph-protocol stream channel (`POST /agui/stream`) |
+| `acp`           | `enabled`                           | `false`                          | Enable the stdio-based ACP server exposing madz agents to IDEs (opt-in) |
+|                 | `maxConcurrentRequests`             | `5`                              | Max concurrent ACP requests |
+|                 | `requestTimeoutMs`                  | `120000`                         | ACP request timeout in ms |
+|                 | `exposeSkills`                      | `true`                           | Expose skills to the ACP client |
+|                 | `loadMemory`                        | `true`                           | Load memory context into the agent |
+|                 | `exposeSlashCommands`               | `true`                           | Expose slash commands to the ACP client |
+|                 | `editor.type`                       | _(empty)_                        | Editor identifier (e.g. `zed`, `jetbrains`, `vscode`, `neovim`) |
+|                 | `editor.workspaceRoot`              | _(empty)_                        | Workspace root override (defaults to cwd) |
+|                 | `editor.autoApprove`                | `false`                          | Auto-approve tool calls without user confirmation |
+| `dynamicPrompt` | `enabled`                           | `false`                          | Enable dynamic system prompt sections (opt-in) |
+|                 | `maxSectionChars`                   | `8000`                           | Max characters per dynamic section; larger sections are dropped |
+|                 | `fragments`                         | `[]`                             | Declarative fragments: `{ when: { featureFlag }, text }`; appended when the run's context feature flag is enabled |
 | `mcp`           | `<name>.transport`                  | _(none)_                         | MCP transport (`stdio`, `http`, `sse`)                                                                                                                      |
 |                 | `<name>.command`                    | _(none)_                         | Command for `stdio` servers                                                                                                                                 |
 |                 | `<name>.args`                       | `[]`                             | Args for `stdio` servers                                                                                                                                    |
@@ -406,3 +473,228 @@ The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves
 | -------------------- | -------- | ------------------------------------ |
 | `WEB_RELAY_ENABLED`  | `false`  | Enable the web SSH terminal relay    |
 | `WEB_RELAY_PORT`     | `3000`   | Web server port for the relay        |
+
+### Resilience & Fallback
+
+The `agent.resilience` section adds transient-error retry to the agent stack; the top-level `fallbackModels` section adds model fallback. Both are opt-in — the defaults are no-op values, so an unconfigured config changes nothing.
+
+```yaml
+agent:
+  resilience:
+    modelRetry:
+      maxRetries: 0        # retries on transient model errors (429, 5xx, network)
+      backoffFactor: 2     # exponential backoff multiplier
+      initialDelayMs: 1000 # initial retry delay
+    toolRetry:
+      maxRetries: 0        # retries for allowlisted tools
+      tools: []            # tool names eligible for retry; empty disables
+
+fallbackModels:            # ordered provider:model chain; first entry tried first
+  - openai:gpt-4o
+  - anthropic:claude-sonnet-4-20250514
+
+subAgentsFallbackModels:   # per-subagent overrides; absent key inherits the global chain
+  coding: []               # explicit empty list disables fallback for that subagent
+```
+
+- **Model retry** re-dispatches the model call on transient errors (HTTP 429, 5xx, network timeouts, connection resets) with exponential backoff. It never retries 4xx client errors or user aborts.
+- **Tool retry** applies only to tools named in `tools`; an empty list disables it entirely.
+- **Fallback** walks the `provider:model` chain in order when the primary model fails with a transient error (408/429/5xx or a network error). Per-subagent chains in `subAgentsFallbackModels` override the global chain by agent name.
+
+### Call Limits
+
+The `callLimits` section caps model and tool invocations per run and per thread — runaway protection for long agent loops. The whole section is optional; when present, the run limits are required and the thread limits are optional.
+
+```yaml
+callLimits:
+  modelRunLimit: 50      # max model calls per run
+  modelThreadLimit: 500  # max model calls per thread (checkpointer required)
+  toolRunLimit: 100      # max tool calls per run
+  toolThreadLimit: 1000  # max tool calls per thread (checkpointer required)
+```
+
+When configured, the orchestrator registers the langchain model-call-limit and tool-call-limit middleware. Thread limits only apply when a checkpointer is present, because thread-level counting requires state persisted across runs.
+
+### PII Redaction
+
+The `agent.pii` section redacts personally identifiable information at the model-call boundary, before any request leaves the process. It is opt-in: when `enabled` is `false` (the default) no PII middleware is registered.
+
+```yaml
+agent:
+  pii:
+    enabled: false
+    detectors:
+      - type: email
+        strategy: redact
+      - type: credit_card
+        strategy: mask
+```
+
+- **`type`** names a built-in detector (`email`, `credit_card`, `ip`, `mac_address`, `url`) or a custom type; a custom type requires a `pattern` regex string.
+- **`strategy`** controls how matches are handled: `redact` (remove), `mask` (partially obscure), `hash`, or `block` (reject the call).
+
+### Human-in-the-Loop (interruptOn)
+
+The `agent.interruptOn` section gates individual tools behind a human review step. The map key is a tool name; the value is `true` (pause, allow all decisions), `false` (auto-approve), or a policy object. Empty by default — no tool is gated.
+
+```yaml
+agent:
+  interruptOn:
+    email-send: true
+    file-delete:
+      allowedDecisions: [approve, reject]  # subset of approve/edit/reject/respond
+      description: "Delete a file permanently"
+      rejectionMessage: "File deletion rejected by reviewer"
+
+subAgentsInterruptOn:      # per-subagent overrides; absent key inherits the orchestrator's config
+  coding:
+    file-delete: true
+```
+
+- **`allowedDecisions`** restricts which reviewer decisions the tool accepts (at least one of `approve`, `edit`, `reject`, `respond`; defaults to all four).
+- **`description`** customizes the approval prompt; **`rejectionMessage`** is the fallback feedback text when the user rejects without supplying their own.
+- `subAgentsInterruptOn` applies the same shape per subagent; an explicit empty object disables interrupts for that subagent.
+
+### Memory Consolidation
+
+The `memory.consolidation` section schedules a periodic job that prunes stale ephemeral memories and promotes recent ones to canonical memory. It is opt-in and registers a `memory-consolidation` cron job when enabled.
+
+```yaml
+memory:
+  consolidation:
+    enabled: false
+    cron: "0 3 * * *"        # daily at 03:00
+    retentionDays: 90        # prune ephemeral memories older than this
+    promotionWindowDays: 7   # ephemeral memories from the last N days are promotion candidates
+```
+
+### Cloud Sandbox Providers
+
+The `sandbox.cloud` section opts into remote sandbox execution environments. Credentials are never stored in config — they come from environment variables only.
+
+```yaml
+sandbox:
+  cloud:
+    enabled: false
+    provider: e2b            # e2b | daytona | modal | runloop | deno | agentcore
+    ttl: 3600                # sandbox TTL in seconds
+    scope: thread            # thread | assistant | static
+    timeout: 120000          # default execution timeout in ms
+    env: {}                  # default env vars injected into the sandbox
+    template: ""             # provider-specific template/image identifier
+```
+
+- **`scope`** controls the sandbox lifecycle: `thread` (one per conversation thread, default), `assistant` (one per assistant identity, shared across threads), or `static` (one long-lived sandbox for the process lifetime).
+- **`provider`** is required when `enabled` is `true`.
+
+### Sandbox File Transfer & Policy Hooks
+
+The `sandbox.fileTransfer` section configures upload/download between the host and remote sandbox environments; `sandbox.policyHooks` adds programmatic access control in front of backend file operations.
+
+```yaml
+sandbox:
+  fileTransfer:
+    maxFileSize: 10485760    # 10 MB cap per transfer
+    uploadMappings: {}       # host path → sandbox path defaults
+    downloadMappings: {}     # sandbox path → host path defaults
+  policyHooks:
+    - name: write-quota
+      hook: quota            # quota | contentFilter | auditLog
+      operations: [write, edit]
+      options:
+        maxBytes: 104857600
+```
+
+- **Policy hooks** are evaluated before backend operations (`read`, `readRaw`, `write`, `edit`, `delete` — or all operations when `operations` is omitted). Evaluation is fail-closed: a hook error blocks the operation.
+- Config is data, not code — each entry references a registered hook by name (`quota`, `contentFilter`, `auditLog`); unknown names fail config validation.
+
+### Webhooks
+
+The `webhooks` section delivers async subagent lifecycle notifications (`completed`, `failed`, `waiting`) to operator-configured HTTP endpoints. It lives in server-side config so the model cannot add an endpoint or enable delivery. **Module implemented; production wiring pending** — the delivery module (`src/sandbox/webhookDelivery.js`) exists but is not yet invoked by the agent runtime.
+
+```yaml
+webhooks:
+  enabled: false
+  timeout: 30000        # per-attempt timeout in ms
+  maxAttempts: 3        # first try plus two retries
+  endpoints:
+    ci:
+      url: https://ci.example.com/hooks/madz
+      events: [completed, failed]
+      secret: ""        # HMAC-SHA256 signing secret, resolved from the environment
+```
+
+- The endpoint URL is validated against the outbound URL policy at config load and again at delivery time, so a bad entry cannot become an SSRF vector.
+- The signing secret is a credential: resolve it from the environment (e.g. `WEBHOOKS_ENDPOINTS_<NAME>_SECRET`), never commit it.
+
+### AG-UI Server
+
+The `agui` section controls the AG-UI protocol HTTP server (`src/web/aguiServer.js`) that exposes typed event streams to AG-UI-compatible frontends. See [WEB_STREAMING.md](./WEB_STREAMING.md) for the endpoint and event details.
+
+```yaml
+agui:
+  enabled: false
+  port: 3001
+  host: 127.0.0.1
+  allowedOrigins:
+    - http://localhost:3000
+  maxConnections: 10
+  streamEnabled: true
+```
+
+- **`host`** defaults to loopback; bind to a non-loopback address only behind your own auth/reverse proxy.
+- **`allowedOrigins`** gates CORS for browser clients; update it when the frontend origin changes.
+- **`streamEnabled`** toggles the LangGraph-protocol stream channel (`POST /agui/stream`).
+
+### ACP Server
+
+The `acp` section controls the stdio-based Agent Client Protocol server (`src/acp/`) that exposes madz agents to IDEs and editors over ACP.
+
+```yaml
+acp:
+  enabled: false
+  maxConcurrentRequests: 5
+  requestTimeoutMs: 120000
+  exposeSkills: true
+  loadMemory: true
+  exposeSlashCommands: true
+  editor:
+    type: ""              # e.g. zed, jetbrains, vscode, neovim
+    workspaceRoot: ""     # defaults to cwd
+    autoApprove: false    # auto-approve tool calls without user confirmation
+```
+
+- **`autoApprove`** bypasses tool-call confirmation — leave it `false` unless the editor enforces its own review flow.
+- The remaining booleans gate what the client sees: skills, memory context, and slash commands.
+
+### Dynamic Prompt
+
+The `dynamicPrompt` section appends declarative prompt fragments to the system message when a runtime feature flag is enabled in the run's context. It is opt-in; with no configuration, no dynamic sections are appended.
+
+```yaml
+dynamicPrompt:
+  enabled: false
+  maxSectionChars: 8000   # larger sections are dropped
+  fragments:
+    - when:
+        featureFlag: beta_search
+      text: "Search results may be incomplete in beta mode."
+```
+
+A fragment's text is appended only when the run's context has `featureFlags[featureFlag] === true` (see the multi-tenancy context schema in [FEATURES.md](./FEATURES.md)).
+
+### Compiled Graphs
+
+The `compiledGraphs` section registers pre-compiled LangGraph graphs as delegation targets. Each entry names a project-local module file and the exported graph variable.
+
+```yaml
+compiledGraphs:
+  triage:
+    path: ./graphs/triage.js   # project-local only; bare package specifiers are rejected
+    name: triageGraph
+    description: "Classifies inbound requests"
+    tools: []                  # optional tool allowlist
+    mode: isolated             # isolated | fork
+```
+
+> **Security note:** allowlisted module files execute at import time. Only point `path` at trusted project-local files.

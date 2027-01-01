@@ -28,6 +28,7 @@ The threat model covers the runtime components:
 - **Config & secrets** — `config.yaml`, `src/config/`
 - **Telemetry** — `src/telemetry/` (redaction)
 - **Persistence** — memory, checkpoints, vector search (SQLite)
+- **Integration servers** — `src/web/` (AG-UI, SSH relay), `src/acp/` (Agent Client Protocol), `src/agentProtocol/` (HTTP agent protocol), `src/run/` (run continuation)
 
 **Out of scope:** the security of the LLM provider's own infrastructure, the host OS hardening, and the security of third-party APIs madz integrates with.
 
@@ -103,6 +104,11 @@ The threat model covers the runtime components:
 | Config loading    | `src/config/loader.js`                       | YAML + env var resolution + Zod validation                                                                                                                                 |
 | Telemetry         | `src/telemetry/redaction.js`                 | Redacts sensitive span attributes                                                                                                                                          |
 | CLI entry         | `index.js`                                   | `--message`, `--session`, chat/interactive modes                                                                                                                           |
+| AG-UI server      | `src/web/aguiServer.js`                      | Opt-in HTTP/SSE server for AG-UI frontends; loopback bind by default, origin allowlist, connection cap                                                                    |
+| ACP server        | `src/acp/`                                   | Opt-in stdio Agent Client Protocol server for IDE/editor clients; `editor.autoApprove` gates tool confirmation                                                             |
+| Agent Protocol    | `src/agentProtocol/`                         | Opt-in HTTP server (`--agent-protocol`); API-key or JWT (HS256) auth with `viewer`/`member`/`admin` roles, timing-safe key comparison                                      |
+| SSH terminal relay| `src/web/relay.js`, `src/web/sshServer.js`   | Opt-in browser terminal relay to the container shell; Origin validation against CSWSH                                                                                      |
+| Webhook delivery  | `src/sandbox/webhookDelivery.js`             | Opt-in outbound HTTP notifications; URL validated against the outbound policy, HMAC-SHA256 signed (module implemented; production wiring pending)                          |
 
 ---
 
@@ -142,10 +148,12 @@ The threat model covers the runtime components:
 - Tools have Zod schemas (`src/tools/*/index.js`) validating inputs.
 - URL filter allows only `http:`/`https:` and blocks non-allowlisted hosts (when an allowlist is set).
 - Sandbox permissions scope what a skill can do.
+- **Human-in-the-loop gating** — `agent.interruptOn` (and `subAgentsInterruptOn` for subagents) pauses a tool call for human review before it executes, with configurable decisions (`approve`, `edit`, `reject`, `respond`). It is opt-in and empty by default, so operators must explicitly list the tools they want gated.
+- **PII redaction** — `agent.pii` (opt-in) redacts/masks/hashes/blocks configured PII patterns at the model-call boundary, limiting what sensitive content crosses boundary C.
 
 **Gaps / recommendations:**
 
-- There is no "dangerous action" confirmation gate for tools like email-send or file-delete. Consider an approval/interrupt mechanism for high-impact tools.
+- The HITL gate exists but is **off by default** — a deployment that does not configure `interruptOn` still has no confirmation gate for tools like email-send or file-delete. Consider shipping a default policy for high-impact tools.
 - Prompt injection is fundamentally an LLM problem; the harness should treat tool outputs as untrusted input and avoid echoing them back into prompts without sanitization.
 
 ### 6.3 SSRF via Tool URLs (Boundary D)
@@ -247,6 +255,10 @@ The threat model covers the runtime components:
 | Skill metadata validation                      | `validator.js`                                | ✅ Implemented                                                                                                           |
 | Telemetry redaction                            | `redaction.js`                                | ✅ Implemented                                                                                                           |
 | Zod input validation                           | `src/tools/*/index.js`                        | ✅ Implemented                                                                                                           |
+| Human-in-the-loop tool gating                  | `src/agent/hitlMiddleware.js`, `agent.interruptOn` | ✅ Implemented (opt-in; empty by default)                                                                          |
+| PII redaction at the model boundary            | `src/agent/piiMiddleware.js`, `agent.pii`     | ✅ Implemented (opt-in; default `false`)                                                                                 |
+| Sandbox policy hooks (fail-closed)             | `src/agent/policyHooks.js`, `sandbox.policyHooks` | ✅ Implemented (opt-in; hook error blocks the operation)                                                            |
+| Agent Protocol auth (API key / JWT HS256)      | `src/agentProtocol/auth.js`                   | ✅ Implemented (timing-safe key compare; roles `viewer`/`member`/`admin`)                                                |
 | Auth modes (jwt/apikey/none)                   | AGENTS.md                                     | ⚠️ Verify implementation                                                                                                 |
 | Skill permission enforcement                   | —                                             | ❌ Declarative only (`permissions` is validated, never enforced)                                                         |
 | Env var whitelist                              | —                                             | ❌ Removed with `envInjector.js`; `sandbox.env.allowlist` has no consumer                                                |
@@ -262,10 +274,11 @@ The threat model covers the runtime components:
 2. **Default-deny outbound allowlist** — Internal addresses are not blocked unless an allowlist is configured. Require an allowlist for the `api` tool, and consider the same for the other network tools. Optionally add DNS resolution to catch allowlisted names that resolve internally.
 3. **Redirect re-validation in other tools** — `api` and `graphql` re-validate every redirect hop; any new tool that fetches caller-influenced URLs should apply the same manual-redirect approach.
 4. **Shell injection in cron command** — Verify the `--message` argument is properly escaped when building the derived command from skill + input.
-5. **Dangerous-action approval** — Add a confirmation gate for high-impact tools (email send, file delete).
+5. **Dangerous-action approval** — The HITL gate (`agent.interruptOn`) now exists, but it is opt-in and empty by default. Ship or document a default policy gating high-impact tools (email send, file delete) so unconfigured deployments are not silently unprotected.
 6. **Dependency remediation** — Track and remediate the 14 npm vulnerabilities (issue #1059).
 7. **Schedules directory integrity** — Ensure the schedules directory is not writable by untrusted processes.
 8. **Add a trust gate for project skills** — Project skills are loaded without any trust check (there is no `trustProjectSkills` setting); consider requiring explicit opt-in before loading skills from untrusted repos.
+9. **Integration server exposure** — AG-UI, ACP, Agent Protocol, and the SSH relay are each opt-in and loopback-bound by default, but any operator who binds them to a non-loopback interface widens the attack surface. Document the auth requirements (Agent Protocol keys/JWT, AG-UI origin allowlist, relay Origin validation) before exposing any of them.
 
 ---
 

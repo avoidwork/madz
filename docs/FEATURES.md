@@ -66,6 +66,8 @@ Agent definitions are consolidated in `src/agent/agentDefinitions.js` (a data-dr
 
 The orchestrator also manages two filesystem backends via the deepagents `CompositeBackend`: the core working directory and the memory context directory.
 
+**Subagent execution modes:** Subagents run isolated by default. `agent.subagentForkMode` is a global kill switch — when `false` (the default), any `mode: "fork"` declared on an agent definition is stripped before the spec reaches the deepagents SDK; when `true`, fork-capable agents inherit the parent's conversation history (compacted) at the cost of prompt-cache prefixes. The QuickJS code interpreter's `task()` global can dispatch subagents directly, gated by the `agent.interpreterSubagents` allowlist (empty = all configured subagents) and capped by `agent.interpreterSubagentConcurrency` (default 8). The `compiledGraphs` config section registers pre-compiled LangGraph graphs as additional delegation targets — see [CONFIGURATION.md](./CONFIGURATION.md#compiled-graphs).
+
 ### Built-in Tools
 
 All built-in tools are defined in `src/tools/` and registered as LangChain tools, gated by sandbox permissions.
@@ -356,11 +358,21 @@ Together, these layers create a system that remembers what matters while natural
 
 **Memory tool actions:** `create` (new memory), `read` (get by key), `update` (modify by key), `delete` (remove by key), `list` (all memories, optional query filter)
 
+**Cross-session store:** When `agent.memory.enabled` is `true` (the default), the orchestrator uses a durable store backend (`src/agent/storeBackend.js`, a `PersistentStore` writing to `memory/store/store.json` by default) instead of the ephemeral in-memory store, and the `/memories/` path prefix routes through the composite backend. `agent.memory.namespace` selects the namespace mode (`thread`, `assistant`, or `static`), and `agent.memory.readOnlyNamespaces` rejects mutations targeting read-only namespaces.
+
+**Consolidation:** When `memory.consolidation.enabled` is `true`, a `memory-consolidation` cron job (`0 3 * * *` by default) prunes ephemeral memories older than `retentionDays` (90) and promotes recent ones (within `promotionWindowDays`, 7) to canonical memory. See [CONFIGURATION.md](./CONFIGURATION.md#memory-consolidation).
+
 ### Sandbox RTE
 
 Filesystem and network access for built-in tools is constrained by `src/sandbox/`: `pathResolver.js` enforces an allowlist/denylist of paths (negative `!exclude/` rules win, traversal outside allowed roots is blocked), and `urlFilter.js` allows only `http:` and `https:` URLs and applies an optional hostname allowlist (a bare host matches only the scheme's default port; use `host:port` for others). It does not block internal or private addresses on its own; configure an allowlist if you need that.
 
 Skills themselves are `SKILL.md` instruction files interpreted by the agent — they are not spawned into a separate process. There is no per-skill time limit, memory cap, or env-var filter; the container boundary is the isolation boundary. See [THREAT_MODEL.md](docs/THREAT_MODEL.md) for the honest boundary description.
+
+**Cloud sandbox providers:** `sandbox.cloud` opts into remote execution environments — `e2b`, `daytona`, `modal`, `runloop`, `deno`, or `agentcore` — with a configurable TTL (default 3600s), lifecycle scope (`thread`, `assistant`, or `static`), execution timeout (default 120s), injected env vars, and an optional provider template. Credentials come from environment variables only, never from config.
+
+**File transfer:** `sandbox.fileTransfer` configures upload/download between the host and remote sandboxes — a per-transfer size cap (default 10 MB) and default path mappings in each direction. **Module implemented; production wiring pending** — the transfer module (`src/sandbox/fileTransfer.js`) exists but is not yet invoked by the agent runtime.
+
+**Policy hooks:** `sandbox.policyHooks` adds programmatic access control in front of backend file operations. Each entry references a registered hook (`quota`, `contentFilter`, `auditLog`) by name, optionally restricted to a subset of `read`/`readRaw`/`write`/`edit`/`delete` operations. Evaluation is fail-closed: a hook error blocks the operation.
 
 ### Telemetry
 
@@ -398,3 +410,39 @@ The browser-based SSH terminal relay is a standalone service (`src/web/relay.js`
 The frontend is air-gapped: woodland (a standalone secure HTTP framework) serves the static assets, and the xterm.js assets are bundled locally under `web/vendor/` with no CDN dependency. The WebSocket relay is attached to the underlying http server's `upgrade` event, restricted to the `/ws` route only, with Origin validation as the primary defense against cross-site WebSocket hijacking (CSWSH).
 
 The relay is opt-in via the `WEB_RELAY_ENABLED=true` env var, which maps to `config.webRelay.enabled` through the config loader's schema-driven reverse map. The user specifies the exposed port and does port mapping by config — the Dockerfile does not hardcode EXPOSE.
+
+### Resilience & Fallback
+
+The agent stack is opt-in resilient to transient failures. `agent.resilience.modelRetry` re-dispatches model calls that fail with transient errors (HTTP 429, 5xx, network timeouts, connection resets) with exponential backoff (`backoffFactor` 2, `initialDelayMs` 1000); it never retries 4xx client errors or user aborts. `agent.resilience.toolRetry` retries only the tools named in its `tools` list. The top-level `fallbackModels` section defines an ordered `provider:model` chain walked when the primary model fails with a transient error (408/429/5xx or a network error); `subAgentsFallbackModels` overrides the chain per subagent. All defaults are no-op — an unconfigured config changes nothing. See [CONFIGURATION.md](./CONFIGURATION.md#resilience--fallback).
+
+### Call Limits
+
+The `callLimits` section caps model and tool invocations per run and per thread — runaway protection for long agent loops. When configured, the orchestrator registers the langchain model-call-limit and tool-call-limit middleware. Thread limits only apply when a checkpointer is present, because thread-level counting requires state persisted across runs.
+
+### PII Redaction
+
+`agent.pii` redacts personally identifiable information at the model-call boundary, before any request leaves the process. It is opt-in (default `false`); when enabled, the default detectors redact emails and mask credit-card numbers. Built-in detector types are `email`, `credit_card`, `ip`, `mac_address`, and `url`; custom types take a `pattern` regex. Strategies are `redact`, `mask`, `hash`, or `block`.
+
+### Human-in-the-Loop
+
+`agent.interruptOn` gates individual tools behind a human review step: `true` pauses for review, `false` auto-approves, or a policy object restricts `allowedDecisions` (a subset of `approve`, `edit`, `reject`, `respond`) and customizes the prompt (`description`) and rejection feedback (`rejectionMessage`). `subAgentsInterruptOn` applies per-subagent overrides; an absent key inherits the orchestrator's configuration. Empty by default — no tool is gated. See [CONFIGURATION.md](./CONFIGURATION.md#human-in-the-loop-interrupton).
+
+### Integration Servers
+
+madz can expose its agents through three protocol servers, each opt-in and each bound to loopback by default:
+
+- **AG-UI** (`agui` config, `src/web/aguiServer.js`) — an HTTP server exposing typed event streams (SSE) to AG-UI-compatible frontends, including a LangGraph-protocol stream channel (`POST /agui/stream`). See [WEB_STREAMING.md](./WEB_STREAMING.md).
+- **ACP** (`acp` config, `src/acp/`) — a stdio-based Agent Client Protocol server exposing madz agents to IDEs and editors, with gates for skills, memory context, and slash commands, and an `editor.autoApprove` switch for tool-call confirmation.
+- **Agent Protocol** (`src/agentProtocol/`) — an HTTP server (`--agent-protocol` CLI mode) exposing threads and agent runs, with API-key or JWT (HS256) authentication and `viewer`/`member`/`admin` roles. It is configured via environment variables (`MADZ_AGENT_PROTOCOL_API_KEYS`, `MADZ_AGENT_PROTOCOL_API_KEY`, `MADZ_AGENT_PROTOCOL_JWT_SECRET`) rather than a config schema section; the server requires `enabled: true` and defaults to port 8123 on `127.0.0.1`.
+
+### Run Continuation
+
+The run layer (`src/run/`) lets a client disconnect mid-stream and reconnect to the same run. A run manager tracks active runs and buffers their events; an observer fans events out to connected clients, and a reconnect endpoint issues single-use tokens (hashed, 30-second TTL, max 5 attempts) that let a dropped client resume the stream without replaying from the start. See [STREAMING.md](./STREAMING.md).
+
+### Multi-Tenancy Context
+
+Agent runs carry an optional structured context — `userId`, `sessionId`, `featureFlags`, `model`, and `cwd` (all optional) — that flows through the agent stack. Feature flags gate declarative dynamic prompt fragments (`dynamicPrompt` config): a fragment's text is appended to the system message only when the run's context has `featureFlags[<name>] === true`. This lets one deployment serve per-tenant or per-user prompt behavior without forking configuration.
+
+### Webhooks
+
+The `webhooks` config section delivers async subagent lifecycle notifications (`completed`, `failed`, `waiting`) to operator-configured HTTP endpoints, with per-endpoint event subscriptions, HMAC-SHA256 signing (secret resolved from the environment), retry with a per-attempt timeout, and URL validation against the outbound policy at load and delivery time. **Module implemented; production wiring pending** — the delivery module (`src/sandbox/webhookDelivery.js`) exists but is not yet invoked by the agent runtime.

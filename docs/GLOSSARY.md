@@ -33,7 +33,23 @@ Persists LangGraph state between turns. madz uses `SqliteSaver` (default, SQLite
 
 ### Middleware
 
-Functions that wrap the model call. madz adds `createCodeInterpreterMiddleware()` (from `@langchain/quickjs`) and, when `rateLimit.maxTokensMinute > 0`, `createTokenBudgetMiddleware()`. Composition order is **first = outermost, last = innermost**.
+Functions that wrap the model call. madz adds `createCodeInterpreterMiddleware()` (from `@langchain/quickjs`), `createTokenBudgetMiddleware()` (when `rateLimit.maxTokensMinute > 0`), `createModelFallbackMiddleware()` (when `fallbackModels` is set), `createHitlMiddleware()` (when `agent.interruptOn` is set), `createDynamicSystemPromptMiddleware()` (when `dynamicPrompt.enabled`), and `createSkillsMiddleware()`. Composition order is **first = outermost, last = innermost**.
+
+### Fallback Chain
+
+An ordered list of `provider:model` entries under the `fallbackModels` config key. When the primary model fails with a retryable error (408, 429, 5xx, or a network error), `modelFallbackMiddleware.js` walks the chain until one succeeds. Client errors (4xx) and aborts are never retried.
+
+### Compiled Graph
+
+A pre-built LangGraph loaded from a file path via the `compiledGraphs` config key, exposed to the orchestrator as a tool. Each entry declares `path`, `name`, and optional `description`, `tools`, and `mode` (`isolated` or `fork`).
+
+### Policy Hook
+
+A sandbox-level interceptor configured under `sandbox.policyHooks`. Each hook has a `name`, a `hook` type (`quota`, `contentFilter`, or `auditLog`), optional `operations` (`read`, `readRaw`, `write`, `edit`, `delete`), and `options`. Hooks fail closed — an error blocks the operation.
+
+### Projection
+
+A named view over agent state channels, rendered in the TUI's PROJECTIONS panel. Built-in projections are `todos`, `reports`, and `sandbox`; additional projections can be registered in config and fall back to a JSON renderer.
 
 ## Tools
 
@@ -77,6 +93,14 @@ Autonomously captured moments (victories, frustrations, insights) with automatic
 
 A daily-generated memory produced by a cron job (`30 23 * * *`) that runs the reflection skill. Stored as canonical memories with `createdDate` and `updatedDate` metadata.
 
+### Consolidation
+
+A scheduled job (`memory-consolidation`, cron `0 3 * * *` by default) that distills recent memories into durable ones, governed by `memory.consolidation` in `config.yaml` (`retentionDays`, `promotionWindowDays`). Implemented in `src/memory/consolidate.js`.
+
+### Persistent Store
+
+A cross-session key-value store backed by a JSON file (default `memory/store/store.json`), implemented in `src/agent/storeBackend.js`. Selected via `agent.memory.storeBackend`.
+
 ## Sandbox
 
 ### Sandbox
@@ -113,7 +137,7 @@ The algorithm that merges vector and full-text search results. Each result's ran
 
 ### Panel
 
-A full-screen view in the TUI. The conversation view is the default; `skills`, `memory`, `settings`, `sessions`, `projects`, and `subagents` are separate panels toggled via commands or Tab.
+A full-screen view in the TUI. The conversation view is the default; `skills`, `memory`, `settings`, `sessions`, `projects`, `subagents`, `todos`, and `projections` are separate panels toggled via commands.
 
 ### File Picker
 
