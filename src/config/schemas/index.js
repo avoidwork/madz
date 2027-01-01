@@ -14,7 +14,7 @@ export {
 } from "./cloudSandbox.js";
 export { ApiSchema, ApiCredentialSchema } from "./api.js";
 export { BrowserSchema } from "./browser.js";
-export { MemorySchema, MemoryGcSchema } from "./memory.js";
+export { MemorySchema, MemoryGcSchema, MemoryConsolidationSchema } from "./memory.js";
 export { TelemetrySchema, TelemetryExporterSchema } from "./telemetry.js";
 export { SchedulesSchema, ScheduleEntrySchema } from "./schedules.js";
 export { TuiSchema } from "./tui.js";

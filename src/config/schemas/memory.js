@@ -7,6 +7,17 @@ const MemoryGcSchema = z.object({
 });
 
 /**
+ * Background memory consolidation (dreaming pattern) configuration.
+ * @type {z.ZodObject}
+ */
+export const MemoryConsolidationSchema = z.object({
+	enabled: z.boolean().default(true),
+	cron: z.string().default("0 3 * * *"),
+	retentionDays: z.number().int().min(0).default(90),
+	notify: z.boolean().default(false),
+});
+
+/**
  * Memory storage configuration section.
  * @type {z.ZodObject}
  */
@@ -22,4 +33,10 @@ export const MemorySchema = z.object({
 	maxEntries: z.number().int().positive().default(100),
 	maxTodos: z.number().int().positive().default(100),
 	gc: MemoryGcSchema.default({ enabled: true, idleTimeoutMs: 300000, maxGcPerHour: 4 }),
+	consolidation: MemoryConsolidationSchema.default({
+		enabled: true,
+		cron: "0 3 * * *",
+		retentionDays: 90,
+		notify: false,
+	}),
 });

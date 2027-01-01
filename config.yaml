@@ -98,6 +98,11 @@ loopDetection:
 memory:
   checkpointsDir: memory/checkpoints/
   contextDir: memory/context/
+  consolidation:
+    cron: "0 3 * * *"
+    enabled: true
+    notify: false
+    retentionDays: 90
   directory: memory/
   ephemeralLimit: 5
   gc:
