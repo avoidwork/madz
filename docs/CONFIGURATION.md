@@ -679,22 +679,32 @@ webhooks:
 
 ### ACP Server
 
-The `acp` section controls the stdio-based Agent Client Protocol server (`src/acp/`) that exposes madz agents to IDEs and editors over ACP.
+The `acp` section controls the Agent Client Protocol server (`src/acp/`) that exposes madz agents to IDEs and editors. It supports two transports: **stdio** (the default — the editor spawns madz as a child process and talks JSON-RPC over stdin/stdout) and **http** (a woodland-based server for containerized or remote deployments where the editor cannot spawn madz directly).
 
 ```yaml
 acp:
   enabled: false
+  transport: stdio        # stdio | http
+  port: 3900              # http transport only
+  host: 127.0.0.1         # http transport only; use 0.0.0.0 to expose beyond the container
+  allowedOrigins: []      # http transport only; CORS origin allowlist
   maxConcurrentRequests: 5
   requestTimeoutMs: 120000
   exposeSkills: true
   loadMemory: true
   exposeSlashCommands: true
+  auth:                   # http transport only — REQUIRED for non-loopback exposure
+    apiKey: ""            # legacy single key
+    apiKeys: ""           # multi-user `userId:secret[:role];...`
+    jwtSecret: ""         # HS256 signing secret
   editor:
     type: ""              # e.g. zed, jetbrains, vscode, neovim
     workspaceRoot: ""     # defaults to cwd
     autoApprove: false    # auto-approve tool calls without user confirmation
 ```
 
+- **`transport`** — `stdio` (default) when the editor spawns madz locally; `http` when madz runs in a container or remote host. The http transport serves JSON-RPC at `POST /acp` with SSE streaming for `acp/session/message`.
+- **`auth`** — the http transport exposes madz to the network, so configure `auth` (or set `WEB_RELAY`-style env overrides). Without auth, requests pass through unauthenticated and the server logs a warning; the default loopback bind limits exposure. For non-loopback exposure, terminate TLS at a reverse proxy.
 - **`autoApprove`** bypasses tool-call confirmation — leave it `false` unless the editor enforces its own review flow.
 - The remaining booleans gate what the client sees: skills, memory context, and slash commands.
 
