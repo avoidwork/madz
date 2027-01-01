@@ -37,6 +37,7 @@ import { getAllAgents } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
 import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
+import { validateAsyncSubagents } from "./validateAsyncSubagents.js";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
 import { createTurnTransformer } from "../stream/transformers/index.js";
@@ -210,7 +211,8 @@ export async function createSubagentDefinitions(
  */
 export function createAsyncSubagentDefinitions(config) {
 	const entries = config?.subAgentsAsync ?? {};
-	return Object.entries(entries).map(([name, entry]) => {
+	const { valid } = validateAsyncSubagents(entries);
+	return valid.map(([name, entry]) => {
 		const definition = {
 			name,
 			description: `Async subagent ${name}`,
