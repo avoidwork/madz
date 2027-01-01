@@ -40,3 +40,5 @@ export {
 	DynamicPromptFragmentSchema,
 	DynamicPromptFragmentConditionSchema,
 } from "./dynamicPrompt.js";
+export { FallbackModelsSchema, FallbackModelSpecSchema } from "./fallbackModels.js";
+export { SubAgentsFallbackModelsSchema } from "./subAgentsFallbackModels.js";

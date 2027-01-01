@@ -28,6 +28,7 @@ import { getModelContextLength } from "../provider/modelInfo.js";
 import { getActiveProviderConfig, getActiveProviderName } from "../provider/index.js";
 import { createTokenBudgetMiddleware } from "../provider/tokenBudgetMiddleware.js";
 import { createCopilotRetryMiddleware } from "../provider/copilotRetryMiddleware.js";
+import { createModelFallbackMiddleware } from "../provider/modelFallbackMiddleware.js";
 import { createContextCalibrationMiddleware } from "../provider/contextCalibration.js";
 import { createEvictionAwareFilesystemMiddleware } from "./evictionCeiling.js";
 import { createSkillsMiddleware } from "./skillsMiddleware.js";
@@ -250,6 +251,12 @@ export async function createSubagentDefinitions(
 							}),
 						]
 					: []),
+				// Per-subagent fallback chain override (#2864). deepagents does
+				// not propagate the orchestrator's middleware to inline subagents,
+				// so an override attaches a fresh fallback middleware to this
+				// subagent's own stack. An explicit empty list disables fallback
+				// for this subagent; an absent key inherits the global chain.
+				...buildSubagentFallbackMiddleware(config.subAgentsFallbackModels?.[agentDef.name], config),
 			],
 		};
 
@@ -279,6 +286,40 @@ export async function createSubagentDefinitions(
 
 		return definition;
 	});
+}
+
+/**
+ * Build a per-subagent fallback middleware from a `subAgentsFallbackModels`
+ * override (#2864).
+ *
+ * Returns an empty array when the override is absent (the subagent inherits
+ * the orchestrator's global chain) or explicitly empty (fallback disabled for
+ * this subagent). Otherwise builds a fallback middleware from the override
+ * chain using the same factory as the orchestrator-level wiring.
+ *
+ * @param {string[] | undefined} override - The subagent's fallback chain
+ *   override (ordered `provider:model` strings), or undefined when absent
+ * @param {Object} config - Resolved config object (for provider lookup)
+ * @returns {Object[]} Array with zero or one middleware instance
+ */
+export function buildSubagentFallbackMiddleware(override, config) {
+	if (!Array.isArray(override) || override.length === 0) return [];
+	return [
+		createModelFallbackMiddleware({
+			fallbackModels: override,
+			config,
+			createModel: createInstrumentedChatModel,
+			modelOptions: {
+				memoryDir: resolve(config.cwd ?? ".", config.memory?.directory || "memory/"),
+			},
+			onFallback: (info) => {
+				logger.warn(
+					{ event: "model.fallback", ...info },
+					`[telemetry] Model fallback activated: ${info.from} -> ${info.to}`,
+				);
+			},
+		}),
+	];
 }
 
 /**
@@ -828,6 +869,28 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 			? createCopilotRetryMiddleware({ maxRetries: 3 })
 			: null;
 
+	// Model fallback middleware. Positioned after the retry middleware so it
+	// only activates after retries are exhausted. Accepts an ordered list of
+	// `provider:model` strings from `config.fallbackModels`. When the primary
+	// model fails with a provider-side error (500/502/503/504/429/408 or
+	// network error), transparently switches to the next model in the chain.
+	const fallbackModels = config.fallbackModels;
+	const modelFallbackMiddleware =
+		Array.isArray(fallbackModels) && fallbackModels.length > 0
+			? createModelFallbackMiddleware({
+					fallbackModels,
+					config,
+					createModel: createInstrumentedChatModel,
+					modelOptions: { memoryDir },
+					onFallback: (info) => {
+						logger.warn(
+							{ event: "model.fallback", ...info },
+							`[telemetry] Model fallback activated: ${info.from} -> ${info.to}`,
+						);
+					},
+				})
+			: null;
+
 	// Replacement for deepagents' FilesystemMiddleware with an eviction ceiling
 	// fixed to fit image payloads. The library evicts any ToolMessage whose
 	// stringified content exceeds `toolTokenLimitBeforeEvict * 4` characters
@@ -905,6 +968,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 				maxSectionChars: config.dynamicPrompt?.maxSectionChars,
 			}),
 			summarizationMiddleware,
+			...(modelFallbackMiddleware ? [modelFallbackMiddleware] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
 			tokenBudgetMiddleware,
 			// Runaway protection: per-run/per-thread model and tool call caps.
