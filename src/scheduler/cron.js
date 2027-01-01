@@ -17,6 +17,15 @@ const REFLECTION_JOB = {
 	enabled: true,
 };
 
+// Default memory-consolidation job definition. Cron expression and enabled flag
+// come from config.memory.consolidation (disabled by default — opt-in feature).
+const CONSOLIDATION_JOB = {
+	name: "memory-consolidation",
+	cron: "0 3 * * *",
+	skill: "memory-consolidation",
+	enabled: false,
+};
+
 const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SAFE_SHELL_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
 
@@ -432,15 +441,16 @@ export const Cron = {
 	},
 
 	/**
-	 * Ensure the reflection-daily job file exists on disk.
-	 * Creates it with default values if missing (idempotent). Deleting the file does not
+	 * Ensure a default job file exists on disk.
+	 * Creates it with the given definition if missing (idempotent). Deleting the file does not
 	 * remove the job — it is recreated on the next sync; disable it with `enabled: false`.
 	 * Unreadable files (not ENOENT) are left alone, and a failed write is logged, not thrown.
 	 * @param {string} schedulesDir - Path to the schedules directory
+	 * @param {{ name: string, cron: string, skill: string, enabled: boolean }} jobDef - Job definition
 	 * @returns {Promise<void>} Resolves when done
 	 */
-	async _ensureReflectionJob(schedulesDir) {
-		const filePath = join(schedulesDir, `${REFLECTION_JOB.name}.json`);
+	async _ensureDefaultJob(schedulesDir, jobDef) {
+		const filePath = join(schedulesDir, `${jobDef.name}.json`);
 		try {
 			await readdir(schedulesDir);
 		} catch (err) {
@@ -464,10 +474,10 @@ export const Cron = {
 
 		const now = new Date().toISOString();
 		const jobData = {
-			name: REFLECTION_JOB.name,
-			cron: REFLECTION_JOB.cron,
-			command: buildSkillCommand(REFLECTION_JOB.skill),
-			enabled: REFLECTION_JOB.enabled,
+			name: jobDef.name,
+			cron: jobDef.cron,
+			command: buildSkillCommand(jobDef.skill),
+			enabled: jobDef.enabled,
 			createdAt: now,
 			updatedAt: now,
 		};
@@ -476,6 +486,37 @@ export const Cron = {
 		} catch (err) {
 			logger.warn(`[cron] Failed to create ${filePath}: ${err.message}`);
 		}
+	},
+
+	/**
+	 * Ensure the reflection-daily job file exists on disk.
+	 * @param {string} schedulesDir - Path to the schedules directory
+	 * @returns {Promise<void>} Resolves when done
+	 */
+	async _ensureReflectionJob(schedulesDir) {
+		return this._ensureDefaultJob(schedulesDir, REFLECTION_JOB);
+	},
+
+	/**
+	 * Ensure the memory-consolidation job file exists on disk.
+	 * Cron expression and enabled flag come from config.memory.consolidation;
+	 * the job is created disabled by default so `sync` excludes it until opted in.
+	 * @param {string} schedulesDir - Path to the schedules directory
+	 * @returns {Promise<void>} Resolves when done
+	 */
+	async _ensureConsolidationJob(schedulesDir) {
+		let consolidation = {};
+		try {
+			const { loadConfig } = await import("../config/loader.js");
+			consolidation = loadConfig().memory?.consolidation ?? {};
+		} catch (err) {
+			logger.debug(`[cron] Config unavailable for consolidation job: ${err.message}`);
+		}
+		return this._ensureDefaultJob(schedulesDir, {
+			...CONSOLIDATION_JOB,
+			cron: consolidation.cron ?? CONSOLIDATION_JOB.cron,
+			enabled: consolidation.enabled ?? CONSOLIDATION_JOB.enabled,
+		});
 	},
 
 	/**
@@ -543,8 +584,9 @@ export const Cron = {
 				return { ...counts, error: error || "System crontab is not available" };
 			}
 
-			// Ensure reflection-daily job file exists on disk before reading
+			// Ensure default job files exist on disk before reading
 			await this._ensureReflectionJob(schedulesDir);
+			await this._ensureConsolidationJob(schedulesDir);
 
 			// Desired state: name -> crontab line
 			const desired = new Map();
