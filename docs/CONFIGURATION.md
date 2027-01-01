@@ -637,7 +637,7 @@ sandbox:
 
 ### Webhooks
 
-The `webhooks` section delivers async subagent lifecycle notifications (`completed`, `failed`, `waiting`) to operator-configured HTTP endpoints. It lives in server-side config so the model cannot add an endpoint or enable delivery. **Module implemented; production wiring pending** — the delivery module (`src/sandbox/webhookDelivery.js`) exists but is not yet invoked by the agent runtime.
+The `webhooks` section delivers async subagent lifecycle notifications (`completed`, `failed`, `waiting`) to operator-configured HTTP endpoints. It lives in server-side config so the model cannot add an endpoint or enable delivery. The delivery module (`src/sandbox/webhookDelivery.js`) is wired into the orchestrator by the webhook lifecycle hook (`src/agent/webhookNotifyMiddleware.js`): when `webhooks.enabled` is true, the hook observes async subagent task notifications in the model-call message window and delivers each new outcome fire-and-forget. Endpoint URLs are validated against the `api.allowlist` outbound policy at orchestrator startup and again at delivery time. **Limitation:** synchronous (inline) subagents have no terminal-state emission point, so only async subagent task outcomes trigger webhooks.
 
 ```yaml
 webhooks:
