@@ -1,13 +1,13 @@
 /**
  * Tests for the GET /runs/:id/status endpoint.
- * @see {@link src/agentProtocol/server.js}
+ * @see {@link src/agentProtocol/routes.js}
  */
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { createServer } from "node:http";
 import { woodland } from "woodland";
-import { registerAgentProtocolRoutes } from "../../../src/agentProtocol/server.js";
+import { createAgentProtocolContext } from "../../../src/agentProtocol/routes.js";
 import { RunManager, RunStatus } from "../../../src/run/manager.js";
 
 describe("GET /runs/:id/status", () => {
@@ -19,11 +19,12 @@ describe("GET /runs/:id/status", () => {
 		runManager = new RunManager();
 
 		const app = woodland({ origins: ["http://localhost:3000"] });
-		registerAgentProtocolRoutes(app, {
+		const ap = createAgentProtocolContext({
 			config: { auth: {} },
 			dispatchProvider: async () => ({ content: "test" }),
 			runManager,
 		});
+		app.get("/runs/:runId/status", ap.handleRunStatus);
 
 		server = createServer(app.route);
 		await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

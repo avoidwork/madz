@@ -2,18 +2,31 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { request as httpRequest, createServer } from "node:http";
 import { woodland } from "woodland";
-import { registerAgentProtocolRoutes } from "../../../src/agentProtocol/server.js";
+import { createAgentProtocolContext } from "../../../src/agentProtocol/routes.js";
 import { createThreadRegistry, createStore } from "../../../src/agentProtocol/threads.js";
 
 /**
  * Mount the Agent Protocol routes on a woodland app inside a minimal HTTP
  * server for testing.
- * @param {object} options - Registrar options (config, dispatchProvider, etc.).
+ * @param {object} options - Context options (config, dispatchProvider, etc.).
  * @returns {{ server: import("node:http").Server, close: () => Promise<void> }}
  */
 function mountHandler(options) {
 	const app = woodland({ origins: ["http://localhost:3000"] });
-	registerAgentProtocolRoutes(app, options);
+	const ap = createAgentProtocolContext(options);
+	app.get("/ok", ap.handleOk);
+	app.get("/assistants", ap.parseBody, ap.handleAssistants);
+	app.post("/threads", ap.parseBody, ap.handleCreateThread);
+	app.get("/threads/:threadId", ap.handleGetThread);
+	app.patch("/threads/:threadId", ap.parseBody, ap.handlePatchThread);
+	app.delete("/threads/:threadId", ap.handleDeleteThread);
+	app.get("/threads/:threadId/state", ap.handleGetState);
+	app.post("/threads/:threadId/state", ap.parseBody, ap.handlePutState);
+	app.post("/store/items", ap.parseBody, ap.handlePutItem);
+	app.post("/store/items/search", ap.parseBody, ap.handleSearchItems);
+	app.post("/runs/wait", ap.parseBody, ap.handleRunWait);
+	app.post("/runs/stream", ap.parseBody, ap.handleRunStream);
+	app.get("/runs/:runId/status", ap.handleRunStatus);
 	const server = createServer(app.route);
 	return {
 		server,

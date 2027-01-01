@@ -1,14 +1,15 @@
 /**
  * AG-UI Protocol Routes
  *
- * Registers the AG-UI route family as discrete woodland routes on the
- * consolidated web server. AG-UI clients connect to `POST /agui` with a JSON
- * body containing the user message, and receive a stream of typed AG-UI
- * events over Server-Sent Events until the run completes.
+ * Discrete woodland route handlers for the AG-UI route family. AG-UI clients
+ * connect to `POST /agui` with a JSON body containing the user message, and
+ * receive a stream of typed AG-UI events over Server-Sent Events until the run
+ * completes.
  *
- * The routes integrate with madz's existing agent infrastructure:
- * - Uses the same LangGraph agent and checkpointer
- * - Maps stream events via `aguiMapper.js`
+ * These are plain handler functions — they are registered on the woodland app
+ * by the caller (index.js), not by a register-everything factory. State that
+ * must be shared across the family's handlers (the active-connection counter)
+ * lives in `createAguiContext`, which the caller builds once.
  *
  * CORS is not handled here: woodland owns the Origin allowlist
  * (`woodland({ origins })`), the Access-Control-* headers, and the preflight
@@ -17,37 +18,16 @@
  * @see https://github.com/ag-ui-protocol/ag-ui
  */
 
+import { json as jsonBody } from "body-parser";
 import { createAguiMapper } from "./aguiMapper.js";
 import { createLangGraphStreamMapper } from "./langGraphStream.js";
 import { logger } from "../shared/logger.js";
 
 /**
- * Parse the request body as JSON.
- *
- * woodland does not parse request bodies (`req.body` is left empty), so the
- * body is read here.
- * @param {import("node:http").IncomingMessage} req - The request.
- * @returns {Promise<Object>} The parsed body.
- */
-function parseBody(req) {
-	return new Promise((resolve, reject) => {
-		const chunks = [];
-		req.on("data", (chunk) => chunks.push(chunk));
-		req.on("end", () => {
-			try {
-				resolve(JSON.parse(Buffer.concat(chunks).toString()));
-			} catch (err) {
-				reject(new Error(`Invalid JSON body: ${err.message}`));
-			}
-		});
-		req.on("error", reject);
-	});
-}
-
-/**
  * Write an SSE event to the response.
  * @param {import("node:http").ServerResponse} res - The response.
  * @param {Object} event - The AG-UI event.
+ * @returns {void}
  */
 function writeSSE(res, event) {
 	res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -56,6 +36,7 @@ function writeSSE(res, event) {
 /**
  * Write the SSE response headers.
  * @param {import("node:http").ServerResponse} res - The response.
+ * @returns {void}
  */
 function writeSSEHeaders(res) {
 	res.writeHead(200, {
@@ -76,47 +57,32 @@ function validateBody(body) {
 }
 
 /**
- * Register the AG-UI routes on a woodland app.
+ * Build the shared context for the AG-UI route family.
  *
- * Three discrete routes: `GET /agui/health`, `POST /agui`, and
- * `POST /agui/stream`. Call only when `webRelay.agui.enabled` is true.
+ * The active-connection counter is per-server, not per-route, so it is created
+ * once and closed over by the handlers below.
  *
- * @param {Object} app - The woodland application instance.
  * @param {Object} options
  * @param {Object} [options.config] - The AG-UI config section (`config.webRelay.agui`).
  * @param {Function} options.dispatchProvider - The agent dispatch function.
  * @param {Function} [options.resumeProvider] - The agent resume function.
  * @param {Function} [options.getState] - Function to get current agent state.
- * @returns {void}
+ * @returns {{
+ *   parseBody: Function,
+ *   handleHealth: Function,
+ *   handleAgui: Function,
+ *   handleStream: Function,
+ * }} The route handlers, ready to register on a woodland app.
  */
-export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvider, getState }) {
+export function createAguiContext({ config, dispatchProvider, resumeProvider, getState }) {
 	const aguiConfig = config || {};
 	const maxConnections = aguiConfig.maxConnections || 10;
 	const streamEnabled = aguiConfig.streamEnabled !== false;
 	let activeConnections = 0;
 
-	/**
-	 * Read and validate the request body, replying with an error when either
-	 * step fails.
-	 * @param {import("node:http").IncomingMessage} req - The request.
-	 * @param {import("node:http").ServerResponse} res - The response.
-	 * @returns {Promise<Object|null>} The parsed body, or null when already answered.
-	 */
-	async function readValidatedBody(req, res) {
-		let body;
-		try {
-			body = await parseBody(req);
-		} catch (err) {
-			res.status(400).json({ error: err.message });
-			return null;
-		}
-		const invalid = validateBody(body);
-		if (invalid) {
-			res.status(400).json({ error: invalid });
-			return null;
-		}
-		return body;
-	}
+	// body-parser: buffers the stream, enforces the size cap, parses JSON, and
+	// assigns req.body before calling next(). Handlers read req.body synchronously.
+	const parseBody = jsonBody({ limit: "1mb", type: "application/json" });
 
 	/**
 	 * Read the current agent state, tolerating an unavailable store.
@@ -131,20 +97,34 @@ export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvid
 		}
 	}
 
-	// Health check
-	app.get("/agui/health", (req, res) => {
+	/**
+	 * GET /agui/health — liveness and current connection count.
+	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {void}
+	 */
+	function handleHealth(req, res) {
 		res.status(200).json({ status: "ok", activeConnections });
-	});
+	}
 
-	// Main AG-UI endpoint — streams typed AG-UI events
-	app.post("/agui", async (req, res) => {
+	/**
+	 * POST /agui — streams typed AG-UI events.
+	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {Promise<void>}
+	 */
+	async function handleAgui(req, res) {
 		if (activeConnections >= maxConnections) {
 			res.status(429).json({ error: "Too many active connections" });
 			return;
 		}
 
-		const body = await readValidatedBody(req, res);
-		if (!body) return;
+		const body = req.body;
+		const invalid = validateBody(body);
+		if (invalid) {
+			res.status(400).json({ error: invalid });
+			return;
+		}
 
 		writeSSEHeaders(res);
 		activeConnections++;
@@ -191,10 +171,15 @@ export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvid
 			activeConnections--;
 			res.end();
 		}
-	});
+	}
 
-	// LangGraph-protocol stream channel (useStream clients)
-	app.post("/agui/stream", async (req, res) => {
+	/**
+	 * POST /agui/stream — LangGraph-protocol stream channel (useStream clients).
+	 * @param {import("node:http").IncomingMessage} req - The request.
+	 * @param {import("node:http").ServerResponse} res - The response.
+	 * @returns {Promise<void>}
+	 */
+	async function handleStream(req, res) {
 		if (!streamEnabled) {
 			res.status(404).json({ error: "Not found" });
 			return;
@@ -204,8 +189,12 @@ export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvid
 			return;
 		}
 
-		const body = await readValidatedBody(req, res);
-		if (!body) return;
+		const body = req.body;
+		const invalid = validateBody(body);
+		if (invalid) {
+			res.status(400).json({ error: invalid });
+			return;
+		}
 
 		writeSSEHeaders(res);
 		activeConnections++;
@@ -219,6 +208,7 @@ export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvid
 		/**
 		 * Write a LangGraph stream part as an SSE frame with a monotonic id.
 		 * @param {Object} part - The stream part.
+		 * @returns {void}
 		 */
 		const writePart = (part) => {
 			if (closed) return;
@@ -264,5 +254,7 @@ export function registerAguiRoutes(app, { config, dispatchProvider, resumeProvid
 			activeConnections--;
 			res.end();
 		}
-	});
+	}
+
+	return { parseBody, handleHealth, handleAgui, handleStream };
 }

@@ -14,9 +14,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { request as httpRequest } from "node:http";
 import { createSshWebServer } from "../../src/web/sshServer.js";
-import { registerAguiRoutes } from "../../src/web/aguiServer.js";
-import { registerAgentProtocolRoutes } from "../../src/agentProtocol/server.js";
+import { createAguiContext } from "../../src/web/aguiRoutes.js";
+import { createAgentProtocolContext } from "../../src/agentProtocol/routes.js";
 import { createThreadRegistry, createStore } from "../../src/agentProtocol/threads.js";
+import { woodland } from "woodland";
 
 /**
  * Make an HTTP request to the test server.
@@ -63,6 +64,33 @@ describe("web-surface-consolidation", () => {
 			return { content: `Echo: ${message}`, interrupted: false };
 		};
 
+		// One woodland app for the whole web surface; route families register
+		// here, exactly as index.js does in production.
+		const app = woodland({
+			autoIndex: true,
+			origins: ["http://localhost:3000"],
+			corsExpose: "Content-Type, Authorization",
+		});
+
+		const agui = createAguiContext({
+			config: { enabled: true, maxConnections: 5, streamEnabled: true },
+			dispatchProvider: stubDispatch,
+		});
+		app.get("/agui/health", agui.handleHealth);
+		app.post("/agui", agui.parseBody, agui.handleAgui);
+		app.post("/agui/stream", agui.parseBody, agui.handleStream);
+
+		const agentProtocol = createAgentProtocolContext({
+			config: { enabled: true, maxBodySize: 1024 * 1024, maxConcurrentRuns: 5 },
+			dispatchProvider: stubDispatch,
+			threadStore: {
+				registry: createThreadRegistry(),
+				store: createStore(),
+			},
+		});
+		app.get("/ok", agentProtocol.handleOk);
+		app.post("/runs/wait", agentProtocol.parseBody, agentProtocol.handleRunWait);
+
 		serverInfo = createSshWebServer({
 			config: {
 				webRelay: {
@@ -83,28 +111,7 @@ describe("web-surface-consolidation", () => {
 					close: () => {},
 				}),
 			},
-			registerAguiRoutes,
-			aguiOptions: {
-				config: {
-					enabled: true,
-					maxConnections: 5,
-					streamEnabled: true,
-				},
-				dispatchProvider: stubDispatch,
-			},
-			registerAgentProtocolRoutes,
-			agentProtocolOptions: {
-				config: {
-					enabled: true,
-					maxBodySize: 1024 * 1024,
-					maxConcurrentRuns: 5,
-				},
-				dispatchProvider: stubDispatch,
-				threadStore: {
-					registry: createThreadRegistry(),
-					store: createStore(),
-				},
-			},
+			app,
 		});
 
 		await new Promise((r) => serverInfo.server.listen(0, "127.0.0.1", r));
@@ -171,6 +178,8 @@ describe("web-surface-consolidation", () => {
 	});
 
 	it("does not mount route families when their toggles are disabled", async () => {
+		// No route families are registered on the app — the toggles are off, so
+		// index.js never builds their contexts.
 		const bare = createSshWebServer({
 			config: {
 				webRelay: {
@@ -190,16 +199,6 @@ describe("web-surface-consolidation", () => {
 					kill: () => {},
 					close: () => {},
 				}),
-			},
-			registerAguiRoutes,
-			aguiOptions: {
-				config: {},
-				dispatchProvider: async () => ({ content: "", interrupted: false }),
-			},
-			registerAgentProtocolRoutes,
-			agentProtocolOptions: {
-				config: {},
-				dispatchProvider: async () => ({ content: "", interrupted: false }),
 			},
 		});
 		await new Promise((r) => bare.server.listen(0, "127.0.0.1", r));

@@ -819,6 +819,7 @@ async function runInteractive() {
  */
 async function runWebServer() {
 	const { createSshWebServer } = await import("./src/web/sshServer.js");
+	const { woodland } = await import("woodland");
 	const webConfig = config.webRelay || {};
 
 	if (!webConfig.enabled) {
@@ -828,16 +829,18 @@ async function runWebServer() {
 		process.exit(1);
 	}
 
-	const { registerAguiRoutes } = await import("./src/web/aguiServer.js");
-	const { registerAgentProtocolRoutes } = await import("./src/agentProtocol/server.js");
-	const { registerAcpRoutes } = await import("./src/acp/httpTransport.js");
+	// One woodland app for the whole web surface. Route families are registered
+	// here, at the composition root, from their exported handler functions — the
+	// server module itself never imports them.
+	const app = woodland({
+		autoIndex: true,
+		origins: webConfig.allowedOrigins ?? ["http://localhost:3000"],
+		corsExpose: "Content-Type, Authorization",
+	});
 
-	const { server } = createSshWebServer({
-		config,
-		registerAguiRoutes,
-		registerAgentProtocolRoutes,
-		registerAcpRoutes,
-		aguiOptions: {
+	if (webConfig.agui?.enabled) {
+		const { createAguiContext } = await import("./src/web/aguiRoutes.js");
+		const agui = createAguiContext({
 			config: webConfig.agui,
 			dispatchProvider: (message, _provider, streamingCallback, signal) =>
 				callProvider(message, streamingCallback, signal),
@@ -853,14 +856,38 @@ async function runWebServer() {
 					return null;
 				}
 			},
-		},
-		agentProtocolOptions: {
+		});
+		app.get("/agui/health", agui.handleHealth);
+		app.post("/agui", agui.parseBody, agui.handleAgui);
+		app.post("/agui/stream", agui.parseBody, agui.handleStream);
+	}
+
+	if (webConfig.agentProtocol?.enabled) {
+		const { createAgentProtocolContext } = await import("./src/agentProtocol/routes.js");
+		const agentProtocol = createAgentProtocolContext({
 			config: webConfig.agentProtocol,
 			dispatchProvider: (message, _provider, streamingCallback, signal) =>
 				callProvider(message, streamingCallback, signal),
 			threadStore: { checkpointer },
-		},
-		acpOptions: {
+		});
+		app.get("/ok", agentProtocol.handleOk);
+		app.get("/assistants", agentProtocol.parseBody, agentProtocol.handleAssistants);
+		app.post("/threads", agentProtocol.parseBody, agentProtocol.handleCreateThread);
+		app.get("/threads/:threadId", agentProtocol.handleGetThread);
+		app.patch("/threads/:threadId", agentProtocol.parseBody, agentProtocol.handlePatchThread);
+		app.delete("/threads/:threadId", agentProtocol.handleDeleteThread);
+		app.get("/threads/:threadId/state", agentProtocol.handleGetState);
+		app.post("/threads/:threadId/state", agentProtocol.parseBody, agentProtocol.handlePutState);
+		app.post("/store/items", agentProtocol.parseBody, agentProtocol.handlePutItem);
+		app.post("/store/items/search", agentProtocol.parseBody, agentProtocol.handleSearchItems);
+		app.post("/runs/wait", agentProtocol.parseBody, agentProtocol.handleRunWait);
+		app.post("/runs/stream", agentProtocol.parseBody, agentProtocol.handleRunStream);
+		app.get("/runs/:runId/status", agentProtocol.handleRunStatus);
+	}
+
+	if (config.acp?.enabled && config.acp.transport === "http") {
+		const { createAcpContext } = await import("./src/acp/routes.js");
+		const acp = createAcpContext({
 			dispatchMessage: (message, _provider, streamingCallback, signal) =>
 				callProvider(message, streamingCallback, signal),
 			listTools: () => {
@@ -890,8 +917,11 @@ async function runWebServer() {
 				return skills;
 			},
 			config: config.acp,
-		},
-	});
+		});
+		app.post("/acp", acp.parseBody, acp.handleAcp);
+	}
+
+	const { server } = createSshWebServer({ config, app });
 
 	server.listen(webConfig.port, webConfig.host, () => {
 		const families = ["terminal", "sandbox"];
