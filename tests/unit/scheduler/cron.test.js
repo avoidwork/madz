@@ -886,6 +886,69 @@ describe("Cron._ensureReflectionJob", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Cron._ensureConsolidationJob
+// ---------------------------------------------------------------------------
+
+describe("Cron._ensureConsolidationJob", () => {
+	const testDir = join(process.cwd(), "memory/__test_ensure_consolidation__");
+
+	beforeEach(() => {
+		try {
+			rmSync(testDir, { recursive: true, force: true });
+		} catch {
+			/* ignore */
+		}
+	});
+
+	afterEach(() => {
+		try {
+			rmSync(testDir, { recursive: true, force: true });
+		} catch {
+			/* ignore */
+		}
+	});
+
+	it("creates memory-consolidation.json disabled by default", async () => {
+		await Cron._ensureConsolidationJob(testDir);
+		const files = readdirSync(testDir);
+		assert.ok(files.includes("memory-consolidation.json"));
+		const content = JSON.parse(readFileSync(join(testDir, "memory-consolidation.json"), "utf-8"));
+		assert.strictEqual(content.name, "memory-consolidation");
+		assert.strictEqual(content.cron, "0 3 * * *");
+		assert.strictEqual(content.enabled, false);
+		assert.ok(content.command.includes("memory-consolidation"));
+		assert.ok(content.createdAt);
+		assert.ok(content.updatedAt);
+	});
+
+	it("does nothing when memory-consolidation.json already exists", async () => {
+		mkdirSync(testDir, { recursive: true });
+		writeFileSync(
+			join(testDir, "memory-consolidation.json"),
+			JSON.stringify({
+				name: "memory-consolidation",
+				cron: "0 4 * * *",
+				command: "echo custom",
+				enabled: true,
+			}),
+		);
+		await Cron._ensureConsolidationJob(testDir);
+		const content = JSON.parse(readFileSync(join(testDir, "memory-consolidation.json"), "utf-8"));
+		assert.strictEqual(content.cron, "0 4 * * *");
+		assert.strictEqual(content.enabled, true);
+	});
+
+	it("handles mkdir failure gracefully (does not throw)", async () => {
+		mkdirSync(testDir, { recursive: true });
+		writeFileSync(join(testDir, "memory-consolidation.json"), "{}");
+		const badDir = join(testDir, "subdir");
+		writeFileSync(badDir, "i am a file, not a dir");
+		await Cron._ensureConsolidationJob(badDir);
+		assert.ok(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
 // Cron._readJobsFromDisk
 // ---------------------------------------------------------------------------
 

@@ -24,6 +24,7 @@ export { PersistenceSchema } from "./persistence.js";
 export { SubAgentsTemperatureSchema } from "./subAgentsTemperature.js";
 export { SubAgentsReasoningSchema } from "./subAgentsReasoning.js";
 export { SubAgentsAsyncSchema } from "./subAgentsAsync.js";
+export { CompiledGraphsSchema } from "./compiledGraphs.js";
 export { SummarizationSchema } from "./summarization.js";
 export { LoopDetectionSchema } from "./loopDetection.js";
 export { VectorConfigSchema } from "./vector.js";
@@ -35,5 +36,12 @@ export { ConfluenceSchema } from "./confluence.js";
 export { McpSchema } from "./mcp.js";
 export { PoppyConfigSchema } from "./poppy.js";
 export { NotifySchema, NotifyChannelSchema } from "./notify.js";
+export { WebhooksSchema, WebhookEndpointSchema } from "./webhooks.js";
+export {
+	DynamicPromptSchema,
+	DynamicPromptFragmentSchema,
+	DynamicPromptFragmentConditionSchema,
+} from "./dynamicPrompt.js";
 export { FallbackModelsSchema, FallbackModelSpecSchema } from "./fallbackModels.js";
 export { SubAgentsFallbackModelsSchema } from "./subAgentsFallbackModels.js";
+export { SubAgentsInterruptOnSchema, InterruptOnConfigSchema } from "./subAgentsInterruptOn.js";

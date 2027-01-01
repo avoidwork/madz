@@ -28,4 +28,30 @@ describe("MemorySchema", () => {
 		});
 		assert.strictEqual(result.checkpointsDir, "memory/checkpoints/");
 	});
+
+	it("applies consolidation defaults when absent", () => {
+		const result = MemorySchema.parse({});
+		assert.deepStrictEqual(result.consolidation, {
+			enabled: false,
+			cron: "0 3 * * *",
+			retentionDays: 90,
+			promotionWindowDays: 7,
+		});
+	});
+
+	it("preserves consolidation overrides when configured", () => {
+		const result = MemorySchema.parse({
+			consolidation: { enabled: true, cron: "0 4 * * *", retentionDays: 30 },
+		});
+		assert.strictEqual(result.consolidation.enabled, true);
+		assert.strictEqual(result.consolidation.cron, "0 4 * * *");
+		assert.strictEqual(result.consolidation.retentionDays, 30);
+		assert.strictEqual(result.consolidation.promotionWindowDays, 7);
+	});
+
+	it("rejects invalid consolidation values", () => {
+		assert.throws(() => MemorySchema.parse({ consolidation: { retentionDays: 0 } }));
+		assert.throws(() => MemorySchema.parse({ consolidation: { promotionWindowDays: -1 } }));
+		assert.throws(() => MemorySchema.parse({ consolidation: { enabled: "yes" } }));
+	});
 });

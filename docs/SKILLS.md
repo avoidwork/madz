@@ -52,6 +52,12 @@ Skills are grouped by the agent that owns them (declared in frontmatter `metadat
 | ------------ | --------------------------------------------------------------------------------------------------------------------- |
 | `reflection` | Generate a narrative reflection summary from recent session history to capture mood, energy, and interaction quality. |
 
+## Memory
+
+| Skill                   | Description                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory-consolidation`  | Run the background memory consolidation pass (dreaming pattern): dedupe, prune stale, and promote fresh memory entries, then review the report. |
+
 ## Invoking a Skill
 
 Skills are invoked by the orchestrator when a task matches the skill's `description`. They can also be triggered directly from a message (e.g., `/commit-push`) or scheduled via the cron system (`node index.js --message "Run the reflection skill"`).

@@ -18,13 +18,13 @@ const REFLECTION_JOB = {
 	enabled: true,
 };
 
-// Default memory-consolidation job definition; cron and enabled are overridden
-// at sync time from memory.consolidation config.
+// Default memory-consolidation job definition. Cron expression and enabled flag
+// come from config.memory.consolidation (disabled by default — opt-in feature).
 const CONSOLIDATION_JOB = {
-	name: "memory-consolidation-daily",
+	name: "memory-consolidation",
 	cron: "0 3 * * *",
 	skill: "memory-consolidation",
-	enabled: true,
+	enabled: false,
 };
 
 const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -495,20 +495,29 @@ export const Cron = {
 	 * @returns {Promise<void>} Resolves when done
 	 */
 	async _ensureReflectionJob(schedulesDir) {
-		await this._ensureDefaultJob(schedulesDir, REFLECTION_JOB);
+		return this._ensureDefaultJob(schedulesDir, REFLECTION_JOB);
 	},
 
 	/**
-	 * Build the consolidation job definition from the current config.
-	 * @returns {{ name: string, cron: string, skill: string, enabled: boolean }} Job definition
+	 * Ensure the memory-consolidation job file exists on disk.
+	 * Cron expression and enabled flag come from config.memory.consolidation;
+	 * the job is created disabled by default so `sync` excludes it until opted in.
+	 * @param {string} schedulesDir - Path to the schedules directory
+	 * @returns {Promise<void>} Resolves when done
 	 */
-	_consolidationJob() {
-		const consolidation = loadConfig().memory?.consolidation ?? {};
-		return {
+	async _ensureConsolidationJob(schedulesDir) {
+		let consolidation = {};
+		try {
+			const { loadConfig } = await import("../config/loader.js");
+			consolidation = loadConfig().memory?.consolidation ?? {};
+		} catch (err) {
+			logger.debug(`[cron] Config unavailable for consolidation job: ${err.message}`);
+		}
+		return this._ensureDefaultJob(schedulesDir, {
 			...CONSOLIDATION_JOB,
 			cron: consolidation.cron ?? CONSOLIDATION_JOB.cron,
-			enabled: consolidation.enabled !== false,
-		};
+			enabled: consolidation.enabled ?? CONSOLIDATION_JOB.enabled,
+		});
 	},
 
 	/**
@@ -578,7 +587,7 @@ export const Cron = {
 
 			// Ensure default job files exist on disk before reading
 			await this._ensureReflectionJob(schedulesDir);
-			await this._ensureDefaultJob(schedulesDir, this._consolidationJob());
+			await this._ensureConsolidationJob(schedulesDir);
 
 			// Desired state: name -> crontab line
 			const desired = new Map();

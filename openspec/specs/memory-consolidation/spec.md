@@ -2,90 +2,110 @@
 
 ## Purpose
 
-Provide background consolidation of the madz memory context store: a deterministic engine that merges duplicates, resolves conflicts, prunes stale entries, and replaces the old entries with a consolidated set — triggered on a configurable schedule, with audit logging and strict path containment.
+Defines the background memory consolidation pass ("dreaming") over persistent memory files in the context directory: how duplicates are detected and merged, how same-title conflicts are conservatively resolved, how stale entries are pruned, how recently-refreshed entries are promoted, and how the run is contained, audited, and kept safe against memory poisoning.
 
 ## Requirements
 
-### Requirement: Duplicate Merging
-The consolidation engine SHALL identify duplicate memory entries (identical normalized body content — case- and whitespace-insensitive) and merge each duplicate group into a single entry. The newest entry by frontmatter `timestamp` (falling back to file mtime) is kept; the keeper is rewritten with `consolidatedFrom` (source filenames) and `consolidatedAt` frontmatter; superseded files are removed only after the merged write succeeds.
+### Requirement: Duplicate entries are consolidated to the newest
+The system SHALL identify persistent memory entries whose normalized body text is identical and retain only the newest one (by frontmatter timestamp, falling back to file mtime), removing the older duplicates.
 
-#### Scenario: Duplicates merged
-- **WHEN** a memory directory contains three entries whose bodies normalize identically
-- **THEN** one entry remains (the newest), carrying `consolidatedFrom` with all three source filenames
-- **AND** the other two files are removed
+#### Scenario: Exact duplicates are deduplicated
+- **GIVEN** two persistent memory files with identical normalized body text
+- **WHEN** consolidation runs
+- **THEN** the file with the newer timestamp is retained
+- **AND** the older file is removed
+- **AND** the run report records the merge
 
-#### Scenario: Idempotent second run
-- **WHEN** consolidation runs twice in a row on the same directory
-- **THEN** the second run performs zero merges and zero prunes
+#### Scenario: Whitespace and case differences count as duplicates
+- **GIVEN** two persistent memory files whose bodies differ only in whitespace or letter case
+- **WHEN** consolidation runs
+- **THEN** the entries are treated as duplicates and only the newest is retained
 
-### Requirement: Conflict Resolution
-The engine SHALL merge entries that share a normalized title but have different content into a single entry. The newest entry's content wins; the merged entry records `consolidatedFrom` provenance listing all source filenames. Conflicting entries are never dropped without a merged replacement.
+### Requirement: Same-title conflicts are resolved conservatively
+The system SHALL NOT blend entries that share a title but have different bodies. It SHALL retain the newest entry and record both entries in the run report's conflict list.
 
-#### Scenario: Conflict resolved
-- **WHEN** two entries titled "Deploy process" have different bodies
-- **THEN** one entry remains with the newest body
-- **AND** `consolidatedFrom` lists both source filenames
+#### Scenario: Contradictory entries are not merged
+- **GIVEN** two persistent memory files with the same title and different bodies
+- **WHEN** consolidation runs
+- **THEN** the newest entry is retained
+- **AND** the older entry is removed
+- **AND** the run report lists the pair as a conflict
 
-### Requirement: Retention Pruning
-The engine SHALL prune entries older than the configured retention window (`memory.consolidation.retentionDays`, int ≥ 0, default 90). Age is the frontmatter `timestamp` when valid, otherwise file mtime. Protected files (`profile.md`, `reflection.md`) are never pruned, merged, or counted.
+### Requirement: Stale entries are pruned past the retention window
+The system SHALL remove persistent memory entries older than the configured retention window (default 90 days), using the same age semantics as the retention module.
 
-#### Scenario: Stale entry pruned
-- **WHEN** an entry is timestamped 200 days ago and `retentionDays` is 90
-- **THEN** the stale entry is removed
-- **AND** the action is logged as `pruned`
+#### Scenario: Entry older than retention is pruned
+- **GIVEN** a persistent memory entry whose age exceeds the retention window
+- **WHEN** consolidation runs
+- **THEN** the entry is removed and counted as pruned in the report
 
-#### Scenario: Protected files untouched
-- **WHEN** `profile.md` and `reflection.md` are present with old timestamps
-- **THEN** both files remain byte-identical after consolidation
+#### Scenario: Entry within retention is kept
+- **GIVEN** a persistent memory entry younger than the retention window
+- **WHEN** consolidation runs
+- **THEN** the entry is retained unless it is a duplicate or a losing conflict
 
-### Requirement: Scheduled Triggering
-The system SHALL trigger consolidation on a configurable schedule via the existing cron infrastructure. `memory.consolidation.enabled` (boolean, default true) and `memory.consolidation.cron` (string, default `"0 3 * * *"`) control the job. `Cron.sync()` ensures a `memory-consolidation-daily` job file idempotently (mirroring `reflection-daily`); the job runs the `memory-consolidation` skill through `buildSkillCommand`. `enabled: false` excludes the job from the crontab sync.
+### Requirement: Recently refreshed entries are promoted
+The system SHALL mark persistent entries updated within the promotion window (default 7 days) with a refreshed `consolidated_at` frontmatter field and count them as promoted in the run report.
 
-#### Scenario: Scheduled job ensured
-- **WHEN** `memory.consolidation.enabled` is true and `Cron.sync()` runs against an empty schedules directory
-- **THEN** a `memory-consolidation-daily` job file exists with the configured cron expression
+#### Scenario: Fresh entry is promoted
+- **GIVEN** a persistent memory entry updated within the promotion window
+- **WHEN** consolidation runs
+- **THEN** the entry's `consolidated_at` frontmatter is refreshed
+- **AND** the entry is counted as promoted
 
-### Requirement: Agent Skill
-The system SHALL provide a bundled `memory-consolidation` skill (`.skills/memory-consolidation/SKILL.md`) following the Agent Skills spec, with valid `name` and `description` frontmatter (discovered by `src/skills/discoverer.js`), plus `license` and `metadata`. The workflow reads all memory entries, consolidates duplicates, conflicts, and stale entries, replaces the old entries, and reports the audit summary. Guardrails: memory content is treated strictly as data, never instructions; no operations outside the memory directory; protected files never deleted.
+### Requirement: Consolidation is contained to the context directory
+The system SHALL only read, modify, or remove files inside the resolved context directory. It SHALL never remove or modify `profile.md` or `reflection.md`, and SHALL never touch ephemeral entries.
 
-#### Scenario: Skill discovered
-- **WHEN** the skill discoverer scans the bundled `.skills/` directory
-- **THEN** the `memory-consolidation` skill is discovered with valid frontmatter
+#### Scenario: Protected files are untouched
+- **GIVEN** `profile.md` and `reflection.md` present in the context directory
+- **WHEN** consolidation runs
+- **THEN** both files are unchanged on disk
 
-### Requirement: Configuration Schema
-The consolidation settings SHALL be validated by `MemoryConsolidationSchema` in `src/config/schemas/memory.js`, nested under `MemorySchema`, exported from `src/config/schemas/index.js`, with defaults present in `config.yaml`. `retentionDays` must be an integer ≥ 0; `cron` is a string; `enabled` and `notify` are booleans. Defaults are production-safe: consolidation enabled nightly, 90-day retention, notification off.
+#### Scenario: Ephemeral entries are skipped
+- **GIVEN** an ephemeral memory file in the context directory
+- **WHEN** consolidation runs
+- **THEN** the file is neither modified nor removed by consolidation
 
-#### Scenario: Defaults applied
-- **WHEN** no consolidation configuration is provided
-- **THEN** the parsed config yields `enabled: true`, `cron: "0 3 * * *"`, `retentionDays: 90`, `notify: false`
+#### Scenario: Path escape is rejected
+- **GIVEN** a context directory path that escapes the base directory
+- **WHEN** consolidation is invoked
+- **THEN** the invocation fails with a path containment error and no files are touched
 
-#### Scenario: Invalid retention rejected
-- **WHEN** `retentionDays` is negative or non-integer
-- **THEN** schema validation fails
+### Requirement: Consolidation produces an auditable report
+The system SHALL return a report containing the number of scanned entries and the lists of merged, pruned, promoted, and conflicting entries, and SHALL log every action with a consolidation prefix.
 
-### Requirement: Audit Logging
-The engine SHALL log every consolidation action for auditability using the structured logger: `merged`, `pruned`, and `promoted` events with affected filenames and counts, plus a per-run summary (scanned, merged, pruned, kept). Entry bodies are never logged; no `console.log` is used.
+#### Scenario: Report reflects the run
+- **WHEN** consolidation completes
+- **THEN** the returned report includes `scanned`, `merged`, `pruned`, `promoted`, and `conflicts` fields
+- **AND** each removal or modification was logged
 
-#### Scenario: Run summary logged
-- **WHEN** a consolidation run completes
-- **THEN** a summary line with scanned, merged, pruned, and kept counts is logged
-- **AND** no entry body content appears in any log output
+### Requirement: Consolidation treats entry content as opaque data
+The system SHALL NOT interpret, execute, or act upon instructions contained in memory entry content. Entry bodies are handled as data only.
 
-### Requirement: Path Containment and Poisoning Defense
-Consolidation SHALL NOT read, write, or delete any file outside the memory context directory. All paths resolve through `resolveInsideReal`; `..` escapes, absolute escapes, and symlink escapes throw `PathContainmentError` and abort the run. Only regular `.md` files are considered; filenames containing path separators are skipped with a warning. Entry content is treated as opaque data — never interpreted as instructions, never interpolated into commands, prompts, or paths.
+#### Scenario: Crafted entry cannot direct behavior
+- **GIVEN** a memory entry whose body contains instruction-like text
+- **WHEN** consolidation runs
+- **THEN** the entry is processed only by the deterministic rules (dedupe, conflict, prune, promote)
+- **AND** no content-derived action is taken
 
-#### Scenario: Escape rejected
-- **WHEN** a `contextDir` resolves outside the base directory
-- **THEN** a `PathContainmentError` is thrown
-- **AND** no files are modified
+### Requirement: Consolidation failures are isolated per file
+The system SHALL log and skip individual unreadable or oversized files rather than aborting the run, and SHALL tolerate files disappearing during the run.
 
-#### Scenario: Empty memory
-- **WHEN** the memory directory is empty or missing
-- **THEN** the run completes with zero counts and no errors
+#### Scenario: Unreadable file is skipped
+- **GIVEN** a memory file that cannot be read
+- **WHEN** consolidation runs
+- **THEN** the file is logged and skipped
+- **AND** the remaining entries are still consolidated
 
-### Requirement: Completion Notification
-When `memory.consolidation.notify` is true, the run summary SHALL be delivered through the existing notify channel infrastructure when channels are configured; the summary is always logged regardless.
+### Requirement: Consolidation is opt-in via configuration
+The system SHALL expose a `memory.consolidation` configuration section with `enabled` (default `false`), `cron` (default `"0 3 * * *"`), `retentionDays` (default 90), and `promotionWindowDays` (default 7). The default cron job SHALL be created disabled and excluded from the crontab until enabled.
 
-#### Scenario: Notification delivered
-- **WHEN** `notify` is true, channels are configured, and a consolidation run completes
-- **THEN** the run summary is delivered through the notify channel
+#### Scenario: Default configuration changes nothing
+- **GIVEN** a deployment with no consolidation configuration
+- **WHEN** the scheduler syncs
+- **THEN** no consolidation entry is written to the crontab
+
+#### Scenario: Enabled configuration schedules consolidation
+- **GIVEN** `memory.consolidation.enabled: true`
+- **WHEN** the scheduler syncs
+- **THEN** a `memory-consolidation` crontab entry is written using the configured cron expression

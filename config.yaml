@@ -17,6 +17,7 @@ agent:
 #     - type: employee_id # custom types require a "pattern" regex, e.g.:
 #       strategy: hash
 #       pattern: "EMP-[0-9]+"
+  generalPurposeAgent: false # true = deepagents injects the 'general-purpose' catch-all subagent for open-ended tasks
   recursionLimit: 100000
   sampling: true          # false = tool not registered
   silent: false           # true = orchestrator stays silent except for final response
@@ -140,6 +141,16 @@ notify:
   # `chatId`. Webhook URLs and bot tokens are credentials: supply them via
   # environment variables (NOTIFY_CHANNELS_<NAME>_URL), never stored here.
   channels: {}
+webhooks:
+  enabled: false # false = webhook delivery not registered (WEBHOOKS_ENABLED)
+  timeout: 30000  # default per-attempt timeout in ms; set here, not via env
+  maxAttempts: 3  # delivery attempts (first try plus retries); WEBHOOKS_MAX_ATTEMPTS
+  # Endpoints are named webhook destinations that receive async subagent task
+  # notifications (completed, failed, waiting). Each entry needs a `url` (validated
+  # against the outbound URL allowlist) and an `events` array (or ["*"] for all).
+  # Signing secrets are credentials: supply them via environment variables
+  # (WEBHOOKS_ENDPOINTS_<NAME>_SECRET), never stored here.
+  endpoints: {}
 persistence:
   mode: sqlite
 poppy:
@@ -372,3 +383,11 @@ vector:
   model: local
   projects: {}
   searchMode: hybrid
+agentProtocol:
+  enabled: false
+  host: 127.0.0.1
+  port: 8123
+  maxBodySize: 1048576
+  maxConcurrentRuns: 10
+  allowedOrigins:
+    - http://localhost:3000

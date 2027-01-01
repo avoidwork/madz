@@ -1,0 +1,109 @@
+# Spec Delta
+
+## Purpose
+
+Exposes the madz orchestrator to remote clients over a self-hosted Agent Protocol (LangGraph Platform-compatible) HTTP server: run execution (blocking and SSE-streaming), assistants discovery, request validation, CORS, rate limiting, and a `serve` CLI mode.
+
+## ADDED Requirements
+
+### Requirement: Run execution endpoint
+
+The system SHALL accept `POST /runs/wait` with a JSON body containing `assistant_id` and `input`, execute the agent on the given thread, and return the final run state as JSON.
+
+#### Scenario: Successful blocking run
+
+- **WHEN** a client posts a valid run request to `/runs/wait`
+- **THEN** the server executes the agent and responds 200 with the final run state including `run_id` and `thread_id`
+
+#### Scenario: Invalid run body
+
+- **WHEN** a client posts a run request whose body fails schema validation
+- **THEN** the server responds 400 with a field-level validation message and does not execute the agent
+
+### Requirement: Streaming run endpoint
+
+The system SHALL accept `POST /runs/stream` and deliver run events as Server-Sent Events (`text/event-stream`), emitting a `metadata` event first, then value/message events, and a terminal `end` event.
+
+#### Scenario: Successful streaming run
+
+- **WHEN** a client posts a valid run request to `/runs/stream`
+- **THEN** the server responds 200 with `Content-Type: text/event-stream` and emits `metadata`, content events, then `end`, each framed as `data: {...}\n\n`
+
+#### Scenario: Run failure during streaming
+
+- **WHEN** the agent raises an error mid-run
+- **THEN** the server emits an `error` event carrying the error message and closes the stream
+
+### Requirement: Assistants endpoint
+
+The system SHALL expose `GET /assistants` returning the madz assistant descriptor (id `agent`) bound to the orchestrator.
+
+#### Scenario: List assistants
+
+- **WHEN** a client requests `GET /assistants`
+- **THEN** the server responds 200 with a list containing one assistant whose id is `agent`
+
+### Requirement: Liveness endpoint
+
+The system SHALL expose `GET /ok` returning a liveness payload without requiring authentication.
+
+#### Scenario: Health check
+
+- **WHEN** a client requests `GET /ok`
+- **THEN** the server responds 200 with a JSON status payload
+
+### Requirement: Request body validation
+
+The system SHALL validate every request body against a schema before processing, enforce `Content-Type: application/json` on JSON endpoints, and reject bodies exceeding the configured size limit (default 1 MB).
+
+#### Scenario: Wrong content type
+
+- **WHEN** a client posts a JSON endpoint with a non-JSON `Content-Type`
+- **THEN** the server responds 415
+
+#### Scenario: Oversized body
+
+- **WHEN** a client posts a body larger than the configured limit
+- **THEN** the server responds 413 and stops reading the body
+
+#### Scenario: Malformed JSON
+
+- **WHEN** a client posts a body that is not valid JSON
+- **THEN** the server responds 400 without crashing
+
+### Requirement: Concurrency and CORS limits
+
+The system SHALL cap concurrent active runs (default 10) with a 429 response when exceeded, and SHALL apply CORS headers only for origins in the configured allowlist.
+
+#### Scenario: Concurrent run cap exceeded
+
+- **WHEN** more runs are active than the configured cap
+- **THEN** additional run requests receive 429
+
+#### Scenario: Disallowed origin
+
+- **WHEN** a request carries an `Origin` not in the allowlist
+- **THEN** the response carries no `Access-Control-Allow-Origin` header
+
+### Requirement: Serve CLI mode
+
+The system SHALL provide a `serve` CLI mode (`madz --mode serve`) that boots the full agent stack and starts the Agent Protocol server on the configured host and port (default `127.0.0.1:8123`), shutting down cleanly on SIGINT/SIGTERM.
+
+#### Scenario: Start in serve mode
+
+- **WHEN** madz is started with `--mode serve` and the `agentProtocol` config section is enabled
+- **THEN** the server listens on the configured host and port and the process stays alive until signalled
+
+#### Scenario: Disabled configuration
+
+- **WHEN** madz is started with `--mode serve` and `agentProtocol.enabled` is false
+- **THEN** the process logs a clear message and exits without listening
+
+### Requirement: Unknown routes
+
+The system SHALL respond 404 with a JSON error body for any route outside the Agent Protocol endpoint families.
+
+#### Scenario: Unknown path
+
+- **WHEN** a client requests an unregistered path
+- **THEN** the server responds 404 with a JSON error body

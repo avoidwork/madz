@@ -22,6 +22,7 @@ import { SkillAgentMapSchema } from "./schemas/skillAgentMap.js";
 import { SubAgentsTemperatureSchema } from "./schemas/subAgentsTemperature.js";
 import { SubAgentsReasoningSchema } from "./schemas/subAgentsReasoning.js";
 import { SubAgentsAsyncSchema } from "./schemas/subAgentsAsync.js";
+import { CompiledGraphsSchema } from "./schemas/compiledGraphs.js";
 import { SummarizationSchema } from "./schemas/summarization.js";
 import { LoopDetectionSchema } from "./schemas/loopDetection.js";
 import { VectorConfigSchema } from "./schemas/vector.js";
@@ -34,10 +35,13 @@ import { SlackSchema } from "./schemas/slack.js";
 import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
+import { WebhooksSchema } from "./schemas/webhooks.js";
 import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
 import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
+import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
 import { AguiSchema } from "./schemas/agui.js";
 import { AcpSchema } from "./schemas/acp.js";
+import { DynamicPromptSchema } from "./schemas/dynamicPrompt.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -63,6 +67,7 @@ export {
 	BedrockProviderConfigSchema,
 	LoopDetectionSchema,
 	PoppyConfigSchema,
+	DynamicPromptSchema,
 };
 
 // --- Root config ---
@@ -79,6 +84,7 @@ export const ConfigSchema = z.object({
 	confluence: ConfluenceSchema.default({}),
 	slack: SlackSchema.default({}),
 	notify: NotifySchema.default({}),
+	webhooks: WebhooksSchema.default({}),
 	browser: BrowserSchema.default({}),
 	search: SearchConfigSchema.default({}),
 	memory: MemorySchema.default({}),
@@ -103,6 +109,7 @@ export const ConfigSchema = z.object({
 	subAgentsTemperature: SubAgentsTemperatureSchema,
 	subAgentsReasoning: SubAgentsReasoningSchema,
 	subAgentsAsync: SubAgentsAsyncSchema,
+	compiledGraphs: CompiledGraphsSchema,
 	summarization: SummarizationSchema.default({}),
 	loopDetection: LoopDetectionSchema.default({}),
 	vector: VectorConfigSchema.default({}),
@@ -113,8 +120,14 @@ export const ConfigSchema = z.object({
 	poppy: PoppyConfigSchema.default({}),
 	fallbackModels: FallbackModelsSchema,
 	subAgentsFallbackModels: SubAgentsFallbackModelsSchema,
+	subAgentsInterruptOn: SubAgentsInterruptOnSchema,
 	agui: AguiSchema.default({}),
 	acp: AcpSchema.default({}),
+	dynamicPrompt: DynamicPromptSchema.default({
+		enabled: false,
+		maxSectionChars: 8000,
+		fragments: [],
+	}),
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,
