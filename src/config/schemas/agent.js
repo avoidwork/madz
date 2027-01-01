@@ -11,6 +11,26 @@ export const DecisionSchema = z.object({
 });
 
 /**
+ * A single PII detector declaration.
+ * @type {z.ZodObject}
+ */
+export const PiiDetectorSchema = z.object({
+	type: z.string().min(1),
+	strategy: z.enum(["redact", "mask", "hash", "block"]),
+	pattern: z.string().optional(),
+});
+
+/**
+ * PII redaction configuration: opt-in detection and redaction at the
+ * model-call boundary.
+ * @type {z.ZodObject}
+ */
+export const PiiSchema = z.object({
+	enabled: z.boolean().default(false),
+	detectors: z.array(PiiDetectorSchema).default([]),
+});
+
+/**
  * Cross-session memory configuration: selects and scopes the durable store
  * backend. Disabled by default — when off, no store backend is attached.
  * @type {z.ZodObject}
@@ -39,4 +59,5 @@ export const AgentSchema = z.object({
 	subagentForkMode: z.boolean().default(false),
 	memory: AgentMemorySchema,
 	generalPurposeAgent: z.boolean().default(false),
+	pii: PiiSchema.default({ enabled: false, detectors: [] }),
 });

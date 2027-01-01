@@ -38,7 +38,7 @@ import { FileStore, createStoreBackend, resolveStorePath } from "./storeBackend.
 import { getAllAgents, SubagentResponseFormatError } from "./agentDefinitions.js";
 import { logger } from "../shared/logger.js";
 import { createCodeInterpreterMiddleware } from "@langchain/quickjs";
-import { modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
+import { modelCallLimitMiddleware, toolCallLimitMiddleware, piiMiddleware } from "langchain";
 import { validateAsyncSubagents } from "./validateAsyncSubagents.js";
 import { compactMessages, compactRequest } from "./compaction.js";
 import { getEffectiveMessages } from "./effectiveMessages.js";
@@ -860,6 +860,30 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 	const toolCallLimit =
 		Object.keys(toolLimitOpts).length > 0 ? toolCallLimitMiddleware(toolLimitOpts) : null;
 
+	// PII redaction middleware: one per configured detector, registered when
+	// agent.pii.enabled is true. Detectors with an unknown type and no pattern
+	// are skipped with a warning rather than crashing.
+	const piiConfig = config.agent?.pii;
+	const piiMiddlewares = [];
+	if (piiConfig?.enabled && Array.isArray(piiConfig.detectors)) {
+		const BUILT_IN_TYPES = new Set(["email", "credit_card", "ip", "mac_address", "url"]);
+		for (const det of piiConfig.detectors) {
+			if (!BUILT_IN_TYPES.has(det.type) && !det.pattern) {
+				logger.warn(`[pii] Skipping detector "${det.type}": unknown type without a pattern`);
+				continue;
+			}
+			piiMiddlewares.push(
+				piiMiddleware(det.type, {
+					strategy: det.strategy,
+					...(det.pattern ? { detector: new RegExp(det.pattern) } : {}),
+					applyToInput: true,
+					applyToToolResults: true,
+					applyToOutput: false,
+				}),
+			);
+		}
+	}
+
 	// deepagents 1.17.0 stores `messages` as per-step deltas (full copy every 50
 	// updates) by default. That delta channel replays an aborted run's partial
 	// assistant message into the next turn on the same thread, so a message sent
@@ -894,6 +918,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null, compiled
 					]
 				: []),
 			summarizationMiddleware,
+			...piiMiddlewares,
 			...(modelCallLimit ? [modelCallLimit] : []),
 			...(toolCallLimit ? [toolCallLimit] : []),
 			...(copilotRetryMiddleware ? [copilotRetryMiddleware] : []),
