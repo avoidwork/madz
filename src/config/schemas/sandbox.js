@@ -27,4 +27,16 @@ export const SandboxScopeSchema = z.object({
 	git: z.object({ maxBuffer: bytes(67108864) }).prefault({}),
 	pdf: z.object({ maxFileSize: bytes(52428800) }).prefault({}),
 	audio: z.object({ maxFileSize: bytes(26214400) }).prefault({}),
+	// --- Policy hooks ---
+	/** Bindings that associate registered policy hooks with operations. */
+	policyHooks: z
+		.array(
+			z.object({
+				name: z.string(),
+				hook: z.string(),
+				operations: z.array(z.string()).min(1),
+				options: z.record(z.unknown()).optional(),
+			}),
+		)
+		.default([]),
 });
