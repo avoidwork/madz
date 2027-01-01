@@ -103,6 +103,8 @@ export function buildSubAgentModelOverrides(temperature, reasoning) {
  * @param {string[]} [sources] - Skill source paths, used to build the skills
  *   middleware's locations section. When non-empty, each subagent definition
  *   also carries the skills middleware directing it to the `skill` tool.
+ * @param {string[]} [sandboxPermissions] - Enabled sandbox capability
+ *   permissions enforced on disclosed skill tools. Defaults to empty (allow all).
  * @returns {Promise<Object[]>} Array of subagent definitions
  */
 export async function createSubagentDefinitions(
@@ -113,6 +115,7 @@ export async function createSubagentDefinitions(
 	backend,
 	sources = [],
 	permissions = [],
+	sandboxPermissions = [],
 ) {
 	const allAgents = await getAllAgents();
 	const providerConfig = getActiveProviderConfig(config);
@@ -180,6 +183,7 @@ export async function createSubagentDefinitions(
 								sources,
 								tools: filteredTools,
 								permissions,
+								sandboxPermissions,
 							}),
 						]
 					: []),
@@ -558,6 +562,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		backend,
 		skillPaths,
 		config.sandbox.permissions || [],
+		config.sandbox.permissions || [],
 	);
 
 	// Combine sync and async subagent definitions. The deepagents library
@@ -719,6 +724,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 							sources: skillPaths,
 							tools: orchestratorTools,
 							permissions: config.sandbox.permissions || [],
+							sandboxPermissions: config.sandbox.permissions || [],
 						}),
 					]
 				: []),
