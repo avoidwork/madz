@@ -47,7 +47,7 @@ function parseArgs(argv) {
 		.option("mode", {
 			alias: "m",
 			type: "string",
-			description: "CLI mode: 'chat', 'interactive', or 'acp'",
+			description: "CLI mode: 'chat', 'interactive', 'acp', 'agui', or 'serve'",
 		})
 		.option("session", {
 			type: "string",
@@ -931,6 +931,53 @@ async function runAcp() {
 	await flushLogger();
 }
 
+/**
+ * Start the Agent Protocol HTTP server.
+ *
+ * Exposes the madz orchestrator via the LangGraph Platform-compatible REST API
+ * with SSE streaming, authentication, and thread persistence.
+ * @returns {Promise<void>}
+ */
+async function runAgentProtocolServer() {
+	const { createAgentProtocolServer } = await import("./src/agentProtocol/index.js");
+	const apConfig = config.agentProtocol || {};
+
+	if (!apConfig.enabled) {
+		logger.error(
+			"Agent Protocol server is not enabled. Set agentProtocol.enabled: true in config.yaml.",
+		);
+		process.exit(1);
+	}
+
+	const { createCheckpointer } = await import("./src/session/checkpointer.js");
+	const checkpointer = createCheckpointer(config);
+
+	const { server } = createAgentProtocolServer({
+		config: apConfig,
+		dispatchProvider: (message, _provider, streamingCallback, signal) =>
+			callProvider(message, streamingCallback, signal),
+		threadStore: { checkpointer },
+	});
+
+	const port = apConfig.port || 8123;
+	const host = apConfig.host || "127.0.0.1";
+
+	server.listen(port, host, () => {
+		logger.info(`[agentProtocol] Agent Protocol server listening on http://${host}:${port}`);
+	});
+
+	process.on("SIGINT", async () => {
+		await runShutdown();
+		await flushLogger();
+		process.exit(0);
+	});
+	process.on("SIGTERM", async () => {
+		await runShutdown();
+		await flushLogger();
+		process.exit(0);
+	});
+}
+
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
 
@@ -954,12 +1001,19 @@ async function main() {
 	await bootstrap();
 
 	const mode =
-		args.mode === "interactive" || args.mode === "agui" || args.mode === "acp" ? args.mode : "chat";
+		args.mode === "interactive" ||
+		args.mode === "agui" ||
+		args.mode === "acp" ||
+		args.mode === "serve"
+			? args.mode
+			: "chat";
 	const chatSessionId = args.session || "";
 	const message = args.message || (chatSessionId ? "continue" : "Hello");
 
 	if (mode === "agui") {
 		await runAguiServer();
+	} else if (mode === "serve") {
+		await runAgentProtocolServer();
 	} else if (mode === "acp") {
 		await runAcp();
 	} else if (mode === "chat") {

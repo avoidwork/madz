@@ -367,3 +367,11 @@ vector:
   model: local
   projects: {}
   searchMode: hybrid
+agentProtocol:
+  enabled: false
+  host: 127.0.0.1
+  port: 8123
+  maxBodySize: 1048576
+  maxConcurrentRuns: 10
+  allowedOrigins:
+    - http://localhost:3000
