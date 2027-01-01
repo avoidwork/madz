@@ -16,6 +16,10 @@ import {
 const TEST_DIR = "memory/__test_sampling__/";
 const CWD = join(process.cwd(), TEST_DIR);
 
+// Far-future expiry that won't become a time bomb. Computed at test load so
+// it is always at least 10 years ahead regardless of when the suite runs.
+const FUTURE_EXPIRY = new Date(Date.now() + 10 * 365.25 * 24 * 60 * 60 * 1000).toISOString();
+
 function setup() {
 	rmSync(CWD, { recursive: true, force: true });
 	mkdirSync(CWD, { recursive: true });
@@ -182,13 +186,7 @@ describe("countEphemeralMemoryFiles", () => {
 	});
 
 	it("ignores non-.md files", async () => {
-		writeFakeEphemeral(
-			"test.md",
-			"content",
-			true,
-			"2027-01-01T00:00:00.000Z",
-			"2026-06-01T00:00:00.000Z",
-		);
+		writeFakeEphemeral("test.md", "content", true, FUTURE_EXPIRY, "2026-06-01T00:00:00.000Z");
 		writeFileSync(join(process.cwd(), TEST_DIR, "ignore.txt"), "not a memory");
 		const count = await countEphemeralMemoryFiles(TEST_DIR);
 		assert.strictEqual(count, 1);
@@ -258,13 +256,7 @@ describe("samplingImpl", () => {
 	it("rejects when at capacity", async () => {
 		const max = 3;
 		for (let i = 0; i < max; i++) {
-			writeFakeEphemeral(
-				`e_${i}.md`,
-				"content",
-				true,
-				"2027-01-01T00:00:00.000Z",
-				"2026-06-01T00:00:00.000Z",
-			);
+			writeFakeEphemeral(`e_${i}.md`, "content", true, FUTURE_EXPIRY, "2026-06-01T00:00:00.000Z");
 		}
 		const result = await samplingImpl(
 			{ content: "test" },
