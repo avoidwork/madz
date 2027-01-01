@@ -89,6 +89,7 @@ describe("web-surface-consolidation", () => {
 			},
 		});
 		app.get("/ok", agentProtocol.handleOk);
+		app.post("/threads", agentProtocol.parseBody, agentProtocol.handleCreateThread);
 		app.post("/runs/wait", agentProtocol.parseBody, agentProtocol.handleRunWait);
 
 		serverInfo = createSshWebServer({

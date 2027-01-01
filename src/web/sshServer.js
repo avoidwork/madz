@@ -62,29 +62,14 @@ export function parseTerminalSize(searchParams) {
  *
  * @param {Object} opts
  * @param {Object} opts.config - The resolved config (uses `config.webRelay`).
+ * @param {Object} [opts.app] - A pre-built woodland app. When supplied, the
+ *   caller has already registered its route families on it and this function
+ *   only owns the HTTP/WS lifecycle. When omitted, a fresh app is built and
+ *   the sandbox routes are registered on it.
  * @param {Object} [opts.pty] - node-pty module (injectable for tests).
- * @param {Function} [opts.registerAguiRoutes] - Registers the AG-UI routes
- *   (called when `webRelay.agui.enabled`).
- * @param {Function} [opts.registerAgentProtocolRoutes] - Registers the Agent
- *   Protocol routes (called when `webRelay.agentProtocol.enabled`).
- * @param {Function} [opts.registerAcpRoutes] - Registers the ACP route (called
- *   when `acp.enabled` and `acp.transport === "http"`).
- * @param {Object} [opts.aguiOptions] - Options forwarded to the AG-UI registrar.
- * @param {Object} [opts.agentProtocolOptions] - Options forwarded to the Agent
- *   Protocol registrar.
- * @param {Object} [opts.acpOptions] - Options forwarded to the ACP registrar.
  * @returns {{ server: import("node:http").Server, wss: import("ws").WebSocketServer, close: () => Promise<void> }}
  */
-export function createSshWebServer({
-	config,
-	pty = ptyModule,
-	registerAguiRoutes = null,
-	registerAgentProtocolRoutes = null,
-	registerAcpRoutes = null,
-	aguiOptions = {},
-	agentProtocolOptions = {},
-	acpOptions = {},
-}) {
+export function createSshWebServer({ config, app: providedApp = null, pty = ptyModule }) {
 	const web = config?.webRelay ?? {};
 	const allowedOrigins = resolveAllowedOrigins(web);
 	const maxSessions = web.maxSessions ?? 5;
@@ -96,25 +81,26 @@ export function createSshWebServer({
 
 	// Woodland is the web server. It owns routing, the Origin allowlist, the
 	// Access-Control-* headers, CORS preflight, 404/405 for unregistered paths,
-	// and the static frontend from `web/`. Every route family registers discrete
-	// routes on it — there is no manual dispatch loop and no hand-rolled CORS.
+	// and the static frontend from `web/`.
+	//
+	// Route families are registered by the CALLER (index.js), not here — this
+	// function owns only the HTTP/WS lifecycle and the sandbox routes. When a
+	// pre-built `app` is passed in, the caller's registrations are already on
+	// it and nothing else is added.
 	//
 	// `corsExpose` lists the request headers a cross-origin client may send;
 	// woodland echoes it as Access-Control-Allow-Headers on preflight. Without
 	// it the Agent Protocol's Authorization header would be rejected.
-	const app = woodland({
-		autoIndex: true,
-		origins: allowedOrigins,
-		corsExpose: "Content-Type, Authorization",
-	});
+	const app =
+		providedApp ??
+		woodland({
+			autoIndex: true,
+			origins: allowedOrigins,
+			corsExpose: "Content-Type, Authorization",
+		});
 
-	registerSandboxRoutes(app, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
-	if (web.agui?.enabled && registerAguiRoutes) registerAguiRoutes(app, aguiOptions);
-	if (web.agentProtocol?.enabled && registerAgentProtocolRoutes) {
-		registerAgentProtocolRoutes(app, agentProtocolOptions);
-	}
-	if (config?.acp?.enabled && config.acp.transport === "http" && registerAcpRoutes) {
-		registerAcpRoutes(app, acpOptions);
+	if (!providedApp) {
+		registerSandboxRoutes(app, { sandboxRoot, allowedPaths: sandboxAllowedPaths });
 	}
 
 	app.files("/", WEB_DIR);
