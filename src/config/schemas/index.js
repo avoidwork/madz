@@ -14,7 +14,7 @@ export { TelemetrySchema, TelemetryExporterSchema } from "./telemetry.js";
 export { SchedulesSchema, ScheduleEntrySchema } from "./schedules.js";
 export { TuiSchema } from "./tui.js";
 export { WebRelaySchema } from "./webRelay.js";
-export { AgentSchema } from "./agent.js";
+export { AgentSchema, AgentMemorySchema } from "./agent.js";
 export { PersistenceSchema } from "./persistence.js";
 export { SubAgentsTemperatureSchema } from "./subAgentsTemperature.js";
 export { SubAgentsReasoningSchema } from "./subAgentsReasoning.js";
