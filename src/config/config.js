@@ -34,6 +34,8 @@ import { SlackSchema } from "./schemas/slack.js";
 import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
+import { FallbackModelsSchema } from "./schemas/fallbackModels.js";
+import { SubAgentsFallbackModelsSchema } from "./schemas/subAgentsFallbackModels.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -107,6 +109,8 @@ export const ConfigSchema = z.object({
 	nosql: NosqlConfigSchema.default({}),
 	mcp: McpSchema,
 	poppy: PoppyConfigSchema.default({}),
+	fallbackModels: FallbackModelsSchema,
+	subAgentsFallbackModels: SubAgentsFallbackModelsSchema,
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,

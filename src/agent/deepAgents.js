@@ -249,6 +249,12 @@ export async function createSubagentDefinitions(
 							}),
 						]
 					: []),
+				// Per-subagent fallback chain override (#2864). deepagents does
+				// not propagate the orchestrator's middleware to inline subagents,
+				// so an override attaches a fresh fallback middleware to this
+				// subagent's own stack. An explicit empty list disables fallback
+				// for this subagent; an absent key inherits the global chain.
+				...buildSubagentFallbackMiddleware(config.subAgentsFallbackModels?.[agentDef.name], config),
 			],
 		};
 
@@ -278,6 +284,40 @@ export async function createSubagentDefinitions(
 
 		return definition;
 	});
+}
+
+/**
+ * Build a per-subagent fallback middleware from a `subAgentsFallbackModels`
+ * override (#2864).
+ *
+ * Returns an empty array when the override is absent (the subagent inherits
+ * the orchestrator's global chain) or explicitly empty (fallback disabled for
+ * this subagent). Otherwise builds a fallback middleware from the override
+ * chain using the same factory as the orchestrator-level wiring.
+ *
+ * @param {string[] | undefined} override - The subagent's fallback chain
+ *   override (ordered `provider:model` strings), or undefined when absent
+ * @param {Object} config - Resolved config object (for provider lookup)
+ * @returns {Object[]} Array with zero or one middleware instance
+ */
+export function buildSubagentFallbackMiddleware(override, config) {
+	if (!Array.isArray(override) || override.length === 0) return [];
+	return [
+		createModelFallbackMiddleware({
+			fallbackModels: override,
+			config,
+			createModel: createInstrumentedChatModel,
+			modelOptions: {
+				memoryDir: resolve(config.cwd ?? ".", config.memory?.directory || "memory/"),
+			},
+			onFallback: (info) => {
+				logger.warn(
+					{ event: "model.fallback", ...info },
+					`[telemetry] Model fallback activated: ${info.from} -> ${info.to}`,
+				);
+			},
+		}),
+	];
 }
 
 /**
