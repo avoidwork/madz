@@ -30,6 +30,7 @@ export function surfaceInterrupt(mode, payload, streamingCallback) {
 			type: "clarify",
 			question: value.question,
 			choices: value.choices,
+			...(value.allowedDecisions ? { allowedDecisions: value.allowedDecisions } : {}),
 			interruptId: first?.id,
 		};
 		if (value.allowedDecisions !== undefined) {

@@ -29,6 +29,7 @@ import {
 	MCP_TOOL_CLASSIFICATIONS,
 	ORCHESTRATOR_TOOLS,
 	TOOLS,
+	TOOL_PERMISSIONS,
 } from "../tools/index.js";
 import { createEmailProvider, validateProviderConfig } from "../tools/email/index.js";
 import { createCoreBackend } from "./coreBackend.js";
@@ -94,6 +95,52 @@ export function buildSubAgentModelOverrides(temperature, reasoning) {
 }
 
 /**
+ * Create a CompiledSubAgent definition from a compiled LangGraph graph.
+ *
+ * Validates that exactly one of prompt-based or graph-based fields is present,
+ * that name and description are non-empty strings, and that the graph is truthy.
+ * Applies fork-mode stripping when the global toggle is off.
+ * @param {object} opts - Definition options
+ * @param {string} opts.name - The subagent name (non-empty)
+ * @param {string} opts.description - The subagent description (non-empty)
+ * @param {object} opts.graph - A compiled LangGraph graph (Runnable)
+ * @param {string} [opts.mode] - Context mode: "isolated" or "fork"
+ * @param {object} [opts.config] - Resolved config (for fork-mode stripping)
+ * @returns {object} A CompiledSubAgent-shaped definition
+ * @throws {TypeError} When validation fails
+ */
+export function createCompiledSubagentDefinition(opts) {
+	const { name, description, graph, mode, config = {} } = opts;
+
+	if (typeof name !== "string" || name.trim() === "") {
+		throw new TypeError("CompiledSubAgent: name must be a non-empty string");
+	}
+	if (typeof description !== "string" || description.trim() === "") {
+		throw new TypeError(`CompiledSubAgent "${name}": description must be a non-empty string`);
+	}
+	if (!graph) {
+		throw new TypeError(`CompiledSubAgent "${name}": graph is required`);
+	}
+	if (opts.prompt || opts.systemPrompt) {
+		throw new TypeError(
+			`CompiledSubAgent "${name}": cannot carry both prompt and graph — choose one`,
+		);
+	}
+
+	const definition = { name, description, runnable: graph };
+	if (mode) {
+		// Apply fork-mode stripping when the global toggle is off.
+		if (mode === "fork" && !config.agent?.subagentForkMode) {
+			// Strip fork mode — subagent runs isolated.
+		} else {
+			definition.mode = mode;
+		}
+	}
+
+	return definition;
+}
+
+/**
  * Create subagent definitions with filtered tools and agent-specific skills.
  * @param {Object[]} allTools - Array of built tool instances
  * @param {Object} model - Chat model instance (orchestrator model)
@@ -105,6 +152,8 @@ export function buildSubAgentModelOverrides(temperature, reasoning) {
  * @param {string[]} [sources] - Skill source paths, used to build the skills
  *   middleware's locations section. When non-empty, each subagent definition
  *   also carries the skills middleware directing it to the `skill` tool.
+ * @param {string[]} [sandboxPermissions] - Enabled sandbox capability
+ *   permissions enforced on disclosed skill tools. Defaults to empty (allow all).
  * @returns {Promise<Object[]>} Array of subagent definitions
  */
 export async function createSubagentDefinitions(
@@ -115,6 +164,7 @@ export async function createSubagentDefinitions(
 	backend,
 	sources = [],
 	permissions = [],
+	sandboxPermissions = [],
 ) {
 	const allAgents = await getAllAgents();
 	const providerConfig = getActiveProviderConfig(config);
@@ -131,9 +181,10 @@ export async function createSubagentDefinitions(
 		// Get skills specific to this agent (metadata.agent === agentName)
 		const agentSkills = skillRegistry.getSkillPathsForAgent(agentDef.name);
 
-		// Determine per-agent temperature and reasoning effort from config
+		// Determine per-agent temperature, reasoning effort, and interruptOn from config
 		const agentTemp = config.subAgentsTemperature?.[agentDef.name];
 		const agentReasoning = config.subAgentsReasoning?.[agentDef.name];
+		const agentInterruptOn = config.subAgentsInterruptOn?.[agentDef.name];
 		const overrides = buildSubAgentModelOverrides(agentTemp, agentReasoning);
 
 		// Create a per-agent model instance when a specific temperature or
@@ -182,6 +233,7 @@ export async function createSubagentDefinitions(
 								sources,
 								tools: filteredTools,
 								permissions,
+								sandboxPermissions,
 							}),
 						]
 					: []),
@@ -191,6 +243,13 @@ export async function createSubagentDefinitions(
 		// Attach skills array only if this agent has coding-specific skills
 		if (agentSkills.length > 0) {
 			definition.skills = agentSkills;
+		}
+
+		// Apply per-subagent interruptOn override when configured. An empty array
+		// means the subagent never interrupts; an absent field means it inherits
+		// the orchestrator's interrupt list.
+		if (agentInterruptOn !== undefined) {
+			definition.interruptOn = agentInterruptOn;
 		}
 
 		// Strip fork mode when the global toggle is off. When
@@ -453,7 +512,7 @@ export async function compactAgentContext(agent, config, sessionState, options =
  * @param {import("@langchain/langgraph").BaseCheckpointSaver | null} [checkpointer=null] - Optional checkpointer
  * @returns {Promise<{agent: Object, model: Object}>} The orchestrator agent and its chat model
  */
-export async function createDeepAgentsOrchestrator(checkpointer = null) {
+export async function createDeepAgentsOrchestrator(checkpointer = null, compiledDefinitions = []) {
 	const config = loadConfig();
 	let systemPrompt = await loadSystemPrompt();
 
@@ -570,6 +629,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 		backend,
 		skillPaths,
 		config.sandbox.permissions || [],
+		config.sandbox.permissions || [],
 	);
 
 	// Combine sync and async subagent definitions. The deepagents library
@@ -580,7 +640,32 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 	// and skipped rather than causing a dispatch-time failure.
 	const validatedConfig = validateSubAgentsAsync(config);
 	const asyncSubagentDefinitions = createAsyncSubagentDefinitions(validatedConfig);
-	const allSubagentDefinitions = [...subagentDefinitions, ...asyncSubagentDefinitions];
+	const allSubagentDefinitions = [
+		...subagentDefinitions,
+		...asyncSubagentDefinitions,
+		...compiledDefinitions,
+	];
+
+	// Security validation: refuse an empty interruptOn on a subagent that has
+	// write-capable tools. The orchestrator's interrupt list is a floor — a
+	// subagent may add tools but must not remove interrupts for dangerous ones.
+	const WRITE_PERMISSIONS = new Set(["filesystem:write", "process:spawn"]);
+	for (const def of subagentDefinitions) {
+		if (Array.isArray(def.interruptOn) && def.interruptOn.length === 0) {
+			const writeTools = (def.tools || [])
+				.filter((t) => {
+					const perms = TOOL_PERMISSIONS[t.name] || [];
+					return perms.some((p) => WRITE_PERMISSIONS.has(p));
+				})
+				.map((t) => t.name);
+			if (writeTools.length > 0) {
+				throw new Error(
+					`Subagent "${def.name}" has interruptOn: [] but carries write-capable tools: ${writeTools.join(", ")}. ` +
+						`An empty interruptOn is only allowed on subagents without write-capable tools.`,
+				);
+			}
+		}
+	}
 
 	// All discovered skills are available to the orchestrator
 
@@ -734,6 +819,7 @@ export async function createDeepAgentsOrchestrator(checkpointer = null) {
 							sources: skillPaths,
 							tools: orchestratorTools,
 							permissions: config.sandbox.permissions || [],
+							sandboxPermissions: config.sandbox.permissions || [],
 						}),
 					]
 				: []),

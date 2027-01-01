@@ -21,6 +21,7 @@ import { SkillAgentMapSchema } from "./schemas/skillAgentMap.js";
 import { SubAgentsTemperatureSchema } from "./schemas/subAgentsTemperature.js";
 import { SubAgentsReasoningSchema } from "./schemas/subAgentsReasoning.js";
 import { SubAgentsAsyncSchema } from "./schemas/subAgentsAsync.js";
+import { SubAgentsInterruptOnSchema } from "./schemas/subAgentsInterruptOn.js";
 import { SummarizationSchema } from "./schemas/summarization.js";
 import { LoopDetectionSchema } from "./schemas/loopDetection.js";
 import { VectorConfigSchema } from "./schemas/vector.js";
@@ -34,6 +35,7 @@ import { McpSchema } from "./schemas/mcp.js";
 import { PoppyConfigSchema } from "./schemas/poppy.js";
 import { NotifySchema } from "./schemas/notify.js";
 import { CallLimitsSchema } from "./schemas/callLimits.js";
+import { InterruptSchema } from "./schemas/interrupt.js";
 
 // Re-export individual schemas for backward compatibility
 export {
@@ -59,6 +61,7 @@ export {
 	LoopDetectionSchema,
 	PoppyConfigSchema,
 	CallLimitsSchema,
+	InterruptSchema,
 };
 
 // --- Root config ---
@@ -98,6 +101,7 @@ export const ConfigSchema = z.object({
 	subAgentsTemperature: SubAgentsTemperatureSchema,
 	subAgentsReasoning: SubAgentsReasoningSchema,
 	subAgentsAsync: SubAgentsAsyncSchema,
+	subAgentsInterruptOn: SubAgentsInterruptOnSchema,
 	summarization: SummarizationSchema.default({}),
 	loopDetection: LoopDetectionSchema.default({}),
 	vector: VectorConfigSchema.default({}),
@@ -107,6 +111,7 @@ export const ConfigSchema = z.object({
 	mcp: McpSchema,
 	poppy: PoppyConfigSchema.default({}),
 	callLimits: CallLimitsSchema.default({}),
+	interrupt: InterruptSchema,
 });
 
 // Derive defaults from Zod schema — config.yaml is the source of truth,
