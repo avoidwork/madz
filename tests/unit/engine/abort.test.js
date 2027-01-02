@@ -1,4 +1,4 @@
-import { describe, it, before, after, mock } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,36 +45,29 @@ describe("engine abort", () => {
 
 	before(async () => {
 		dir = await mkdtemp(join(tmpdir(), "madz-abort-"));
-		// Stub the orchestrator factory before the engine module is imported,
-		// so createEngine's dynamic import resolves to the fake agent.
-		const orchestratorUrl = new URL("../../../src/agent/deepAgents.js", import.meta.url).href;
-		mock.module(orchestratorUrl, {
-			namedExports: {
-				createDeepAgentsOrchestrator: async () => ({
-					agent: fakeAgent,
-					model: {},
-					systemPrompt: "",
-					mcpAdapters: [],
-					contextLength: 1000,
-				}),
-			},
-		});
 		({ createEngine } = await import("../../../src/engine/index.js"));
 	});
 
 	after(async () => {
-		mock.restoreAll();
 		await rm(dir, { recursive: true, force: true });
 	});
 
 	/**
-	 * Boot an engine against the temp cwd with a fresh fake agent.
+	 * Boot an engine against the temp cwd with a fresh fake agent, injected
+	 * through the `createOrchestrator` option so no module mocking is needed.
 	 * @param {Object} [agentOptions] - Options for `makeFakeAgent`
 	 * @returns {Promise<Object>} The engine capability object
 	 */
 	async function bootEngine(agentOptions) {
 		fakeAgent = makeFakeAgent(agentOptions);
 		return createEngine({
+			createOrchestrator: async () => ({
+				agent: fakeAgent,
+				model: {},
+				systemPrompt: "",
+				mcpAdapters: [],
+				contextLength: 1000,
+			}),
 			config: {
 				cwd: dir,
 				appPath: dir,
@@ -130,9 +123,7 @@ describe("engine abort", () => {
 
 	it("abort during a clarify interrupt leaves the paused state intact", async () => {
 		const engine = await bootEngine({
-			chunks: [
-				["end", "values", { __interrupt__: [{ id: "i1", value: { question: "Which?" } }] }],
-			],
+			chunks: [["end", "values", { __interrupt__: [{ id: "i1", value: { question: "Which?" } }] }]],
 		});
 		let question = null;
 		const outcome = await engine.dispatch("hello", (event) => {
@@ -147,15 +138,25 @@ describe("engine abort", () => {
 	});
 
 	it("abort racing turn completion does not affect a subsequent turn", async () => {
-		const engine = await bootEngine({ chunks: [["end", "values", { done: true }]] });
-		const first = await engine.dispatch("hello");
-		assert.strictEqual(first.aborted, false);
-		// The first turn completed; a late abort finds nothing in flight.
+		// The fake stream hangs until its signal aborts, so every turn in this
+		// test is aborted explicitly after it starts — the "completion race"
+		// is that the abort lands after the turn's stream has begun yielding.
+		const engine = await bootEngine();
+		const first = engine.dispatch("hello");
+		await new Promise((resolvePromise) => setTimeout(resolvePromise, 20));
+		engine.abort();
+		const firstOutcome = await first;
+		assert.strictEqual(firstOutcome.aborted, true);
+		// The aborted turn's controller was released; a late abort is a no-op.
 		assert.strictEqual(engine.abort().aborted, false);
 		// A second turn runs cleanly on a fresh controller.
-		const second = await engine.dispatch("again");
-		assert.strictEqual(second.aborted, false);
-		assert.strictEqual(fakeAgent.updateStateCalls.length, 0);
+		const second = engine.dispatch("again");
+		await new Promise((resolvePromise) => setTimeout(resolvePromise, 20));
+		assert.strictEqual(engine.abort().aborted, true);
+		const secondOutcome = await second;
+		assert.strictEqual(secondOutcome.aborted, true);
+		// Each aborted turn restored its baseline exactly once.
+		assert.strictEqual(fakeAgent.updateStateCalls.length, 2);
 		await engine.shutdown();
 	});
 

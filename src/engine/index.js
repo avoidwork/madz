@@ -62,6 +62,8 @@ export async function withRootSpan(name, attributes, fn, tracer) {
  *
  * @param {Object} [options] - Engine options
  * @param {Object} [options.config] - Pre-resolved config (defaults to loadConfig())
+ * @param {Function} [options.createOrchestrator] - Orchestrator factory override
+ *   (defaults to `createDeepAgentsOrchestrator`); injected by tests
  * @returns {Promise<Object>} The engine capability object
  */
 export async function createEngine(options = {}) {
@@ -75,7 +77,9 @@ export async function createEngine(options = {}) {
 		}
 	}
 
-	const { createDeepAgentsOrchestrator } = await import("../agent/deepAgents.js");
+	const { createDeepAgentsOrchestrator: defaultOrchestrator } =
+		await import("../agent/deepAgents.js");
+	const createDeepAgentsOrchestrator = options.createOrchestrator ?? defaultOrchestrator;
 	const { ensureToolsDir, ensureScreenshotsDir, ensureContextDir, expireEphemeralMemories } =
 		await import("../memory/index.js");
 	const { ensureDownloadsDir } = await import("../downloads/index.js");
@@ -168,62 +172,58 @@ export async function createEngine(options = {}) {
 		};
 		controller.signal.addEventListener("abort", onTurnAbort, { once: true });
 		try {
-			return await withRootSpan(
-				"agent.turn",
-				{ "mz.turn.provider": providerName },
-				async () => {
-					try {
-						const state = await agent.getState(currentSessionConfig());
-						const incoming = input?.messages ?? [];
-						turnBaselineMessages = captureTurnBaseline(state, incoming);
-					} catch (_err) {
-						turnBaselineMessages = [];
-					}
-					RunContextSchema.parse({
-						sessionId: sessionState.getSessionId(),
-						model: providerConfig.model,
-						cwd: config.cwd || process.cwd(),
-						userId: config.userId,
-						featureFlags: config.featureFlags,
-					});
+			return await withRootSpan("agent.turn", { "mz.turn.provider": providerName }, async () => {
+				try {
+					const state = await agent.getState(currentSessionConfig());
+					const incoming = input?.messages ?? [];
+					turnBaselineMessages = captureTurnBaseline(state, incoming);
+				} catch (_err) {
+					turnBaselineMessages = [];
+				}
+				RunContextSchema.parse({
+					sessionId: sessionState.getSessionId(),
+					model: providerConfig.model,
+					cwd: config.cwd || process.cwd(),
+					userId: config.userId,
+					featureFlags: config.featureFlags,
+				});
 
-					const stream = await agent.stream(input, {
-						configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
-						maxTokens: providerConfig.maxTokens,
-						signal: controller.signal,
-						recursionLimit: config.agent?.recursionLimit,
-						streamMode: ["messages", "tools", "values"],
-						subgraphs: true,
-					});
-					const {
-						content,
-						reasoning,
-						interrupted,
-						lastEventType,
-						loopDetected,
-						loopContext,
-						silentViolation,
-					} = await consumeStream(stream, streamingCallback, {
-						showToolResults: config.tui?.showToolResults,
-						loopDetector,
-						subagent: loopConfig.subagent !== false,
-						toolCalls: loopConfig.toolCallsEnabled !== false,
-						silent: config.agent?.silent === true,
-					});
-					return {
-						provider: providerName,
-						content,
-						reasoning: reasoning || undefined,
-						tokens: { input: 0, output: 0 },
-						interrupted,
-						aborted,
-						lastEventType,
-						loopDetected,
-						loopContext,
-						silentViolation,
-					};
-				},
-			);
+				const stream = await agent.stream(input, {
+					configurable: { thread_id: sessionState.getSessionId(), ...threadExtras },
+					maxTokens: providerConfig.maxTokens,
+					signal: controller.signal,
+					recursionLimit: config.agent?.recursionLimit,
+					streamMode: ["messages", "tools", "values"],
+					subgraphs: true,
+				});
+				const {
+					content,
+					reasoning,
+					interrupted,
+					lastEventType,
+					loopDetected,
+					loopContext,
+					silentViolation,
+				} = await consumeStream(stream, streamingCallback, {
+					showToolResults: config.tui?.showToolResults,
+					loopDetector,
+					subagent: loopConfig.subagent !== false,
+					toolCalls: loopConfig.toolCallsEnabled !== false,
+					silent: config.agent?.silent === true,
+				});
+				return {
+					provider: providerName,
+					content,
+					reasoning: reasoning || undefined,
+					tokens: { input: 0, output: 0 },
+					interrupted,
+					aborted,
+					lastEventType,
+					loopDetected,
+					loopContext,
+					silentViolation,
+				};
+			});
 		} finally {
 			// Release this turn's abort state. The identity check keeps an abort
 			// racing turn completion from clearing a newer turn's controller.
@@ -233,11 +233,8 @@ export async function createEngine(options = {}) {
 			// An aborted turn leaves partial state checkpointed; restore the
 			// baseline so the thread stays consistent for the next message.
 			if (aborted) {
-				await restoreTurnBaseline(
-					agent,
-					currentSessionConfig(),
-					turnBaselineMessages,
-					(err) => logger.warn(`[engine] failed to restore turn baseline: ${err.message}`),
+				await restoreTurnBaseline(agent, currentSessionConfig(), turnBaselineMessages, (err) =>
+					logger.warn(`[engine] failed to restore turn baseline: ${err.message}`),
 				);
 			}
 		}
