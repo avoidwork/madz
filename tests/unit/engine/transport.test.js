@@ -234,6 +234,7 @@ describe("engine transport", () => {
 				callback({ type: "message", text: `echo: ${message}` });
 				return { content: `echo: ${message}` };
 			},
+			abort: () => ({ aborted: false }),
 		};
 		const emittingTransport = createEngineTransport({
 			engineConfig: {
@@ -271,6 +272,7 @@ describe("engine transport", () => {
 				callback({ type: "mystery", text: "unknown" });
 				return { content: `echo: ${message}` };
 			},
+			abort: () => ({ aborted: false }),
 		};
 		const emittingTransport = createEngineTransport({
 			engineConfig: {
