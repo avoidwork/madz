@@ -8,7 +8,7 @@ Defines the headless engine lifecycle: bootstrap of all subsystems, turn dispatc
 
 ### Requirement: Engine factory
 
-The system SHALL provide an engine factory that initializes all subsystems (config, telemetry, scheduler, skills, memory, session state, checkpointer, orchestrator) and returns a capability object. The factory SHALL be idempotent: repeated initialization requests share one run.
+The system SHALL provide an engine factory that initializes all subsystems (config, telemetry, scheduler, skills, memory, session state, checkpointer, orchestrator, GC, cron, Slack, onboarding) and returns a capability object. The factory SHALL be idempotent: repeated initialization requests share one run.
 
 #### Scenario: Engine boots headless
 
@@ -115,7 +115,7 @@ The engine SHALL list persisted sessions and report context usage (effective mes
 
 ### Requirement: Shutdown
 
-The engine SHALL shut down all subsystems (GC manager, loop detector pool, listeners, MCP adapters, telemetry) idempotently.
+The engine SHALL shut down all subsystems (GC manager, loop detector pool, listeners, MCP adapters, telemetry, scheduler) idempotently.
 
 #### Scenario: Shutdown after use
 
