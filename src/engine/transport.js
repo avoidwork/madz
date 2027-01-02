@@ -137,15 +137,22 @@ export function createEngineTransport({ engineConfig, engine, authenticate }) {
 				}
 			}
 			connections += 1;
-			const idleTimer = setTimeout(() => ws.close(1001, "Idle timeout"), idleTimeoutMs);
-			ws.on("pong", () => clearTimeout(idleTimer));
+			// A single idle timer per connection, reset on activity. The timer is
+			// cleared and re-armed on each message and pong, and cleared on close,
+			// so no timers or close listeners accumulate across messages.
+			let idleTimer = setTimeout(() => ws.close(1001, "Idle timeout"), idleTimeoutMs);
+			const resetIdleTimer = () => {
+				clearTimeout(idleTimer);
+				idleTimer = setTimeout(() => ws.close(1001, "Idle timeout"), idleTimeoutMs);
+			};
+			ws.on("pong", resetIdleTimer);
 			ws.on("message", (data) => {
 				clearTimeout(idleTimer);
 				handleCommand(engine, ws, data.toString()).finally(() => {
-					// Re-arm the idle timer after each command.
+					// Re-arm the idle timer after each command completes, so a
+					// long-running command is not cut off by the idle timeout.
+					resetIdleTimer();
 				});
-				const rearm = setTimeout(() => ws.close(1001, "Idle timeout"), idleTimeoutMs);
-				ws.once("close", () => clearTimeout(rearm));
 			});
 			ws.on("close", () => {
 				clearTimeout(idleTimer);

@@ -307,6 +307,65 @@ describe("engine transport", () => {
 		await emittingTransport.stop();
 	});
 
+	it("closes an idle connection with code 1001 after the idle timeout", async () => {
+		// Use a short idle timeout so the test completes quickly.
+		const idleTransport = createEngineTransport({
+			engineConfig: {
+				enabled: true,
+				host: "127.0.0.1",
+				port: 0,
+				allowedOrigins: ["http://localhost:3001"],
+				maxSessions: 5,
+				idleTimeoutMs: 50,
+			},
+			engine: makeStubEngine(),
+		});
+		const server = await idleTransport.start();
+		const idlePort = server.address().port;
+		const { ws, closed } = await connect(`ws://127.0.0.1:${idlePort}`, {
+			origin: "http://localhost:3001",
+		});
+		// No activity: the idle timer must fire and close the socket with 1001.
+		const code = await closed;
+		assert.strictEqual(code, 1001);
+		ws.close();
+		await idleTransport.stop();
+	});
+
+	it("resets the idle timer on activity so an active connection is not closed", async () => {
+		const idleTransport = createEngineTransport({
+			engineConfig: {
+				enabled: true,
+				host: "127.0.0.1",
+				port: 0,
+				allowedOrigins: ["http://localhost:3001"],
+				maxSessions: 5,
+				idleTimeoutMs: 100,
+			},
+			engine: makeStubEngine(),
+		});
+		const server = await idleTransport.start();
+		const idlePort = server.address().port;
+		const { ws } = await connect(`ws://127.0.0.1:${idlePort}`, {
+			origin: "http://localhost:3001",
+		});
+		// Send activity every 50ms (well within the 100ms idle window) so the
+		// connection stays open past the idle window. The periodic messages reset
+		// the idle timer, so the connection must not be closed by the timeout.
+		const interval = setInterval(() => {
+			if (ws.readyState === ws.OPEN) {
+				ws.send(JSON.stringify({ type: "send", message: "keepalive" }));
+			}
+		}, 50);
+		// Wait past the idle window; the connection should still be open because
+		// the periodic activity resets the idle timer.
+		await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+		clearInterval(interval);
+		assert.strictEqual(ws.readyState, ws.OPEN);
+		ws.close();
+		await idleTransport.stop();
+	});
+
 	it("authenticates connections when an authenticate function is provided", async () => {
 		const authTransport = createEngineTransport({
 			engineConfig: {
