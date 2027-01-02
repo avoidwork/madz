@@ -47,6 +47,30 @@ describe("ConversationArea module", () => {
 		);
 	});
 
+	it("should acknowledge /reindex before running it and not duplicate the message", async () => {
+		// The reindex branch must emit the command acknowledgment ("Reindexing
+		// active project.") BEFORE awaiting the reindex, and the generic
+		// message block must exclude the "reindex" action so the acknowledgment
+		// is not appended a second time after the result. Otherwise the result
+		// message ("Reindexed project ...") appears before the acknowledgment.
+		const { readFile } = await import("node:fs/promises");
+		const source = await readFile(
+			new URL("../../../src/tui/conversationArea.js", import.meta.url),
+			"utf-8",
+		);
+		// The acknowledgment addMessage must precede the await of the reindex.
+		const ackIdx = source.indexOf('addMessage({ role: "system", content: result.message });');
+		const awaitIdx = source.indexOf("await reindexActiveProject(");
+		assert.ok(ackIdx !== -1, "reindex acknowledgment must be present");
+		assert.ok(awaitIdx !== -1, "reindex await must be present");
+		assert.ok(ackIdx < awaitIdx, "reindex acknowledgment must be emitted before the reindex runs");
+		// The generic message block must not re-emit the reindex acknowledgment.
+		assert.ok(
+			source.includes('result.action !== "reindex"'),
+			"generic message block must exclude the reindex action",
+		);
+	});
+
 	it("should no longer register the silent OAuth poller", async () => {
 		// The MCP OAuth browser flow no longer pauses the agent graph via the
 		// clarify/interrupt bridge, so the silent poller that watched the

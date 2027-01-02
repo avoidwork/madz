@@ -521,7 +521,10 @@ const ConversationArea = forwardRef(function ConversationArea(
 				const skillPrompt = `Run the ${result.name} skill${result.args?.length ? " " + result.args.join(" ") : ""}`;
 				await handleChat(skillPrompt, { silentUser: true });
 			} else if (result.action === "reindex") {
-				// Reindex the active project's vector index on demand.
+				// Reindex the active project's vector index on demand. Acknowledge
+				// the command first so the message order reads correctly, then run
+				// the reindex and report its result.
+				addMessage({ role: "system", content: result.message });
 				const reindexResult = await reindexActiveProject({
 					projectPath: activeProject,
 					force: result.force,
@@ -555,7 +558,8 @@ const ConversationArea = forwardRef(function ConversationArea(
 				result.message &&
 				result.action !== "schedule" &&
 				result.action !== "skill" &&
-				result.action !== "project"
+				result.action !== "project" &&
+				result.action !== "reindex"
 			) {
 				addMessage({ role: "system", content: result.message });
 			}
