@@ -26,6 +26,22 @@ import { validateCommand } from "./contract.js";
 
 const UNSAVED_FILE = "unsaved.md";
 
+// Memoized engine run. The engine is a process-wide singleton: repeated
+// initialization requests share one run and return the same capability
+// object (engine-core spec "Repeated initialization" scenario). The promise
+// is never reset in production — a reset would break the shared-run contract.
+let enginePromise = null;
+
+/**
+ * Reset the memoized engine run. Test-only: lets a test boot a fresh engine
+ * in the same process by clearing the shared promise. Not called by any
+ * production path.
+ * @returns {void}
+ */
+export function _resetEngine() {
+	enginePromise = null;
+}
+
 /**
  * Run `fn` inside a root span opened in the ambient context.
  * @param {string} name - Span name
@@ -67,6 +83,17 @@ export async function withRootSpan(name, attributes, fn, tracer) {
  * @returns {Promise<Object>} The engine capability object
  */
 export async function createEngine(options = {}) {
+	// Idempotent factory: repeated initialization requests share one run and
+	// return the same capability object. The first call assigns the promise;
+	// subsequent calls (whether the first run is in-flight or resolved) return
+	// the same promise without re-running the body. The `createOrchestrator`
+	// injection option is honored on the first call only.
+	if (enginePromise) return enginePromise;
+	enginePromise = buildEngine(options);
+	return enginePromise;
+}
+
+async function buildEngine(options = {}) {
 	const config = options.config ?? loadConfig();
 
 	if (!config.appPath) {

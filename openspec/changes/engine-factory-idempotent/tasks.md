@@ -2,13 +2,13 @@
 
 ## 1. Implement Idempotent Factory
 
-- [ ] 1.1 Add a module-level `let enginePromise = null;` in `src/engine/index.js` and modify `createEngine()` to return the existing promise when already set (in-flight or resolved), otherwise assign and return the in-flight promise. Verify `npm run lint` passes.
-- [ ] 1.2 Preserve the `createOrchestrator` injection option on the first call only. Verify the existing engine tests still pass.
+- [x] 1.1 Add a module-level `let enginePromise = null;` in `src/engine/index.js` and modify `createEngine()` to return the existing promise when already set (in-flight or resolved), otherwise assign and return the in-flight promise. Verify `npm run lint` passes.
+- [x] 1.2 Preserve the `createOrchestrator` injection option on the first call only. Verify the existing engine tests still pass.
 
 ## 2. Test Repeated Initialization
 
-- [ ] 2.1 Add a test for the "Repeated initialization" scenario in `tests/unit/engine/` asserting that two calls to `createEngine()` return the same capability object and do not re-initialize subsystems. Verify the new test passes with `node --test`.
-- [ ] 2.2 Review existing engine tests that boot multiple engines in one process and adjust for memoization (fresh engine requires separate module/process or module state reset). Verify the engine test suite passes.
+- [x] 2.1 Add a test for the "Repeated initialization" scenario in `tests/unit/engine/` asserting that two calls to `createEngine()` return the same capability object and do not re-initialize subsystems. Verify the new test passes with `node --test`.
+- [x] 2.2 Review existing engine tests that boot multiple engines in one process and adjust for memoization (fresh engine requires separate module/process or module state reset). Verify the engine test suite passes.
 
 ## Workflow follow-up
 
