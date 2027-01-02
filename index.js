@@ -78,124 +78,19 @@ function isMainModule() {
 
 let engine = null;
 let config = null;
-let onboardingInstance = null;
-let gcManager = null;
-let gcTrace = null;
-let scheduleManager = null;
-let slackListener = null;
 let engineTransport = null;
-let shutdownFn = null;
 
 /**
- * Initialize the engine and CLI-only subsystems (telemetry, cron, onboarding,
- * GC, scheduler, Slack listener). The engine owns the agent bootstrap; this
- * function owns the process-level concerns.
+ * Initialize the engine and the engine WebSocket transport. The engine owns
+ * the agent bootstrap and all subsystem bootstrap (telemetry, scheduler, GC,
+ * cron, Slack, onboarding); this function owns only the process-level
+ * transport.
  * @returns {Promise<Object>} The engine capability object
  */
 async function initApp() {
 	config = loadConfig();
 
-	// Telemetry — initialize before the subsystems that can fail so bootstrap
-	// failures are traced. Failure degrades gracefully.
-	if (config.telemetry?.enabled) {
-		try {
-			const { initTelemetry, shutdownTelemetry } = await import("./src/telemetry/provider.js");
-			await initTelemetry(config.telemetry);
-			shutdownFn = shutdownTelemetry;
-		} catch (err) {
-			logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
-		}
-	}
-
-	// Write .env.cron before any subsystem that may use cron
-	try {
-		const { writeEnvCron } = await import("./src/scheduler/cron.js");
-		await writeEnvCron(config.cwd || process.cwd());
-	} catch (err) {
-		logger.warn(`[cron] Failed to write .env.cron: ${err.message}`);
-	}
-
-	// Sync crontab from persisted job definitions
-	const schedulesDir = resolve(
-		config.cwd || process.cwd(),
-		config.memory?.schedulesDir || "memory/schedules/",
-	);
-	if (config.schedules?.syncOnInit !== false) {
-		try {
-			const { Cron } = await import("./src/scheduler/cron.js");
-			if (config.schedules?.logPath) {
-				Cron.setLogPath(config.schedules.logPath);
-			}
-			const result = await Cron.sync(schedulesDir);
-			if (result.error) {
-				logger.warn(`[scheduler] Crontab sync failed: ${result.error}`);
-			} else {
-				logger.info(
-					`[scheduler] Crontab sync complete: +${result.added} added, -${result.removed} removed, ~${result.updated} updated, =${result.skipped} skipped`,
-				);
-			}
-		} catch (err) {
-			logger.warn(`[scheduler] Crontab sync error: ${err.message}`);
-		}
-	}
-
-	// Contextual onboarding if the profile is missing (graceful degradation)
-	try {
-		const { hasProfile, ATTRIBUTES } = await import("./src/memory/profile.js");
-		if (!(await hasProfile())) {
-			const { createOnboarding } = await import("./src/session/onboarding.js");
-			onboardingInstance = createOnboarding(ATTRIBUTES, { onSave: () => {} });
-		}
-	} catch {
-		// Continue without onboarding if profile detection fails
-	}
-
-	// GC manager (if enabled)
-	try {
-		const { initGC, gc: gcFn, isAvailable } = await import("./src/memory/gc.js");
-		const gcConfig = config.memory?.gc;
-		if (gcConfig?.enabled !== false) {
-			const idleTimeoutMs = gcConfig?.idleTimeoutMs ?? 300000;
-			const maxGcPerHour = gcConfig?.maxGcPerHour ?? 4;
-			gcManager = initGC({
-				idleTimeoutMs,
-				maxGcPerHour,
-				onIdle(result) {
-					logger.info(
-						`[gc] idle GC ${result.triggered ? "triggered" : "skipped"} (${result.reason || "success"}, ${result.hourCalls} calls/hr)`,
-					);
-				},
-			});
-			gcTrace = () => gcFn(maxGcPerHour);
-			logger.info(
-				`[gc] V8 GC manager initialized ${isAvailable() ? "with" : "without"} --expose-gc`,
-			);
-		}
-	} catch {
-		logger.warn("[gc] Failed to initialize: graceful degradation");
-	}
-
-	// Scheduler
-	const { ScheduleManager } = await import("./src/scheduler/index.js");
-	scheduleManager = await ScheduleManager.loadFromDisk(schedulesDir);
-
-	// Slack Socket Mode listener — conversation mode only.
-	if (config.slack?.enabled !== false && config.slack?.mode === "conversation") {
-		try {
-			const { createListener } = await import("./src/tools/slack/listener.js");
-			slackListener = await createListener({
-				appToken: process.env.SLACK_APP_TOKEN,
-				onFallback: (err) => {
-					logger.warn(`[slack-listener] falling back to polling: ${err.message}`);
-				},
-			});
-		} catch (err) {
-			logger.warn(`[slack-listener] Failed to start: ${err.message}`);
-			slackListener = null;
-		}
-	}
-
-	// Engine — owns the agent bootstrap and turn lifecycle.
+	// Engine — owns the agent bootstrap, turn lifecycle, and all subsystems.
 	engine = await createEngine({ config });
 
 	// Engine WebSocket transport — started only when the engine config
@@ -219,7 +114,6 @@ async function runShutdown() {
 		shutdownPromise = (async () => {
 			await handleShutdown({
 				onShutdown: async () => {
-					if (gcManager) gcManager.stop();
 					if (engineTransport) {
 						try {
 							await engineTransport.stop();
@@ -227,15 +121,7 @@ async function runShutdown() {
 							logger.debug(`[engine-transport] stop error: ${err.message}`);
 						}
 					}
-					if (slackListener) {
-						try {
-							await slackListener.stop();
-						} catch (err) {
-							logger.debug(`[slack-listener] stop error: ${err.message}`);
-						}
-					}
 					if (engine) await engine.shutdown();
-					if (shutdownFn) await shutdownFn();
 				},
 			});
 		})();
@@ -345,12 +231,12 @@ async function runInteractive() {
 			config,
 			registry: engine.registry,
 			sessionState: engine.sessionState,
-			scheduleManager,
+			scheduleManager: engine.scheduleManager,
 			appInfo,
 			authPrompt,
-			onboarding: onboardingInstance,
-			gcManager: gcManager ? gcManager.onActivity.bind(gcManager) : null,
-			gcTrigger: gcTrace,
+			onboarding: engine.onboarding,
+			gcManager: engine.gcManager ? engine.gcManager.onActivity.bind(engine.gcManager) : null,
+			gcTrigger: engine.gcTrigger,
 		}),
 		{
 			// Restore terminal with newline when app exits
