@@ -9,8 +9,10 @@ import { createEngineTransport } from "../../../src/engine/transport.js";
  */
 function makeStubEngine() {
 	const calls = [];
+	const stubState = { inFlight: false };
 	return {
 		calls,
+		stubState,
 		dispatch: async (message) => {
 			calls.push({ method: "dispatch", message });
 			return { content: `echo: ${message}` };
@@ -21,6 +23,10 @@ function makeStubEngine() {
 		},
 		resetThreadState: async () => {
 			calls.push({ method: "resetThreadState" });
+		},
+		abort: () => {
+			calls.push({ method: "abort" });
+			return { aborted: stubState.inFlight };
 		},
 		switchProvider: async (provider) => {
 			calls.push({ method: "switchProvider", provider });
@@ -161,6 +167,35 @@ describe("engine transport", () => {
 		await done;
 		assert.strictEqual(results.length, 2);
 		assert.deepStrictEqual(results[0].result, [{ sessionId: "s1", mtimeMs: 1 }]);
+	});
+
+	it("routes abort to engine.abort and returns the boolean result", async () => {
+		const { ws } = await connect(`ws://127.0.0.1:${port}`, {
+			origin: "http://localhost:3001",
+		});
+		// Idle case: no turn in flight, abort reports false.
+		engine.stubState.inFlight = false;
+		const idleResult = await new Promise((resolvePromise) => {
+			ws.on("message", (data) => {
+				const parsed = JSON.parse(data.toString());
+				if (parsed.type === "result") resolvePromise(parsed);
+			});
+			ws.send(JSON.stringify({ type: "abort" }));
+		});
+		assert.deepStrictEqual(idleResult.result, { aborted: false });
+		assert.strictEqual(engine.calls.at(-1).method, "abort");
+		// Interrupted case: a turn is in flight, abort reports true.
+		engine.stubState.inFlight = true;
+		const liveResult = await new Promise((resolvePromise) => {
+			ws.on("message", (data) => {
+				const parsed = JSON.parse(data.toString());
+				if (parsed.type === "result") resolvePromise(parsed);
+			});
+			ws.send(JSON.stringify({ type: "abort" }));
+		});
+		assert.deepStrictEqual(liveResult.result, { aborted: true });
+		assert.strictEqual(engine.calls.at(-1).method, "abort");
+		ws.close();
 	});
 
 	it("enforces the session limit", async () => {
