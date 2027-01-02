@@ -213,6 +213,83 @@ describe("engine transport", () => {
 		second.ws.close();
 	});
 
+	it("validates and transmits a conforming outbound stream event", async () => {
+		const emittingEngine = {
+			dispatch: async (message, callback) => {
+				callback({ type: "message", text: `echo: ${message}` });
+				return { content: `echo: ${message}` };
+			},
+		};
+		const emittingTransport = createEngineTransport({
+			engineConfig: {
+				enabled: true,
+				host: "127.0.0.1",
+				port: 0,
+				allowedOrigins: ["http://localhost:3001"],
+				maxSessions: 5,
+				idleTimeoutMs: 5000,
+			},
+			engine: emittingEngine,
+		});
+		const server = await emittingTransport.start();
+		const emittingPort = server.address().port;
+		const { ws } = await connect(`ws://127.0.0.1:${emittingPort}`, {
+			origin: "http://localhost:3001",
+		});
+		const streamed = new Promise((resolvePromise) => {
+			ws.on("message", (data) => {
+				const parsed = JSON.parse(data.toString());
+				if (parsed.type === "message") resolvePromise(parsed);
+			});
+		});
+		ws.send(JSON.stringify({ type: "send", message: "hello" }));
+		const event = await streamed;
+		assert.strictEqual(event.type, "message");
+		assert.strictEqual(event.text, "echo: hello");
+		ws.close();
+		await emittingTransport.stop();
+	});
+
+	it("logs and does not transmit an outbound stream event that fails validation", async () => {
+		const emittingEngine = {
+			dispatch: async (message, callback) => {
+				callback({ type: "mystery", text: "unknown" });
+				return { content: `echo: ${message}` };
+			},
+		};
+		const emittingTransport = createEngineTransport({
+			engineConfig: {
+				enabled: true,
+				host: "127.0.0.1",
+				port: 0,
+				allowedOrigins: ["http://localhost:3001"],
+				maxSessions: 5,
+				idleTimeoutMs: 5000,
+			},
+			engine: emittingEngine,
+		});
+		const server = await emittingTransport.start();
+		const emittingPort = server.address().port;
+		const { ws } = await connect(`ws://127.0.0.1:${emittingPort}`, {
+			origin: "http://localhost:3001",
+		});
+		const received = [];
+		ws.on("message", (data) => received.push(JSON.parse(data.toString())));
+		ws.send(JSON.stringify({ type: "send", message: "hello" }));
+		// Wait for the result frame, which arrives after the (rejected) stream event.
+		await new Promise((resolvePromise) => {
+			const check = (data) => {
+				const parsed = JSON.parse(data.toString());
+				if (parsed.type === "result") resolvePromise(parsed);
+			};
+			ws.on("message", check);
+		});
+		// The invalid "mystery" event must not have been transmitted.
+		assert.ok(!received.some((m) => m.type === "mystery"));
+		ws.close();
+		await emittingTransport.stop();
+	});
+
 	it("authenticates connections when an authenticate function is provided", async () => {
 		const authTransport = createEngineTransport({
 			engineConfig: {
