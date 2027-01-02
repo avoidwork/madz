@@ -142,6 +142,11 @@ export class CommandParser {
 			return { action: "compact", message: "Compacting context window." };
 		});
 
+		this.#register("reindex", (args, _ctx) => {
+			const force = args.includes("--force");
+			return { action: "reindex", force, message: "Reindexing active project." };
+		});
+
 		// Skill invocation: /skillName [args]
 		// Handled in parse() via context._skillList — returns a skill-invoke result
 		// that the conversation area routes through the deepagents skill system.

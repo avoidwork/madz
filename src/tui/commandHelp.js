@@ -31,6 +31,7 @@ export const COMMAND_GROUPS = [
 			"/projects - view projects panel",
 			"/projects clear - clear active project",
 			"/quit, /exit - exit the app",
+			"/reindex [--force] - reindex the active project",
 			"/schedule [list|pause|resume|run-now]",
 			"/sessions - view sessions panel",
 			"/settings - view settings panel",

@@ -16,6 +16,7 @@ import { ConversationPanel } from "./conversationPanel.js";
 import { CommandParser } from "./commandParser.js";
 import { createSession } from "../session/factory.js";
 import { setConfigValue } from "../config/loader.js";
+import { reindexActiveProject } from "../vector/reindexProject.js";
 import { isAvailable, getGcCalls } from "../memory/gc.js";
 import { logger } from "../shared/logger.js";
 import { formatClarifyPrompt } from "../shared/clarifyPrompt.js";
@@ -519,6 +520,16 @@ const ConversationArea = forwardRef(function ConversationArea(
 				// response still renders normally.
 				const skillPrompt = `Run the ${result.name} skill${result.args?.length ? " " + result.args.join(" ") : ""}`;
 				await handleChat(skillPrompt, { silentUser: true });
+			} else if (result.action === "reindex") {
+				// Reindex the active project's vector index on demand.
+				const reindexResult = await reindexActiveProject({
+					projectPath: activeProject,
+					force: result.force,
+				});
+				addMessage({
+					role: "system",
+					content: reindexResult.message || reindexResult.error || "Reindex complete.",
+				});
 			} else {
 				// Show the user's command in the chat display for non-skill commands
 				addMessage({ role: "user", content: trimmed });

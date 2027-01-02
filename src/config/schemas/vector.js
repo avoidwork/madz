@@ -46,6 +46,8 @@ export const VectorConfigSchema = z.object({
 	fulltext: z.boolean().default(true),
 	/** FTS5 tokenizer configuration (e.g., "porter unicode61", "unicode61", "simple") */
 	ftsTokenize: z.string().default("porter unicode61"),
+	/** Automatically reindex a project when it is selected from the projects view */
+	autoIndexOnSelect: z.boolean().default(false),
 	/** Default maximum file size in bytes to index, for projects that don't set their own */
 	maxFileSize: z.number().int().positive().default(524288),
 	/** Named project configurations */
