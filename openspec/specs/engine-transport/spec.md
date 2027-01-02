@@ -55,7 +55,7 @@ The transport SHALL authenticate clients using the project's existing auth modes
 
 ### Requirement: Command routing and streaming
 
-The transport SHALL route validated commands to the engine and stream canonical events back to the connected client, supporting interrupt/resume and abort across the boundary. The `abort` command SHALL be routed to the engine's real abort capability — interrupting the in-flight turn — and SHALL NOT perform baseline restoration itself. The transport SHALL report in its result frame whether a turn was actually interrupted. When a client connection drops mid-turn, the transport SHALL invoke the engine's abort capability so the in-flight turn is interrupted and the thread remains consistent for reconnection.
+The transport SHALL route validated commands to the engine and stream canonical events back to the connected client, supporting interrupt/resume and abort across the boundary. The `abort` command SHALL be routed to the engine's real abort capability — interrupting the in-flight turn — and SHALL NOT perform baseline restoration itself. The transport SHALL report in its result frame whether a turn was actually interrupted. When a client connection drops mid-turn, the transport SHALL invoke the engine's abort capability so the in-flight turn is interrupted and the thread remains consistent for reconnection. Every outbound stream event SHALL be validated against the canonical event schema before transmission, and an event that fails validation SHALL be logged and handled per the schema's fallback rule rather than silently transmitted.
 
 #### Scenario: Full turn over the wire
 
@@ -76,3 +76,13 @@ The transport SHALL route validated commands to the engine and stream canonical 
 
 - **WHEN** an authenticated client sends an abort command while no turn is running
 - **THEN** the transport replies with a result frame reporting that nothing was interrupted
+
+#### Scenario: Valid stream event
+
+- **WHEN** the engine emits a stream event conforming to the canonical schema
+- **THEN** the transport validates it and transmits it to the connected client
+
+#### Scenario: Unknown stream event type
+
+- **WHEN** the engine emits a stream event that fails validation against the canonical schema
+- **THEN** the transport logs the event and handles it per the schema's fallback rule rather than silently transmitting it

@@ -1,6 +1,6 @@
 import { WebSocketServer } from "ws";
 import { logger } from "../shared/logger.js";
-import { validateCommand } from "./contract.js";
+import { validateCommand, validateStreamEvent } from "./contract.js";
 
 /**
  * Create the engine's WebSocket transport: the adapter that exposes the
@@ -54,7 +54,15 @@ export function createEngineTransport({ engineConfig, engine, authenticate }) {
 			return;
 		}
 		const streamingCallback = (event) => {
-			if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
+			if (ws.readyState !== ws.OPEN) return;
+			try {
+				const validated = validateStreamEvent(event);
+				ws.send(JSON.stringify(validated));
+			} catch (err) {
+				logger.warn(`[engine-transport] outbound stream event rejected: ${err.message}`, {
+					type: event?.type,
+				});
+			}
 		};
 		try {
 			switch (command.type) {
