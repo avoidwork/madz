@@ -198,6 +198,21 @@ describe("engine transport", () => {
 		ws.close();
 	});
 
+	it("aborts the in-flight turn when a connection drops mid-turn", async () => {
+		const { ws } = await connect(`ws://127.0.0.1:${port}`, {
+			origin: "http://localhost:3001",
+		});
+		// Simulate a turn in flight, then drop the connection.
+		engine.stubState.inFlight = true;
+		const before = engine.calls.length;
+		ws.close();
+		await new Promise((resolvePromise) => ws.on("close", resolvePromise));
+		// The close handler must invoke engine.abort() so the in-flight turn is
+		// interrupted and the thread stays consistent for reconnection.
+		assert.strictEqual(engine.calls.at(-1).method, "abort");
+		assert.ok(engine.calls.length > before);
+	});
+
 	it("enforces the session limit", async () => {
 		const first = await connect(`ws://127.0.0.1:${port}`, {
 			origin: "http://localhost:3001",

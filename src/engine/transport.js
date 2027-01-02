@@ -142,6 +142,11 @@ export function createEngineTransport({ engineConfig, engine, authenticate }) {
 			ws.on("close", () => {
 				clearTimeout(idleTimer);
 				connections -= 1;
+				// A dropped connection mid-turn must abort the in-flight turn so
+				// the thread stays consistent for reconnection (engine-transport
+				// spec "Transport drop" scenario). Abort is scoped to the engine's
+				// single active thread and is a no-op when no turn is running.
+				engine.abort();
 			});
 		});
 		return new Promise((resolvePromise, rejectPromise) => {
