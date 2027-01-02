@@ -17,18 +17,16 @@ const cwd = loadConfig().appPath;
  * @returns {string} The escaped string
  */
 function escapeYamlString(str) {
-	return (
-		str
-			.replace(/\\/g, "\\\\")
-			.replace(/"/g, '\\"')
-			// oxlint-disable-next-line no-control-regex -- intentionally matching C0 controls
-			.replace(/[\u0000-\u001f\u007f]/g, (ch) => {
-				if (ch === "\n") return "\\n";
-				if (ch === "\r") return "\\r";
-				if (ch === "\t") return "\\t";
-				return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
-			})
-	);
+	return str
+		.replace(/\\/g, "\\\\")
+		.replace(/"/g, '\\"')
+		// oxlint-disable-next-line no-control-regex -- intentionally matching C0 controls
+		.replace(/[\u0000-\u001f\u007f]/g, (ch) => {
+			if (ch === "\n") return "\\n";
+			if (ch === "\r") return "\\r";
+			if (ch === "\t") return "\\t";
+			return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+		});
 }
 
 /**
