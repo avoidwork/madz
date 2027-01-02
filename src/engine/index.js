@@ -119,6 +119,122 @@ export async function createEngine(options = {}) {
 	let { agent, model, systemPrompt, mcpAdapters, contextLength } =
 		await createDeepAgentsOrchestrator(checkpointer);
 
+	// Process-level subsystem bootstrap. The engine is self-contained: it owns
+	// telemetry, cron, onboarding, GC, scheduler, and the Slack listener so the
+	// headless engine is not dependent on the CLI entry point. Each subsystem
+	// degrades gracefully on failure.
+	let shutdownTelemetry = null;
+	let gcManager = null;
+	let gcTrigger = null;
+	let scheduleManager = null;
+	let slackListener = null;
+	let onboardingInstance = null;
+
+	// Telemetry — initialize before the subsystems that can fail so bootstrap
+	// failures are traced. Failure degrades gracefully.
+	if (config.telemetry?.enabled) {
+		try {
+			const { initTelemetry, shutdownTelemetry: shutdownTelemetryFn } =
+				await import("../telemetry/provider.js");
+			await initTelemetry(config.telemetry);
+			shutdownTelemetry = shutdownTelemetryFn;
+		} catch (err) {
+			logger.warn(`[telemetry] Failed to initialize: ${err.message}`);
+		}
+	}
+
+	// Write .env.cron before any subsystem that may use cron
+	try {
+		const { writeEnvCron } = await import("../scheduler/cron.js");
+		await writeEnvCron(config.cwd || process.cwd());
+	} catch (err) {
+		logger.warn(`[cron] Failed to write .env.cron: ${err.message}`);
+	}
+
+	// Sync crontab from persisted job definitions
+	const schedulesDir = resolvePath(
+		config.cwd || process.cwd(),
+		config.memory?.schedulesDir || "memory/schedules/",
+	);
+	if (config.schedules?.syncOnInit !== false) {
+		try {
+			const { Cron } = await import("../scheduler/cron.js");
+			if (config.schedules?.logPath) {
+				Cron.setLogPath(config.schedules.logPath);
+			}
+			const result = await Cron.sync(schedulesDir);
+			if (result.error) {
+				logger.warn(`[scheduler] Crontab sync failed: ${result.error}`);
+			} else {
+				logger.info(
+					`[scheduler] Crontab sync complete: +${result.added} added, -${result.removed} removed, ~${result.updated} updated, =${result.skipped} skipped`,
+				);
+			}
+		} catch (err) {
+			logger.warn(`[scheduler] Crontab sync error: ${err.message}`);
+		}
+	}
+
+	// Contextual onboarding if the profile is missing (graceful degradation)
+	try {
+		const { hasProfile, ATTRIBUTES } = await import("../memory/profile.js");
+		if (!(await hasProfile())) {
+			const { createOnboarding } = await import("../session/onboarding.js");
+			onboardingInstance = createOnboarding(ATTRIBUTES, { onSave: () => {} });
+		}
+	} catch {
+		// Continue without onboarding if profile detection fails
+	}
+
+	// GC manager (if enabled)
+	try {
+		const { initGC, gc: gcFn, isAvailable } = await import("../memory/gc.js");
+		const gcConfig = config.memory?.gc;
+		if (gcConfig?.enabled !== false) {
+			const idleTimeoutMs = gcConfig?.idleTimeoutMs ?? 300000;
+			const maxGcPerHour = gcConfig?.maxGcPerHour ?? 4;
+			gcManager = initGC({
+				idleTimeoutMs,
+				maxGcPerHour,
+				onIdle(result) {
+					logger.info(
+						`[gc] idle GC ${result.triggered ? "triggered" : "skipped"} (${result.reason || "success"}, ${result.hourCalls} calls/hr)`,
+					);
+				},
+			});
+			gcTrigger = () => gcFn(maxGcPerHour);
+			logger.info(
+				`[gc] V8 GC manager initialized ${isAvailable() ? "with" : "without"} --expose-gc`,
+			);
+		}
+	} catch {
+		logger.warn("[gc] Failed to initialize: graceful degradation");
+	}
+
+	// Scheduler
+	try {
+		const { ScheduleManager } = await import("../scheduler/index.js");
+		scheduleManager = await ScheduleManager.loadFromDisk(schedulesDir);
+	} catch (err) {
+		logger.warn(`[scheduler] Failed to load: ${err.message}`);
+	}
+
+	// Slack Socket Mode listener — conversation mode only.
+	if (config.slack?.enabled !== false && config.slack?.mode === "conversation") {
+		try {
+			const { createListener } = await import("../tools/slack/listener.js");
+			slackListener = await createListener({
+				appToken: process.env.SLACK_APP_TOKEN,
+				onFallback: (err) => {
+					logger.warn(`[slack-listener] falling back to polling: ${err.message}`);
+				},
+			});
+		} catch (err) {
+			logger.warn(`[slack-listener] Failed to start: ${err.message}`);
+			slackListener = null;
+		}
+	}
+
 	// Message state captured at the start of the current turn, so an interrupt can
 	// restore to it and drop only the aborted turn's messages.
 	let turnBaselineMessages = [];
@@ -418,12 +534,21 @@ export async function createEngine(options = {}) {
 		if (!shutdownPromise) {
 			shutdownPromise = handleShutdown({
 				onShutdown: async () => {
+					if (gcManager) gcManager.stop();
+					if (slackListener) {
+						try {
+							await slackListener.stop();
+						} catch (err) {
+							logger.debug(`[slack-listener] stop error: ${err.message}`);
+						}
+					}
 					await destroyPool();
 					if (mcpAdapters) {
 						for (const adapter of mcpAdapters) {
 							await adapter.close();
 						}
 					}
+					if (shutdownTelemetry) await shutdownTelemetry();
 				},
 			});
 		}
@@ -447,6 +572,10 @@ export async function createEngine(options = {}) {
 		model,
 		systemPrompt,
 		contextLength,
+		scheduleManager,
+		onboarding: onboardingInstance,
+		gcManager,
+		gcTrigger,
 		dispatch,
 		resume,
 		abort,
