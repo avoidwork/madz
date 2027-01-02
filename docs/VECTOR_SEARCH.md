@@ -192,6 +192,7 @@ graph TD
 ```yaml
 vector:
   model: local # "local" or "openai" — shared across all projects
+  autoIndexOnSelect: false # Reindex a project automatically when selected from the projects view
   projects:
     madz:
       rootDir: . # Root directory to scan

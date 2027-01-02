@@ -379,6 +379,7 @@ engine:
   maxSessions: 5
   idleTimeoutMs: 300000
 vector:
+  autoIndexOnSelect: false
   ftsTokenize: "porter unicode61"
   fulltext: true
   maxFileSize: 524288
