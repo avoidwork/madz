@@ -33,16 +33,6 @@ const UNSAVED_FILE = "unsaved.md";
 let enginePromise = null;
 
 /**
- * Reset the memoized engine run. Test-only: lets a test boot a fresh engine
- * in the same process by clearing the shared promise. Not called by any
- * production path.
- * @returns {void}
- */
-export function _resetEngine() {
-	enginePromise = null;
-}
-
-/**
  * Run `fn` inside a root span opened in the ambient context.
  * @param {string} name - Span name
  * @param {object} [attributes] - Span attributes
@@ -80,6 +70,9 @@ export async function withRootSpan(name, attributes, fn, tracer) {
  * @param {Object} [options.config] - Pre-resolved config (defaults to loadConfig())
  * @param {Function} [options.createOrchestrator] - Orchestrator factory override
  *   (defaults to `createDeepAgentsOrchestrator`); injected by tests
+ * @param {boolean} [options.reset=false] - When true, clear any memoized run
+ *   before initializing, so a fresh engine is built. Test-only; defaults to
+ *   false so production calls always share the singleton run.
  * @returns {Promise<Object>} The engine capability object
  */
 export async function createEngine(options = {}) {
@@ -87,7 +80,9 @@ export async function createEngine(options = {}) {
 	// return the same capability object. The first call assigns the promise;
 	// subsequent calls (whether the first run is in-flight or resolved) return
 	// the same promise without re-running the body. The `createOrchestrator`
-	// injection option is honored on the first call only.
+	// injection option is honored on the first call only. `reset` clears the
+	// memoized run so a test can boot a fresh engine in the same process.
+	if (options.reset) enginePromise = null;
 	if (enginePromise) return enginePromise;
 	enginePromise = buildEngine(options);
 	return enginePromise;

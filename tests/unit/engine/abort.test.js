@@ -41,12 +41,11 @@ function makeFakeAgent(options = {}) {
 describe("engine abort", () => {
 	let dir;
 	let createEngine;
-	let _resetEngine;
 	let fakeAgent;
 
 	before(async () => {
 		dir = await mkdtemp(join(tmpdir(), "madz-abort-"));
-		({ createEngine, _resetEngine } = await import("../../../src/engine/index.js"));
+		({ createEngine } = await import("../../../src/engine/index.js"));
 	});
 
 	after(async () => {
@@ -61,10 +60,10 @@ describe("engine abort", () => {
 	 */
 	async function bootEngine(agentOptions) {
 		// The engine factory is memoized (process-wide singleton), so a fresh
-		// engine per test requires clearing the shared promise first.
-		_resetEngine();
+		// engine per test requires the `reset` option to clear the shared run.
 		fakeAgent = makeFakeAgent(agentOptions);
 		return createEngine({
+			reset: true,
 			createOrchestrator: async () => ({
 				agent: fakeAgent,
 				model: {},

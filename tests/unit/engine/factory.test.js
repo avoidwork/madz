@@ -22,12 +22,11 @@ function makeFakeAgent() {
 describe("engine factory", () => {
 	let dir;
 	let createEngine;
-	let _resetEngine;
 	let bootCount;
 
 	before(async () => {
 		dir = await mkdtemp(join(tmpdir(), "madz-factory-"));
-		({ createEngine, _resetEngine } = await import("../../../src/engine/index.js"));
+		({ createEngine } = await import("../../../src/engine/index.js"));
 	});
 
 	after(async () => {
@@ -39,8 +38,9 @@ describe("engine factory", () => {
 	 * through the `createOrchestrator` option so no module mocking is needed.
 	 * @returns {Promise<Object>} The engine capability object
 	 */
-	async function bootEngine() {
+	async function bootEngine(reset = false) {
 		return createEngine({
+			reset,
 			createOrchestrator: async () => {
 				bootCount += 1;
 				return {
@@ -69,9 +69,8 @@ describe("engine factory", () => {
 	}
 
 	it("repeated initialization shares one run and returns the same capability object", async () => {
-		_resetEngine();
 		bootCount = 0;
-		const first = await bootEngine();
+		const first = await bootEngine(true);
 		const second = await bootEngine();
 		const third = await bootEngine();
 		assert.strictEqual(first, second);
@@ -96,9 +95,8 @@ describe("engine factory", () => {
 	});
 
 	it("returns the same in-flight promise when called concurrently", async () => {
-		_resetEngine();
 		bootCount = 0;
-		const [a, b] = await Promise.all([bootEngine(), bootEngine()]);
+		const [a, b] = await Promise.all([bootEngine(true), bootEngine()]);
 		assert.strictEqual(a, b);
 		assert.strictEqual(bootCount, 1);
 	});
