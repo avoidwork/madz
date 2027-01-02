@@ -10,6 +10,7 @@ import { startEngineTransport } from "../../../index.js";
 function makeStubEngine() {
 	return {
 		dispatch: async (message) => ({ content: `echo: ${message}` }),
+		abort: () => ({ aborted: false }),
 	};
 }
 
