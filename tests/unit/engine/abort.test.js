@@ -59,8 +59,11 @@ describe("engine abort", () => {
 	 * @returns {Promise<Object>} The engine capability object
 	 */
 	async function bootEngine(agentOptions) {
+		// The engine factory is memoized (process-wide singleton), so a fresh
+		// engine per test requires the `reset` option to clear the shared run.
 		fakeAgent = makeFakeAgent(agentOptions);
 		return createEngine({
+			reset: true,
 			createOrchestrator: async () => ({
 				agent: fakeAgent,
 				model: {},
