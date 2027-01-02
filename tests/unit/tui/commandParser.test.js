@@ -290,6 +290,18 @@ describe("CommandParser", () => {
 			assert.ok(result.message.includes("Compacting"));
 		});
 
+		it('parses "/reindex" → { action: "reindex", force: false }', () => {
+			const result = parser.parse("/reindex", {});
+			assert.strictEqual(result.action, "reindex");
+			assert.strictEqual(result.force, false);
+		});
+
+		it('parses "/reindex --force" → { action: "reindex", force: true }', () => {
+			const result = parser.parse("/reindex --force", {});
+			assert.strictEqual(result.action, "reindex");
+			assert.strictEqual(result.force, true);
+		});
+
 		it("returns unknown for unrecognized command", () => {
 			const ctx = createMockContext();
 			const result = parser.parse("/nonexistent", ctx);

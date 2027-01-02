@@ -31,4 +31,14 @@ describe("VectorConfigSchema defaults", () => {
 		assert.deepStrictEqual(result.projects.madz.include, ["custom/**/*.js"]);
 		assert.deepStrictEqual(result.projects.madz.exclude, ["custom-exclude/**"]);
 	});
+
+	it("defaults autoIndexOnSelect to false", () => {
+		const result = VectorConfigSchema.parse({});
+		assert.strictEqual(result.autoIndexOnSelect, false);
+	});
+
+	it("honors an explicit autoIndexOnSelect override", () => {
+		const result = VectorConfigSchema.parse({ autoIndexOnSelect: true });
+		assert.strictEqual(result.autoIndexOnSelect, true);
+	});
 });

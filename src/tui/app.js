@@ -15,6 +15,7 @@ import { SubagentsPanel } from "./subagentsPanel.js";
 import { SystemPanel } from "./systemPanel.js";
 import { createSubagentStore, updateSubagentStore } from "./subagentStore.js";
 import { setProjectCwd } from "../workspace/project.js";
+import { reindexActiveProject } from "../vector/reindexProject.js";
 import { logger } from "../shared/logger.js";
 import { getActiveProviderConfig } from "../provider/index.js";
 import { useMouseScroll, scaleScrollDelta } from "./useMouseScroll.js";
@@ -241,6 +242,14 @@ function App({
 		setProjectCwd(projectPath);
 		safeChdir(projectPath);
 		setCurrentView(PANELS.CONVERSATION);
+		// When auto-reindex-on-select is enabled, reindex the selected project's
+		// vector index in the background. Gated on the config flag so selecting a
+		// project never surprises the user with a first-time full embed.
+		if (config?.vector?.autoIndexOnSelect) {
+			reindexActiveProject({ projectPath }).catch((err) => {
+				logger.error({ err: err.message }, "auto-reindex on project select failed");
+			});
+		}
 		// Silently notify the agent that we're now working in the selected project.
 		// The conversation area is unmounted during the panel view, so stage the
 		// message and dispatch it once it mounts. Use the absolute path so the
